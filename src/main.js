@@ -143,71 +143,91 @@ const serviceBySession = new Map();
 // LinkedIn, Teams, Slack and the rest. When it does, the sign-in moves to a
 // real browser (browser-sign-in.js) and the result comes back into the account.
 const isGoogleSignIn = (url) => Boolean(url) && onHost(url, ['accounts.google.com']);
-const isGoogleRefusal = (url) => isGoogleSignIn(url) && /\/signin\/rejected/.test(url);
+// Google's refusal page ("This browser or app may not be secure") lives at
+// addresses like /v3/signin/rejected or /signin/v2/deniedsigninrejected.
+const isGoogleRefusal = (url) => isGoogleSignIn(url) && /rejected/i.test(url);
+const REFUSAL_TEXT = /may not be secure|browser or app/i;
 
 const signingIn = new WeakSet(); // sessions with a browser sign-in under way
 
-async function offerBrowserSignIn(contents, url) {
-  const ses = contents.session;
-  if (signingIn.has(ses)) return;
+// Explains, opens the browser, and reports problems. Resolves to the result of
+// signInWithBrowser, or 'cancelled' / 'busy'.
+async function runBrowserSignIn(ses, parent, reason) {
+  if (signingIn.has(ses)) return 'busy';
   signingIn.add(ses);
   try {
     const browser = findBrowser();
-    const parent = BrowserWindow.fromWebContents(contents) || win;
     if (!browser) {
       await dialog.showMessageBox(parent, {
         type: 'info',
-        message: 'Google doesn\u2019t allow signing in inside apps',
+        message: 'No browser for the Google sign-in',
         detail:
-          'Chat Manager can do the Google sign-in in Google Chrome, Microsoft Edge or Brave, but none of them is installed. ' +
+          'Chat Manager does the Google sign-in in Google Chrome, Microsoft Edge or Brave, but none of them is installed. ' +
           'Install one of them and try again, or sign in to this service with its own email and password instead of Google.',
       });
-      return;
+      return 'no-browser';
     }
     const { response } = await dialog.showMessageBox(parent, {
       type: 'info',
       buttons: [`Sign in with ${browser.name}`, 'Cancel'],
       defaultId: 0,
       cancelId: 1,
-      message: 'Google doesn\u2019t allow signing in inside apps',
+      message: reason,
       detail:
         `Chat Manager will open Google\u2019s sign-in in a private ${browser.name} window. Sign in there as usual. ` +
         `When you\u2019re done, ${browser.name} closes by itself and you\u2019re signed in here.\n\n` +
         `The window uses a temporary profile that is deleted afterwards; your own ${browser.name} profile isn\u2019t touched.`,
     });
-    if (response !== 0) return;
-
+    if (response !== 0) return 'cancelled';
     const result = await signInWithBrowser(ses, { workDir: path.join(DATA, 'browser-sign-in') });
-    if (contents.isDestroyed()) return;
-    if (result === 'signed-in') {
-      // Back to where the sign-in started (the account chooser, Gmail, ...).
-      let next = '';
-      try {
-        next = new URL(url).searchParams.get('continue') || '';
-      } catch {}
-      if (!/^https:/.test(next)) next = '';
-      if (next) contents.loadURL(next).catch(() => {});
-      else if (contents.getType() === 'webview') contents.goBack();
-      else contents.close();
-      const host = BrowserWindow.fromWebContents(contents);
-      if (host) host.focus();
-      else showWindow({ steal: true });
-    } else if (result === 'failed') {
+    if (result === 'failed') {
       await dialog.showMessageBox(parent, {
         type: 'warning',
         message: 'The sign-in didn\u2019t come through',
         detail: `Signing in with ${browser.name} didn\u2019t finish. Try again, or use the service\u2019s own email and password.`,
       });
     }
+    return result;
   } finally {
     signingIn.delete(ses);
   }
 }
 
+// Google refused inside a tab or popup: offer the browser, then go back to
+// where the sign-in started (the account chooser, Gmail, ...).
+async function offerBrowserSignIn(contents, url) {
+  const parent = BrowserWindow.fromWebContents(contents) || win;
+  const result = await runBrowserSignIn(contents.session, parent, 'Google doesn\u2019t allow signing in inside apps');
+  if (result !== 'signed-in' || contents.isDestroyed()) return;
+  let next = '';
+  try {
+    next = new URL(url).searchParams.get('continue') || '';
+  } catch {}
+  if (!/^https:/.test(next)) next = '';
+  if (next) contents.loadURL(next).catch(() => {});
+  else if (contents.getType() === 'webview') contents.goBack();
+  else contents.close();
+  const host = BrowserWindow.fromWebContents(contents);
+  if (host && host !== win) host.focus();
+  else showWindow({ steal: true });
+}
+
 // Watch account pages and the popups they open (they share the account's session).
 function watchForGoogleRefusal(contents) {
+  const isAccount = () => serviceBySession.has(contents.session);
   const check = (url) => {
-    if (isGoogleRefusal(url) && serviceBySession.has(contents.session)) offerBrowserSignIn(contents, url);
+    if (!isAccount() || !isGoogleSignIn(url)) return;
+    if (isGoogleRefusal(url)) return offerBrowserSignIn(contents, url);
+    // Same page at an address we don't know: recognise it by its text.
+    setTimeout(() => {
+      if (contents.isDestroyed() || !isGoogleSignIn(contents.getURL())) return;
+      contents
+        .executeJavaScript('document.body ? document.body.innerText.slice(0, 2000) : ""')
+        .then((text) => {
+          if (REFUSAL_TEXT.test(text) && /couldn.t sign you in/i.test(text)) offerBrowserSignIn(contents, contents.getURL());
+        })
+        .catch(() => {});
+    }, 1500);
   };
   contents.on('did-navigate', (_e, url) => check(url));
   contents.on('did-navigate-in-page', (_e, url, isMainFrame) => isMainFrame && check(url));
@@ -477,6 +497,11 @@ ipcMain.on('badge:set', (_e, next) => {
 });
 
 ipcMain.on('window:focus', () => showWindow());
+
+// "Sign in to Google with browser" from an account's menu.
+ipcMain.handle('account:google-sign-in', (_e, id) =>
+  runBrowserSignIn(session.fromPartition(`persist:${id}`), win, 'Sign in to Google in your browser'),
+);
 ipcMain.on('theme:set', (_e, theme) => setTheme(theme));
 
 // ---------- incoming-call popup ----------

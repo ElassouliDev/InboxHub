@@ -448,6 +448,12 @@ function openMenu(e, id) {
   items.push(
     document.createElement('hr'),
     menuButton('Reload', () => views[acc.id]?.reload()),
+    // Google refuses sign-in inside apps; this does it in Chrome / Edge / Brave.
+    menuButton('Sign in to Google with browser\u2026', async () => {
+      const result = await window.api.googleSignIn(acc.id);
+      // Start the account over, now signed in to Google.
+      if (result === 'signed-in') views[acc.id]?.loadURL(serviceOf(acc).url);
+    }),
   );
   if (idx > 0) {
     items.push(menuButton('Move up', async () => {
