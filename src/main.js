@@ -1,8 +1,9 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { SERVICES, SIGN_IN_HOSTS } = require('./services');
+const { findBrowser, signInWithBrowser } = require('./browser-sign-in');
 
 const APP_NAME = 'Chat Manager';
 const APP_ID = 'com.local.chatmanager';
@@ -51,7 +52,9 @@ migrateFromOldName();
 // Some services refuse unknown browsers, so present ourselves as the
 // real Chrome version that Electron ships with.
 const osPart = IS_MAC ? 'Macintosh; Intel Mac OS X 10_15_7' : IS_WIN ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64';
-const CHROME_UA = `Mozilla/5.0 (${osPart}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
+const CHROME_MAJOR = process.versions.chrome.split('.')[0];
+// Real Chrome reports only its major version ("Chrome/140.0.0.0").
+const CHROME_UA = `Mozilla/5.0 (${osPart}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
 app.userAgentFallback = CHROME_UA;
 
 // Pages that stay inside the app; any other link opens in the browser.
@@ -135,84 +138,85 @@ const startHidden = process.argv.includes('--hidden') || (IS_MAC && app.getLogin
 // Which service each account session belongs to, for the link rules below.
 const serviceBySession = new Map();
 
-// Google refuses to sign in from apps built on Chrome's engine ("This browser
-// or app may not be secure"), whether you sign in to Gmail itself or use
-// "Continue with Google" on LinkedIn, Teams, Slack and the rest. It does sign
-// in when the sign-in page presents itself as Firefox, so Google's sign-in
-// pages (and only those) send Firefox's name.
-const GOOGLE_SIGN_IN = ['accounts.google.com'];
-// Where a sign-in page loads its scripts and checks from.
-const GOOGLE_REQUESTS = ['google.com', 'gstatic.com', 'googleapis.com', 'googleusercontent.com', 'youtube.com'].flatMap(
-  (d) => [`https://${d}/*`, `https://*.${d}/*`],
-);
-const firefoxVersion = Number(process.versions.chrome.split('.')[0]) + 2;
-const FIREFOX_UA = `Mozilla/5.0 (${
-  IS_MAC ? 'Macintosh; Intel Mac OS X 10.15' : IS_WIN ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64'
-}; rv:${firefoxVersion}.0) Gecko/20100101 Firefox/${firefoxVersion}.0`;
+// Google refuses to sign in inside apps ("This browser or app may not be
+// secure"), for Gmail and Google Chat and for "Continue with Google" on
+// LinkedIn, Teams, Slack and the rest. When it does, the sign-in moves to a
+// real browser (browser-sign-in.js) and the result comes back into the account.
+const isGoogleSignIn = (url) => Boolean(url) && onHost(url, ['accounts.google.com']);
+const isGoogleRefusal = (url) => isGoogleSignIn(url) && /\/signin\/rejected/.test(url);
 
-const isGoogleSignIn = (url) => Boolean(url) && onHost(url, GOOGLE_SIGN_IN);
-const urlOf = (get) => {
+const signingIn = new WeakSet(); // sessions with a browser sign-in under way
+
+async function offerBrowserSignIn(contents, url) {
+  const ses = contents.session;
+  if (signingIn.has(ses)) return;
+  signingIn.add(ses);
   try {
-    return get() || '';
-  } catch {
-    return ''; // the frame or page is already gone
-  }
-};
-
-// Every Google request a sign-in page makes (its scripts and checks too), not
-// only the page itself, carries Firefox's name, and its pages lose the
-// Chrome-only extras (google-sign-in-preload.js).
-const sessionsSetUp = new WeakSet();
-function setUpSignIn(ses) {
-  if (sessionsSetUp.has(ses)) return;
-  sessionsSetUp.add(ses);
-  // Only Google's addresses pass through here; hooking every request breaks
-  // other services (Teams stops loading).
-  ses.webRequest.onBeforeSendHeaders({ urls: GOOGLE_REQUESTS }, (details, callback) => {
-    const headers = details.requestHeaders;
-    if (
-      isGoogleSignIn(details.url) ||
-      isGoogleSignIn(urlOf(() => details.frame?.url)) ||
-      isGoogleSignIn(urlOf(() => details.webContents?.getURL()))
-    ) {
-      for (const name of Object.keys(headers)) {
-        if (/^user-agent$/i.test(name)) headers[name] = FIREFOX_UA;
-        else if (/^sec-ch-ua/i.test(name)) delete headers[name]; // Firefox sends none
-      }
+    const browser = findBrowser();
+    const parent = BrowserWindow.fromWebContents(contents) || win;
+    if (!browser) {
+      await dialog.showMessageBox(parent, {
+        type: 'info',
+        message: 'Google doesn\u2019t allow signing in inside apps',
+        detail:
+          'Chat Manager can do the Google sign-in in Google Chrome, Microsoft Edge or Brave, but none of them is installed. ' +
+          'Install one of them and try again, or sign in to this service with its own email and password instead of Google.',
+      });
+      return;
     }
-    callback({ requestHeaders: headers });
-  });
-  ses.registerPreloadScript({
-    type: 'frame',
-    id: 'chat-manager-google-sign-in',
-    filePath: path.join(__dirname, 'google-sign-in-preload.js'),
-    matches: GOOGLE_SIGN_IN.map((h) => `https://${h}/*`),
-  });
+    const { response } = await dialog.showMessageBox(parent, {
+      type: 'info',
+      buttons: [`Sign in with ${browser.name}`, 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+      message: 'Google doesn\u2019t allow signing in inside apps',
+      detail:
+        `Chat Manager will open Google\u2019s sign-in in a private ${browser.name} window. Sign in there as usual. ` +
+        `When you\u2019re done, ${browser.name} closes by itself and you\u2019re signed in here.\n\n` +
+        `The window uses a temporary profile that is deleted afterwards; your own ${browser.name} profile isn\u2019t touched.`,
+    });
+    if (response !== 0) return;
+
+    const result = await signInWithBrowser(ses, { workDir: path.join(DATA, 'browser-sign-in') });
+    if (contents.isDestroyed()) return;
+    if (result === 'signed-in') {
+      // Back to where the sign-in started (the account chooser, Gmail, ...).
+      let next = '';
+      try {
+        next = new URL(url).searchParams.get('continue') || '';
+      } catch {}
+      if (!/^https:/.test(next)) next = '';
+      if (next) contents.loadURL(next).catch(() => {});
+      else if (contents.getType() === 'webview') contents.goBack();
+      else contents.close();
+      const host = BrowserWindow.fromWebContents(contents);
+      if (host) host.focus();
+      else showWindow({ steal: true });
+    } else if (result === 'failed') {
+      await dialog.showMessageBox(parent, {
+        type: 'warning',
+        message: 'The sign-in didn\u2019t come through',
+        detail: `Signing in with ${browser.name} didn\u2019t finish. Try again, or use the service\u2019s own email and password.`,
+      });
+    }
+  } finally {
+    signingIn.delete(ses);
+  }
 }
 
-// The page's own scripts must see Firefox as well. A tab or popup can only
-// change its browser name for the next page it loads, so when one arrives on
-// Google's sign-in it switches to Firefox and loads that page once more; when
-// it heads anywhere else, it switches back to Chrome.
-function followSignInIdentity(contents) {
-  const isAccountPage = () => serviceBySession.has(contents.session); // popups share the account's session
-  contents.on('did-start-navigation', (details) => {
-    if (!details.isMainFrame || details.isSameDocument || !isAccountPage()) return;
-    if (!isGoogleSignIn(details.url) && contents.getUserAgent() !== CHROME_UA) contents.setUserAgent(CHROME_UA);
-  });
-  contents.on('did-navigate', (_e, url) => {
-    if (!isGoogleSignIn(url) || !isAccountPage() || contents.getUserAgent() === FIREFOX_UA) return;
-    contents.setUserAgent(FIREFOX_UA);
-    // reload() would keep the old name; loading the address again uses the new one.
-    contents.loadURL(url).catch(() => {});
-  });
+// Watch account pages and the popups they open (they share the account's session).
+function watchForGoogleRefusal(contents) {
+  const check = (url) => {
+    if (isGoogleRefusal(url) && serviceBySession.has(contents.session)) offerBrowserSignIn(contents, url);
+  };
+  contents.on('did-navigate', (_e, url) => check(url));
+  contents.on('did-navigate-in-page', (_e, url, isMainFrame) => isMainFrame && check(url));
 }
 
 function configurePartition(partition, service) {
   const ses = session.fromPartition(partition);
   serviceBySession.set(ses, SERVICES[service] || SERVICES.whatsapp);
   ses.setUserAgent(CHROME_UA);
-  setUpSignIn(ses);
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
   // Screen sharing in calls. On macOS 15+ the system picker lets you choose a
@@ -394,7 +398,7 @@ const isSignInPopup = (url) => onHost(url, SIGN_IN_HOSTS);
 const isOwnWindow = (svc, url) => url === 'about:blank' || Boolean(svc && onHost(url, svc.hosts || []));
 
 app.on('web-contents-created', (_e, contents) => {
-  followSignInIdentity(contents);
+  watchForGoogleRefusal(contents);
   if (contents.getType() === 'window') {
     // Keep background accounts fully awake so their messages and calls arrive on time.
     contents.on('will-attach-webview', (_ev, webPreferences) => {
