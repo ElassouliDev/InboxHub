@@ -135,10 +135,84 @@ const startHidden = process.argv.includes('--hidden') || (IS_MAC && app.getLogin
 // Which service each account session belongs to, for the link rules below.
 const serviceBySession = new Map();
 
+// Google refuses to sign in from apps built on Chrome's engine ("This browser
+// or app may not be secure"), whether you sign in to Gmail itself or use
+// "Continue with Google" on LinkedIn, Teams, Slack and the rest. It does sign
+// in when the sign-in page presents itself as Firefox, so Google's sign-in
+// pages (and only those) send Firefox's name.
+const GOOGLE_SIGN_IN = ['accounts.google.com'];
+// Where a sign-in page loads its scripts and checks from.
+const GOOGLE_REQUESTS = ['google.com', 'gstatic.com', 'googleapis.com', 'googleusercontent.com', 'youtube.com'].flatMap(
+  (d) => [`https://${d}/*`, `https://*.${d}/*`],
+);
+const firefoxVersion = Number(process.versions.chrome.split('.')[0]) + 2;
+const FIREFOX_UA = `Mozilla/5.0 (${
+  IS_MAC ? 'Macintosh; Intel Mac OS X 10.15' : IS_WIN ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64'
+}; rv:${firefoxVersion}.0) Gecko/20100101 Firefox/${firefoxVersion}.0`;
+
+const isGoogleSignIn = (url) => Boolean(url) && onHost(url, GOOGLE_SIGN_IN);
+const urlOf = (get) => {
+  try {
+    return get() || '';
+  } catch {
+    return ''; // the frame or page is already gone
+  }
+};
+
+// Every Google request a sign-in page makes (its scripts and checks too), not
+// only the page itself, carries Firefox's name, and its pages lose the
+// Chrome-only extras (google-sign-in-preload.js).
+const sessionsSetUp = new WeakSet();
+function setUpSignIn(ses) {
+  if (sessionsSetUp.has(ses)) return;
+  sessionsSetUp.add(ses);
+  // Only Google's addresses pass through here; hooking every request breaks
+  // other services (Teams stops loading).
+  ses.webRequest.onBeforeSendHeaders({ urls: GOOGLE_REQUESTS }, (details, callback) => {
+    const headers = details.requestHeaders;
+    if (
+      isGoogleSignIn(details.url) ||
+      isGoogleSignIn(urlOf(() => details.frame?.url)) ||
+      isGoogleSignIn(urlOf(() => details.webContents?.getURL()))
+    ) {
+      for (const name of Object.keys(headers)) {
+        if (/^user-agent$/i.test(name)) headers[name] = FIREFOX_UA;
+        else if (/^sec-ch-ua/i.test(name)) delete headers[name]; // Firefox sends none
+      }
+    }
+    callback({ requestHeaders: headers });
+  });
+  ses.registerPreloadScript({
+    type: 'frame',
+    id: 'chat-manager-google-sign-in',
+    filePath: path.join(__dirname, 'google-sign-in-preload.js'),
+    matches: GOOGLE_SIGN_IN.map((h) => `https://${h}/*`),
+  });
+}
+
+// The page's own scripts must see Firefox as well. A tab or popup can only
+// change its browser name for the next page it loads, so when one arrives on
+// Google's sign-in it switches to Firefox and loads that page once more; when
+// it heads anywhere else, it switches back to Chrome.
+function followSignInIdentity(contents) {
+  const isAccountPage = () => serviceBySession.has(contents.session); // popups share the account's session
+  contents.on('did-start-navigation', (details) => {
+    if (!details.isMainFrame || details.isSameDocument || !isAccountPage()) return;
+    if (!isGoogleSignIn(details.url) && contents.getUserAgent() !== CHROME_UA) contents.setUserAgent(CHROME_UA);
+  });
+  contents.on('did-navigate', (_e, url) => {
+    if (!isGoogleSignIn(url) || !isAccountPage() || contents.getUserAgent() === FIREFOX_UA) return;
+    contents.setUserAgent(FIREFOX_UA);
+    // reload() would keep the old name; loading the address again uses the new one.
+    contents.loadURL(url).catch(() => {});
+  });
+}
+
 function configurePartition(partition, service) {
   const ses = session.fromPartition(partition);
   serviceBySession.set(ses, SERVICES[service] || SERVICES.whatsapp);
   ses.setUserAgent(CHROME_UA);
+  setUpSignIn(ses);
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
   // Screen sharing in calls. On macOS 15+ the system picker lets you choose a
@@ -320,6 +394,7 @@ const isSignInPopup = (url) => onHost(url, SIGN_IN_HOSTS);
 const isOwnWindow = (svc, url) => url === 'about:blank' || Boolean(svc && onHost(url, svc.hosts || []));
 
 app.on('web-contents-created', (_e, contents) => {
+  followSignInIdentity(contents);
   if (contents.getType() === 'window') {
     // Keep background accounts fully awake so their messages and calls arrive on time.
     contents.on('will-attach-webview', (_ev, webPreferences) => {
