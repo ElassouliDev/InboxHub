@@ -22,7 +22,7 @@ npm start
   - Slack: your workspace, including Google, Apple, or company sign-in.
   - Messenger, Facebook, Instagram, LinkedIn, X, Discord: your usual login. "Continue with Google/Apple" opens a small sign-in window inside the app.
   - Gmail, Google Chat: your Google account (Gmail or Google Workspace).
-  - Google sign-in (Gmail, Google Chat, or "Continue with Google" anywhere): Google doesn't allow signing in inside apps ("This browser or app may not be secure"). When Google refuses, Chat Manager offers to do the sign-in in Google Chrome, Microsoft Edge or Brave: a private window with a temporary profile opens, you sign in there, it closes by itself and you are signed in inside the app. The temporary profile is deleted afterwards. You can also start this yourself: right-click the account → **Sign in to Google with browser…**, then use "Continue with Google" again.
+  - Google sign-in (Gmail, Google Chat, or "Continue with Google" anywhere): Google doesn't allow signing in inside apps ("This browser or app may not be secure"). When Google refuses, Chat Manager offers to do the sign-in in Google Chrome, Microsoft Edge or Brave: a normal browser window with a temporary profile opens, you sign in there, and within about half a minute it closes by itself and you are signed in inside the app. The temporary profile is deleted afterwards. You can also start this yourself: right-click the account → **Sign in to Google with browser…**, then use "Continue with Google" again.
   - Outlook: your Microsoft work, school, or personal account (Outlook.com, Hotmail, Live).
   - Links to other websites open in your normal browser.
 - Click an icon, or press Cmd/Ctrl+1 to 9, to switch accounts. A small marker on each icon shows which service it is.

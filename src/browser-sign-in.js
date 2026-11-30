@@ -1,12 +1,14 @@
 // Google refuses to sign in inside apps ("This browser or app may not be
 // secure"), and no disguise gets past it reliably. So the sign-in happens in a
-// real browser instead: Chrome, Edge or Brave opens with a fresh, temporary
-// profile on Google's sign-in page; once you are signed in there, the Google
-// sign-in cookies are copied into the account's session, the browser closes,
-// and the temporary profile is deleted.
+// real browser instead: Chrome, Edge or Brave opens normally, with a fresh,
+// temporary profile, on Google's sign-in page. Once you are signed in there,
+// the browser is closed, the Google sign-in cookies are read from that profile
+// and copied into the account's session, and the temporary profile is deleted.
 //
-// The browser is driven over a private pipe (--remote-debugging-pipe), so no
-// network port is opened, and it only ever sees this one sign-in.
+// The window you sign in with is a plain browser with no remote control at
+// all: Google refuses browsers that are under automation. Only afterwards,
+// with Google done, the browser is started once more, invisibly, to read the
+// cookies (it decrypts them itself) over a private pipe; no port is opened.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -43,10 +45,115 @@ function findBrowser() {
 }
 
 // Signed in to Google once these cookies exist.
-const SIGNED_IN_COOKIES = new Set(['SID', '__Secure-1PSID', '__Secure-3PSID']);
+const SIGNED_IN_COOKIES = ['SID', '__Secure-1PSID', '__Secure-3PSID'];
 const GOOGLE_COOKIE_DOMAIN = /(^|\.)(google\.com|youtube\.com)$/;
 
 const SAME_SITE = { Strict: 'strict', Lax: 'lax', None: 'no_restriction' };
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Reads only cookie names from the profile's cookie file, which is fine while
+// the browser has it open (immutable = no locks). Values stay encrypted there.
+function hasSignedInCookie(profile) {
+  const file = ['Default/Network/Cookies', 'Default/Cookies'].map((f) => path.join(profile, f)).find((f) => fs.existsSync(f));
+  if (!file) return false;
+  let db;
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    const uri = 'file:' + encodeURI(file.split(path.sep).join('/')).replace(/\?/g, '%3F').replace(/#/g, '%23');
+    db = new DatabaseSync(`${uri}?immutable=1`, { readOnly: true });
+    const marks = SIGNED_IN_COOKIES.map(() => '?').join(',');
+    const row = db
+      .prepare(`select 1 from cookies where (host_key = '.google.com' or host_key = 'google.com') and name in (${marks}) limit 1`)
+      .get(...SIGNED_IN_COOKIES);
+    return Boolean(row);
+  } catch {
+    return false; // file being written; try again on the next round
+  } finally {
+    try {
+      db && db.close();
+    } catch {}
+  }
+}
+
+const exited = (child) =>
+  new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve();
+    child.once('exit', () => resolve());
+  });
+
+// Asks the browser to quit the normal way, so it saves its cookies; forces it after a while.
+async function quitBrowser(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === 'win32') {
+    // taskkill without /F closes the windows like the user would.
+    spawn('taskkill', ['/PID', String(child.pid), '/T'], { stdio: 'ignore' }).on('error', () => {});
+  } else {
+    child.kill('SIGTERM');
+  }
+  const done = await Promise.race([exited(child).then(() => true), sleep(15000).then(() => false)]);
+  if (!done) {
+    if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => {});
+    else child.kill('SIGKILL');
+    await Promise.race([exited(child), sleep(5000)]);
+  }
+}
+
+// Starts the browser invisibly on the profile and returns all its cookies, decrypted.
+function readCookies(exe, profile) {
+  return new Promise((resolve) => {
+    const child = spawn(exe, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-pipe', '--no-first-run', 'about:blank'], {
+      stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
+    });
+    const toBrowser = child.stdio[3];
+    const fromBrowser = child.stdio[4];
+    let buffer = '';
+    let nextId = 1;
+    const pending = new Map();
+    let done = false;
+    const finish = (cookies) => {
+      if (done) return;
+      done = true;
+      resolve({ cookies, child });
+    };
+    fromBrowser.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      let end;
+      while ((end = buffer.indexOf('\0')) >= 0) {
+        const raw = buffer.slice(0, end);
+        buffer = buffer.slice(end + 1);
+        try {
+          const msg = JSON.parse(raw);
+          if (msg.id && pending.has(msg.id)) {
+            pending.get(msg.id)(msg);
+            pending.delete(msg.id);
+          }
+        } catch {}
+      }
+    });
+    toBrowser.on('error', () => {});
+    fromBrowser.on('error', () => {});
+    child.on('error', () => finish(null));
+    child.on('exit', () => finish(null));
+    const send = (method, params = {}) =>
+      new Promise((r) => {
+        const id = nextId++;
+        pending.set(id, r);
+        try {
+          toBrowser.write(JSON.stringify({ id, method, params }) + '\0');
+        } catch {
+          pending.delete(id);
+          r({});
+        }
+      });
+    setTimeout(() => finish(null), 30000);
+    send('Storage.getCookies').then(async (msg) => {
+      const cookies = (msg.result && msg.result.cookies) || null;
+      await send('Browser.close');
+      finish(cookies);
+    });
+  });
+}
 
 async function copyCookies(cookies, ses) {
   let copied = 0;
@@ -78,116 +185,49 @@ async function copyCookies(cookies, ses) {
 
 /**
  * Opens the browser for a Google sign-in and copies the result into `ses`.
- * Resolves to 'signed-in', 'closed' (the browser was closed first),
- * 'no-browser', or 'failed'.
+ * Resolves to 'signed-in', 'closed' (the browser was closed or the time ran
+ * out first), 'no-browser', or 'failed'.
  */
-function signInWithBrowser(ses, { workDir, startUrl = 'https://accounts.google.com/' }) {
+async function signInWithBrowser(ses, { workDir, startUrl = 'https://accounts.google.com/', timeoutMs = 20 * 60 * 1000 }) {
   const browser = findBrowser();
-  if (!browser) return Promise.resolve('no-browser');
+  if (!browser) return 'no-browser';
 
   const profile = path.join(workDir, `profile-${Date.now()}`);
   fs.mkdirSync(profile, { recursive: true });
+  try {
+    const child = spawn(browser.exe, [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--new-window', startUrl], {
+      stdio: 'ignore',
+    });
+    let failed = false;
+    child.on('error', () => (failed = true));
 
-  return new Promise((resolve) => {
-    const child = spawn(
-      browser.exe,
-      [
-        `--user-data-dir=${profile}`,
-        '--remote-debugging-pipe',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-sync',
-        '--new-window',
-        startUrl,
-      ],
-      { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] },
-    );
-    const toBrowser = child.stdio[3];
-    const fromBrowser = child.stdio[4];
-
-    let nextId = 1;
-    const pending = new Map();
-    let buffer = '';
-    fromBrowser.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      let end;
-      while ((end = buffer.indexOf('\0')) >= 0) {
-        const raw = buffer.slice(0, end);
-        buffer = buffer.slice(end + 1);
-        try {
-          const msg = JSON.parse(raw);
-          if (msg.id && pending.has(msg.id)) {
-            pending.get(msg.id)(msg);
-            pending.delete(msg.id);
-          }
-        } catch {
-          // not a message we need
-        }
+    // Wait for the sign-in (the browser writes its cookies to disk every few seconds).
+    const started = Date.now();
+    let signedIn = false;
+    while (!failed && Date.now() - started < timeoutMs) {
+      await sleep(2000);
+      if (hasSignedInCookie(profile)) {
+        signedIn = true;
+        break;
       }
-    });
-    const send = (method, params = {}) =>
-      new Promise((done) => {
-        const id = nextId++;
-        pending.set(id, done);
-        try {
-          toBrowser.write(JSON.stringify({ id, method, params }) + '\0');
-        } catch {
-          pending.delete(id);
-          done({ error: { message: 'browser closed' } });
-        }
-      });
+      if (child.exitCode !== null || child.signalCode !== null) break;
+    }
+    if (failed) return 'failed';
+    if (signedIn) await sleep(3000); // let Google finish setting the rest of its cookies
+    await quitBrowser(child);
+    // Signed in and quit right away, before the check above saw it?
+    if (!signedIn) signedIn = hasSignedInCookie(profile);
+    if (!signedIn) return 'closed';
 
-    let finished = false;
-    let timer = null;
-    const finish = (result) => {
-      if (finished) return;
-      finished = true;
-      clearInterval(timer);
-      resolve(result);
-    };
-    const cleanUp = () => {
-      // The temporary profile holds a Google sign-in, so it never stays behind.
-      setTimeout(() => fs.rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }, () => {}), 500);
-    };
-
-    child.on('error', () => {
-      cleanUp();
-      finish('failed');
-    });
-    child.on('exit', () => {
-      cleanUp();
-      finish('closed');
-    });
-    // Windows can leave the pipe broken before 'exit'; that is the same as closing.
-    toBrowser.on('error', () => {});
-    fromBrowser.on('error', () => {});
-
-    let checking = false;
-    timer = setInterval(async () => {
-      if (checking || finished) return;
-      checking = true;
-      try {
-        const { result } = await send('Storage.getCookies');
-        const cookies = (result && result.cookies) || [];
-        if (cookies.some((c) => SIGNED_IN_COOKIES.has(c.name) && GOOGLE_COOKIE_DOMAIN.test(c.domain.replace(/^\./, '')))) {
-          clearInterval(timer);
-          // Let Google finish setting the rest of its cookies.
-          await new Promise((r) => setTimeout(r, 2500));
-          const again = await send('Storage.getCookies');
-          const all = (again.result && again.result.cookies) || cookies;
-          const copied = await copyCookies(all, ses);
-          finished = true; // the browser closing below is expected now
-          resolve(copied > 0 ? 'signed-in' : 'failed');
-          await send('Browser.close');
-          setTimeout(() => {
-            if (child.exitCode === null) child.kill();
-          }, 3000);
-        }
-      } finally {
-        checking = false;
-      }
-    }, 1500);
-  });
+    const { cookies, child: reader } = await readCookies(browser.exe, profile);
+    await Promise.race([exited(reader), sleep(10000)]);
+    if (reader.exitCode === null && reader.signalCode === null) reader.kill('SIGKILL');
+    if (!cookies) return 'failed';
+    return (await copyCookies(cookies, ses)) > 0 ? 'signed-in' : 'failed';
+  } finally {
+    // The temporary profile holds a Google sign-in, so it never stays behind.
+    fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }, () => {});
+  }
 }
 
 module.exports = { findBrowser, signInWithBrowser };

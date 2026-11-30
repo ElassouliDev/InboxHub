@@ -175,7 +175,7 @@ async function runBrowserSignIn(ses, parent, reason) {
       message: reason,
       detail:
         `Chat Manager will open Google\u2019s sign-in in a private ${browser.name} window. Sign in there as usual. ` +
-        `When you\u2019re done, ${browser.name} closes by itself and you\u2019re signed in here.\n\n` +
+        `When you\u2019re done, leave it open: within about half a minute ${browser.name} closes by itself and you\u2019re signed in here.\n\n` +
         `The window uses a temporary profile that is deleted afterwards; your own ${browser.name} profile isn\u2019t touched.`,
     });
     if (response !== 0) return 'cancelled';
