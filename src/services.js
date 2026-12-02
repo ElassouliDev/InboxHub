@@ -16,7 +16,7 @@
 //   signIn      { when, url }: when the account lands on a page matching
 //               `when` (a signed-out product page), open `url` to sign in
 //   keeps       what stays safe when the account is removed from the app
-//   hint        sign-in tip shown in the Add account dialog
+//   hint        sign-in tip shown on the Add account page
 (function () {
   const SERVICES = {
     whatsapp: {
@@ -173,6 +173,58 @@
       keeps: 'Your email stays in your Microsoft account.',
       hint: 'sign in with your Microsoft work, school, or personal account (Outlook.com, Hotmail, Live).',
       icon: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M13 5h7.5A1.5 1.5 0 0 1 22 6.5v11a1.5 1.5 0 0 1-1.5 1.5H13v-6.2l2.2 1.6L21 10V7.6l-5.8 4.1L13 10.2V5ZM2 4.8 12 3v18L2 19.2V4.8Zm5 3.7c-1.7 0-2.8 1.5-2.8 3.5s1.1 3.5 2.8 3.5 2.8-1.5 2.8-3.5S8.7 8.5 7 8.5Zm0 1.6c.7 0 1.1.8 1.1 1.9s-.4 1.9-1.1 1.9-1.1-.8-1.1-1.9.4-1.9 1.1-1.9Z"/></svg>',
+    },
+    pinterest: {
+      label: 'Pinterest',
+      url: 'https://www.pinterest.com/',
+      color: '#E60023',
+      unread: ['title', 'badge'],
+      hosts: ['pinterest.com'],
+      keeps: 'Your account is not affected.',
+      hint: 'log in with your Pinterest account (or with Google or Facebook).',
+      icon: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12.017 0C5.396 0 .029 5.367.029 11.987c0 5.079 3.158 9.417 7.618 11.162-.105-.949-.199-2.403.041-3.439.219-.937 1.406-5.957 1.406-5.957s-.359-.72-.359-1.781c0-1.663.967-2.911 2.168-2.911 1.024 0 1.518.769 1.518 1.688 0 1.029-.653 2.567-.992 3.992-.285 1.193.6 2.165 1.775 2.165 2.128 0 3.768-2.245 3.768-5.487 0-2.861-2.063-4.869-5.008-4.869-3.41 0-5.409 2.562-5.409 5.199 0 1.033.394 2.143.889 2.741.099.12.112.225.085.345-.09.375-.293 1.199-.334 1.363-.053.225-.172.271-.401.165-1.495-.69-2.433-2.878-2.433-4.646 0-3.776 2.748-7.252 7.92-7.252 4.158 0 7.392 2.967 7.392 6.923 0 4.135-2.607 7.462-6.233 7.462-1.214 0-2.354-.629-2.758-1.379l-.749 2.848c-.269 1.045-1.004 2.352-1.498 3.146 1.123.345 2.306.535 3.55.535 6.607 0 11.985-5.365 11.985-11.987C23.97 5.39 18.592.026 11.985.026L12.017 0z"/></svg>',
+    },
+    upwork: {
+      label: 'Upwork',
+      url: 'https://www.upwork.com/ab/messages/',
+      color: '#14A800',
+      unread: ['title', 'badge'],
+      hosts: ['upwork.com'],
+      keeps: 'Your messages and contracts stay in your Upwork account.',
+      hint: 'log in with your Upwork account (or with Google or Apple).',
+      icon: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M18.561 13.158c-1.102 0-2.135-.467-3.074-1.227l.228-1.076.008-.042c.207-1.143.849-3.06 2.839-3.06 1.492 0 2.703 1.212 2.703 2.703-.001 1.489-1.212 2.702-2.704 2.702zm0-8.14c-2.539 0-4.51 1.649-5.31 4.366-1.22-1.834-2.148-4.036-2.687-5.892H7.828v7.112c-.002 1.406-1.141 2.546-2.547 2.548-1.405-.002-2.543-1.143-2.545-2.548V3.492H0v7.112c0 2.914 2.37 5.303 5.281 5.303 2.913 0 5.283-2.389 5.283-5.303v-1.19c.529 1.107 1.182 2.229 1.974 3.221l-1.673 7.873h2.797l1.213-5.71c1.063.679 2.285 1.109 3.686 1.109 3 0 5.439-2.452 5.439-5.45 0-3-2.439-5.439-5.439-5.439z"/></svg>',
+    },
+    fiverr: {
+      label: 'Fiverr',
+      url: 'https://www.fiverr.com/inbox',
+      color: '#1DBF73',
+      unread: ['title', 'badge'],
+      hosts: ['fiverr.com'],
+      keeps: 'Your messages and orders stay in your Fiverr account.',
+      hint: 'sign in with your Fiverr account (or with Google, Apple or Facebook).',
+      icon: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M9 21V11H7V8h2V7a4 4 0 0 1 4-4h2v3h-2a1 1 0 0 0-1 1v1h7v13h-3V11h-4v10H9Zm8.5-14.5a1.75 1.75 0 1 1 0-3.5 1.75 1.75 0 0 1 0 3.5Z"/></svg>',
+    },
+    freelancer: {
+      label: 'Freelancer',
+      fullName: 'Freelancer.com',
+      url: 'https://www.freelancer.com/messages',
+      color: '#29B2FE',
+      unread: ['title', 'badge'],
+      hosts: ['freelancer.com'],
+      keeps: 'Your messages and projects stay in your Freelancer account.',
+      hint: 'log in with your Freelancer.com account (or with Google, Apple or Facebook).',
+      icon: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M14.096 3.076l1.634 2.292L24 3.076M5.503 20.924l4.474-4.374-2.692-2.89m6.133-10.584L11.027 5.23l4.022.15M4.124 3.077l.857 1.76 4.734.294m-3.058 7.072l3.497-6.522L0 5.13m7.064 7.485l3.303 3.548 3.643-3.57 1.13-6.652-4.439-.228Z"/></svg>',
+    },
+    mostaql: {
+      label: 'Mostaql',
+      fullName: 'Mostaql (مستقل)',
+      url: 'https://mostaql.com/',
+      color: '#2386C8',
+      unread: ['title', 'badge'],
+      hosts: ['mostaql.com'],
+      keeps: 'Your messages and projects stay in your Mostaql account.',
+      hint: 'log in with your Mostaql account.',
+      icon: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M9 3h6a2 2 0 0 1 2 2v1h3.5A1.5 1.5 0 0 1 22 7.5V11H2V7.5A1.5 1.5 0 0 1 3.5 6H7V5a2 2 0 0 1 2-2Zm0 3h6V5H9v1ZM2 12.5h8V14h4v-1.5h8v6A1.5 1.5 0 0 1 20.5 20h-17A1.5 1.5 0 0 1 2 18.5v-6Z"/></svg>',
     },
   };
 

@@ -10,9 +10,45 @@
   <nav id="sidebar">
     <div id="tabs"></div>
     <button id="add" class="side-btn" title="Add account (Ctrl/Cmd+N)">+</button>
+    <button id="help" class="theme-btn help-btn" title="Help &amp; contact" aria-label="Help and contact">
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm-1-5h2v2h-2v-2Zm1-9a4 4 0 0 0-4 4h2a2 2 0 1 1 3.2 1.6c-1 .8-2.2 1.6-2.2 3.4h2c0-1 .6-1.5 1.4-2.1A4 4 0 0 0 12 6Z"/></svg>
+    </button>
     <button id="theme" class="theme-btn"></button>
   </nav>
-  <main id="views"></main>
+  <main id="views">
+    <!-- Add account: pick a service, name it, add it -->
+    <section id="add-page" hidden>
+      <div class="add-wrap">
+        <header class="add-head">
+          <div>
+            <h1>Add an account</h1>
+            <p>Choose a service. Each account gets its own sign-in, so you can add the same service more than once.</p>
+          </div>
+          <button type="button" id="add-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
+        </header>
+        <input id="add-search" type="search" placeholder="Search services" autocomplete="off" spellcheck="false" />
+        <div id="add-groups"></div>
+        <p id="add-empty" class="add-empty" hidden>No service matches your search.</p>
+      </div>
+      <footer class="add-bar">
+        <div id="add-chosen" class="add-chosen"></div>
+        <div class="add-fields">
+          <label class="add-field">
+            <span>Account name</span>
+            <input id="add-name" autocomplete="off" spellcheck="false" />
+          </label>
+          <div class="add-field">
+            <span>Colour</span>
+            <div id="add-colors"></div>
+          </div>
+          <div class="add-actions">
+            <button type="button" id="add-cancel">Cancel</button>
+            <button type="button" id="add-ok" class="primary">Add account</button>
+          </div>
+        </div>
+      </footer>
+    </section>
+  </main>
 
   <!-- filled per account when you right-click its icon -->
   <div id="menu" class="menu hidden"></div>
@@ -20,7 +56,6 @@
   <dialog id="dlg">
     <form method="dialog">
       <h3 id="dlg-title"></h3>
-      <div id="dlg-services"></div>
       <p id="dlg-text"></p>
       <input id="dlg-input" autocomplete="off" />
       <div id="dlg-colors"></div>
@@ -29,6 +64,53 @@
         <button value="ok" id="dlg-ok" class="primary">OK</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Help & contact -->
+  <dialog id="help-dlg" class="help">
+    <header class="help-head">
+      <img src="assets/icon.png" alt="" width="52" height="52" />
+      <div>
+        <h3>Chat Manager</h3>
+        <p id="help-version"></p>
+      </div>
+      <button type="button" id="help-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
+    </header>
+    <div class="help-body">
+      <section>
+        <h4>Getting started</h4>
+        <ul>
+          <li><b>Add an account:</b> click <b>+</b> (⌘N on Mac, Ctrl+N on Windows), pick a service and sign in on its page.</li>
+          <li><b>Switch accounts:</b> click an icon, or press ⌘1–9 / Ctrl+1–9.</li>
+          <li><b>Account options:</b> right-click an icon to rename it, change its colour, mute it, reload it or remove it.</li>
+          <li><b>Reorder:</b> drag icons up or down.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>Groups</h4>
+        <ul>
+          <li>Right-click an account and choose <b>Add to a new group…</b> to start a group like Work, Family or Clients.</li>
+          <li>Drag an account onto a group's name to add it. Click the name to fold the group; it then shows the group's total unread count.</li>
+          <li>Right-click a group's name to add an account to it, rename it or ungroup it.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>Trouble signing in?</h4>
+        <ul>
+          <li>If Google says <i>“This browser or app may not be secure”</i>, right-click the account and choose <b>Sign in to Google with browser…</b></li>
+          <li>If a work account says <i>“You cannot access this right now”</i>, your company allows only approved apps. Ask your IT team.</li>
+        </ul>
+      </section>
+      <section class="help-contact">
+        <h4>Need help?</h4>
+        <p>Questions, ideas or problems? Email me and I'll get back to you.</p>
+        <div class="help-links">
+          <a id="help-mail" class="primary" target="_blank">elassoulidev@gmail.com</a>
+          <a id="help-issues" target="_blank">Report a problem on GitHub</a>
+        </div>
+      </section>
+    </div>
+    <footer class="help-foot">Powered by <a id="help-dev" target="_blank">Yehia Elassouli</a></footer>
   </dialog>
 
   <script src="services.js"></script>

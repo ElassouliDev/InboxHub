@@ -12,6 +12,22 @@ const IS_WIN = process.platform === 'win32';
 
 // Same data folder whether run from source or installed.
 app.setName(APP_NAME);
+
+// Who makes the app, shown in Help, the About panel and the Help menu.
+const DEVELOPER = {
+  name: 'Yehia Elassouli',
+  email: 'elassoulidev@gmail.com',
+  github: 'https://github.com/ElassouliDev',
+  issues: 'https://github.com/ElassouliDev/chat-manager/issues',
+};
+const SUPPORT_MAIL = `mailto:${DEVELOPER.email}?subject=${encodeURIComponent('Chat Manager help')}`;
+app.setAboutPanelOptions({
+  applicationName: APP_NAME,
+  applicationVersion: app.getVersion(),
+  credits: `Powered by ${DEVELOPER.name}\n${DEVELOPER.email}`,
+  copyright: `\u00a9 ${new Date().getFullYear()} ${DEVELOPER.name}`,
+  website: DEVELOPER.github,
+});
 app.setPath('userData', process.env.CHAT_MANAGER_DATA || path.join(app.getPath('appData'), APP_NAME));
 
 // Windows only shows toast notifications for apps with an AppUserModelID,
@@ -339,6 +355,15 @@ function buildMenu() {
       ],
     },
     { role: 'windowMenu' },
+    {
+      role: 'help',
+      submenu: [
+        { label: `${APP_NAME} Help`, accelerator: IS_MAC ? 'Cmd+Shift+/' : 'F1', click: () => { showWindow(); send('show-help'); } },
+        { label: `Email ${DEVELOPER.name}\u2026`, click: () => shell.openExternal(SUPPORT_MAIL) },
+        { label: 'Report a Problem on GitHub', click: () => shell.openExternal(DEVELOPER.issues) },
+        ...(IS_MAC ? [] : [{ type: 'separator' }, { label: `About ${APP_NAME}`, click: () => { showWindow(); send('show-help'); } }]),
+      ],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -428,7 +453,7 @@ app.on('web-contents-created', (_e, contents) => {
     });
     // Windows opened from a chat (sign-in, calls) send further links to the browser.
     contents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:/.test(url)) shell.openExternal(url);
+      if (/^(https?|mailto):/.test(url)) shell.openExternal(url);
       return { action: 'deny' };
     });
     return;
@@ -465,6 +490,8 @@ ipcMain.handle('accounts:load', () => {
   return {
     accounts,
     platform: process.platform,
+    version: app.getVersion(),
+    developer: DEVELOPER,
     theme: nativeTheme.themeSource,
     userAgent: CHROME_UA,
     webviewPreload: pathToFileURL(path.join(__dirname, 'webview-preload.js')).href,

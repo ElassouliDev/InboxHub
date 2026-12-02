@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('api', {
   setTheme: (theme) => ipcRenderer.send('theme:set', theme),
   googleSignIn: (id) => ipcRenderer.invoke('account:google-sign-in', id),
   on: (channel, fn) => {
-    const allowed = ['switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action'];
+    const allowed = ['switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help'];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },
 });

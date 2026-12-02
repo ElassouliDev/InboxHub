@@ -1,10 +1,14 @@
 {
   "name": "chat-manager",
   "productName": "Chat Manager",
-  "version": "1.9.4",
-  "description": "Chat and mail accounts side by side in one desktop app for Mac and Windows: WhatsApp, Telegram, Teams, Slack, Messenger, Facebook, Instagram, LinkedIn, X, Discord, Gmail, Google Chat and Outlook",
+  "version": "1.10.0",
+  "description": "Chat and mail accounts side by side in one desktop app for Mac and Windows: WhatsApp, Telegram, Teams, Slack, Messenger, Facebook, Instagram, LinkedIn, X, Discord, Gmail, Google Chat, Outlook, Pinterest, Upwork, Fiverr, Freelancer.com and Mostaql",
   "license": "MIT",
-  "author": "Yehia Elassouli",
+  "author": {
+    "name": "Yehia Elassouli",
+    "email": "elassoulidev@gmail.com",
+    "url": "https://github.com/ElassouliDev"
+  },
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",

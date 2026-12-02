@@ -20,9 +20,11 @@ let activeId = null;
 let userAgent = '';
 let webviewPreload = '';
 let platform = '';
+let appInfo = { version: '', developer: null };
 const unread = {}; // id -> count shown (-1 = unread without a count, shown as a dot)
 const unreadBySource = {}; // id -> { title, badge }
 const views = {}; // id -> <webview>
+let collapsedGroups = new Set(); // names of folded groups (kept in localStorage)
 
 const serviceOf = (acc) => SERVICES[acc.service] || SERVICES.whatsapp;
 const serviceName = (acc) => serviceOf(acc).fullName || serviceOf(acc).label;
@@ -38,10 +40,9 @@ function mutedLabel(acc) {
 
 // ---------- dialogs ----------
 const dlg = document.getElementById('dlg');
-function ask({ title, text = '', value = null, colors = false, current = null, services = false, okLabel = 'OK', danger = false }) {
+function ask({ title, text = '', value = null, colors = false, current = null, okLabel = 'OK', danger = false }) {
   const input = document.getElementById('dlg-input');
   const colorsEl = document.getElementById('dlg-colors');
-  const servicesEl = document.getElementById('dlg-services');
   const textEl = document.getElementById('dlg-text');
   const ok = document.getElementById('dlg-ok');
   document.getElementById('dlg-title').textContent = title;
@@ -67,36 +68,10 @@ function ask({ title, text = '', value = null, colors = false, current = null, s
     paintColors();
   }
 
-  let service = 'whatsapp';
-  servicesEl.replaceChildren();
-  servicesEl.style.display = services ? '' : 'none';
-  if (services) {
-    const paintServices = () => {
-      [...servicesEl.children].forEach((x) => x.classList.toggle('sel', x.dataset.service === service));
-      textEl.textContent = `Give it a name, then ${SERVICES[service].hint}`;
-    };
-    Object.entries(SERVICES).forEach(([key, s]) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.dataset.service = key;
-      b.style.setProperty('--svc', s.color);
-      b.innerHTML = s.icon; // static SVG defined above
-      b.append(s.label);
-      b.onclick = () => {
-        // Follow the service colour unless the user already chose another.
-        if (picked === SERVICES[service].color) { picked = s.color; paintColors(); }
-        service = key;
-        paintServices();
-      };
-      servicesEl.appendChild(b);
-    });
-    paintServices();
-  }
-
   return new Promise((resolve) => {
     dlg.onclose = () => {
       if (dlg.returnValue !== 'ok') return resolve(null);
-      resolve({ value: input.value.trim(), color: picked, service });
+      resolve({ value: input.value.trim(), color: picked });
     };
     dlg.returnValue = '';
     dlg.showModal();
@@ -138,18 +113,180 @@ function overlayImage(total, dot) {
   return c.toDataURL('image/png');
 }
 
+// ---------- groups ----------
+const CHEVRON = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6 1.4-1.4Z"/></svg>';
+
+function loadCollapsed() {
+  try {
+    collapsedGroups = new Set(JSON.parse(localStorage.getItem('collapsedGroups') || '[]'));
+  } catch {
+    collapsedGroups = new Set();
+  }
+}
+function saveCollapsed() {
+  try { localStorage.setItem('collapsedGroups', JSON.stringify([...collapsedGroups])); } catch {}
+}
+
+const groupNames = () => [...new Set(accounts.map((a) => a.group).filter(Boolean))];
+
+// Keeps each group's accounts next to each other, where its first account is.
+function normalizeGroups() {
+  const order = [];
+  const blocks = new Map();
+  for (const a of accounts) {
+    if (!a.group) delete a.group;
+    const key = a.group ? 'g:' + a.group : 'a:' + a.id;
+    if (!blocks.has(key)) { blocks.set(key, []); order.push(key); }
+    blocks.get(key).push(a);
+  }
+  accounts = order.flatMap((k) => blocks.get(k));
+  // Forget folded groups that no longer exist.
+  const names = new Set(groupNames());
+  [...collapsedGroups].forEach((g) => { if (!names.has(g)) collapsedGroups.delete(g); });
+  saveCollapsed();
+}
+
+// Puts an account in a group (at its end), or takes it out (just below the group).
+async function setGroup(acc, name) {
+  const old = acc.group;
+  name = (name || '').trim();
+  if ((old || '') === name) return;
+  accounts = accounts.filter((a) => a !== acc);
+  const anchor = accounts.map((a) => a.group).lastIndexOf(name || old);
+  if (name) acc.group = name;
+  else delete acc.group;
+  if (anchor >= 0) accounts.splice(anchor + 1, 0, acc);
+  else accounts.push(acc);
+  if (name) collapsedGroups.delete(name);
+  normalizeGroups();
+  await persist();
+  renderTabs();
+}
+
+async function renameGroup(oldName) {
+  const res = await ask({ title: 'Rename group', value: oldName, okLabel: 'Save' });
+  const name = res && res.value;
+  if (!name || name === oldName) return;
+  // Renaming to an existing group's name merges the two.
+  accounts.forEach((a) => { if (a.group === oldName) a.group = name; });
+  if (collapsedGroups.delete(oldName)) collapsedGroups.add(name);
+  normalizeGroups();
+  await persist();
+  renderTabs();
+}
+
+async function ungroup(name) {
+  accounts.forEach((a) => { if (a.group === name) delete a.group; });
+  collapsedGroups.delete(name);
+  normalizeGroups();
+  await persist();
+  renderTabs();
+}
+
+function toggleGroup(name) {
+  if (collapsedGroups.has(name)) collapsedGroups.delete(name);
+  else collapsedGroups.add(name);
+  saveCollapsed();
+  renderTabs();
+}
+
+async function askNewGroup(acc) {
+  const res = await ask({
+    title: 'New group',
+    text: `Name the group for "${acc.name}", for example Work, Family or Clients.`,
+    value: '',
+    okLabel: 'Create',
+  });
+  if (res && res.value) await setGroup(acc, res.value);
+}
+
+function groupHeader(name, members) {
+  const collapsed = collapsedGroups.has(name);
+  const head = document.createElement('button');
+  head.className = 'group-head';
+  head.title = `${name} \u00b7 ${members.length} account${members.length === 1 ? '' : 's'}\nClick to ${collapsed ? 'show' : 'fold'} \u00b7 right-click for options`;
+  const label = document.createElement('span');
+  label.className = 'group-name';
+  label.textContent = name;
+  const chev = document.createElement('span');
+  chev.className = 'chev';
+  chev.innerHTML = CHEVRON; // static SVG defined above
+  head.append(label, chev);
+  head.onclick = () => toggleGroup(name);
+  head.oncontextmenu = (e) => openGroupMenu(e, name);
+  // Drop an account on the group's name to put it in the group.
+  head.addEventListener('dragover', (e) => {
+    if (!draggingId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    clearDropMarks();
+    head.classList.add('drop-into');
+  });
+  head.addEventListener('dragleave', () => head.classList.remove('drop-into'));
+  head.addEventListener('drop', (e) => {
+    if (!draggingId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    head.classList.remove('drop-into');
+    const acc = accounts.find((a) => a.id === draggingId);
+    draggingId = null;
+    clearDropMarks();
+    if (acc) setGroup(acc, name);
+  });
+  return head;
+}
+
+// A folded group shows its accounts as small dots and adds up their unread counts.
+function foldedSummary(name, members) {
+  const wrap = document.createElement('button');
+  wrap.className = 'group-folded' + (members.some((a) => a.id === activeId) && !isAddPageOpen() ? ' active' : '');
+  wrap.title = members.map((a) => a.name).join(', ');
+  const dots = document.createElement('span');
+  dots.className = 'group-dots';
+  members.slice(0, 6).forEach((a) => {
+    const d = document.createElement('span');
+    d.style.background = a.color;
+    dots.appendChild(d);
+  });
+  const counted = members.filter((a) => !isMuted(a));
+  const total = counted.reduce((sum, a) => sum + Math.max(0, unread[a.id] || 0), 0);
+  const badge = document.createElement('span');
+  badge.className = 'badge';
+  badge.textContent = total > 0 ? (total > 99 ? '99+' : String(total)) : '';
+  badge.classList.toggle('dot', total === 0 && counted.some((a) => unread[a.id] < 0));
+  wrap.append(dots, badge);
+  wrap.onclick = () => toggleGroup(name);
+  wrap.oncontextmenu = (e) => openGroupMenu(e, name);
+  return wrap;
+}
+
 function renderTabs() {
   tabsEl.replaceChildren();
   const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+';
+  let groupEl = null;
   accounts.forEach((acc, i) => {
+    if (!acc.group) {
+      groupEl = null;
+    } else if (!groupEl || groupEl.dataset.group !== acc.group) {
+      const members = accounts.filter((a) => a.group === acc.group);
+      const folded = collapsedGroups.has(acc.group);
+      groupEl = document.createElement('div');
+      groupEl.className = 'group' + (folded ? ' collapsed' : '');
+      groupEl.dataset.group = acc.group;
+      groupEl.appendChild(groupHeader(acc.group, members));
+      if (folded) groupEl.appendChild(foldedSummary(acc.group, members));
+      tabsEl.appendChild(groupEl);
+    }
+    if (acc.group && collapsedGroups.has(acc.group)) return;
     const svc = serviceOf(acc);
     const muted = isMuted(acc);
     const b = document.createElement('div');
-    b.className = 'tab' + (acc.id === activeId ? ' active' : '') + (muted ? ' muted' : '');
+    b.className = 'tab' + (acc.id === activeId && !isAddPageOpen() ? ' active' : '') + (muted ? ' muted' : '');
     b.setAttribute('role', 'button');
     b.tabIndex = 0;
     b.style.background = acc.color;
-    b.title = `${acc.name} · ${serviceName(acc)}  (${mod}${i + 1})${muted ? '\n' + mutedLabel(acc) : ''}\nDrag to reorder`;
+    const keys = i < 9 ? `  (${mod}${i + 1})` : '';
+    b.title = `${acc.name} · ${serviceName(acc)}${acc.group ? ' · ' + acc.group : ''}${keys}${muted ? '\n' + mutedLabel(acc) : ''}\nDrag to reorder or into a group`;
     b.append(initials(acc.name));
 
     const kind = document.createElement('span');
@@ -186,7 +323,7 @@ function renderTabs() {
     b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') activate(acc.id); };
     b.oncontextmenu = (e) => openMenu(e, acc.id);
     makeDraggable(b, acc.id);
-    tabsEl.appendChild(b);
+    (groupEl || tabsEl).appendChild(b);
   });
 
   // Muted accounts don't add to the Dock/taskbar/tray count. Unread dots
@@ -208,6 +345,7 @@ function renderTabs() {
 let draggingId = null;
 
 function clearDropMarks() {
+  tabsEl.querySelectorAll('.drop-into').forEach((t) => t.classList.remove('drop-into'));
   tabsEl.querySelectorAll('.drop-before, .drop-after').forEach((t) => t.classList.remove('drop-before', 'drop-after'));
 }
 
@@ -249,16 +387,27 @@ tabsEl.addEventListener('dragover', (e) => {
 tabsEl.addEventListener('drop', (e) => {
   if (!draggingId || e.target !== tabsEl) return;
   e.preventDefault();
-  moveAccount(draggingId, accounts[accounts.length - 1].id, true);
+  moveAccount(draggingId, null, true);
 });
 
+// Moves an account next to another one, into that one's group (if any).
+// With no target (toId null) it goes to the end, outside any group.
 async function moveAccount(fromId, toId, after) {
   const moving = accounts.find((a) => a.id === fromId);
   if (!moving || fromId === toId) return;
+  const target = accounts.find((a) => a.id === toId);
   const rest = accounts.filter((a) => a.id !== fromId);
-  const at = rest.findIndex((a) => a.id === toId);
-  rest.splice(after ? at + 1 : at, 0, moving);
+  if (target) {
+    const at = rest.indexOf(target);
+    rest.splice(after ? at + 1 : at, 0, moving);
+    if (target.group) moving.group = target.group;
+    else delete moving.group;
+  } else {
+    rest.push(moving);
+    delete moving.group;
+  }
   accounts = rest;
+  normalizeGroups();
   draggingId = null;
   clearDropMarks();
   await persist();
@@ -341,35 +490,228 @@ function createView(acc) {
 
 function activate(id) {
   if (!views[id]) return;
+  closeAddPage();
   activeId = id;
+  // Showing an account unfolds its group.
+  const acc = accounts.find((a) => a.id === id);
+  if (acc && acc.group && collapsedGroups.delete(acc.group)) saveCollapsed();
   Object.entries(views).forEach(([vid, wv]) => wv.classList.toggle('active', vid === id));
   renderTabs();
   try { views[id].focus(); } catch {}
 }
 
 // ---------- account actions ----------
-async function addAccount() {
-  const res = await ask({
-    title: 'Add account',
-    value: `Account ${accounts.length + 1}`,
-    services: true,
-    colors: true,
-    current: SERVICES.whatsapp.color,
-    okLabel: 'Add',
-  });
-  if (!res) return;
+// The Add account page fills the main area: pick a service, name it, add it.
+const SERVICE_GROUPS = [
+  ['Messaging', ['whatsapp', 'telegram', 'messenger', 'discord']],
+  ['Work chat', ['teams', 'slack', 'googlechat']],
+  ['Email', ['gmail', 'outlook']],
+  ['Social', ['facebook', 'instagram', 'linkedin', 'x', 'pinterest']],
+  ['Freelance', ['upwork', 'fiverr', 'freelancer', 'mostaql']],
+];
+
+const addPage = document.getElementById('add-page');
+const addGroupsEl = document.getElementById('add-groups');
+const addSearch = document.getElementById('add-search');
+const addEmpty = document.getElementById('add-empty');
+const addName = document.getElementById('add-name');
+const addColorsEl = document.getElementById('add-colors');
+const addChosen = document.getElementById('add-chosen');
+const addOk = document.getElementById('add-ok');
+const addBtn = document.getElementById('add');
+let addService = null;
+let addGroup = null; // group the new account goes into, when added from a group's menu
+let addColor = null;
+let nameEdited = false;
+
+function isAddPageOpen() {
+  return !document.getElementById('add-page').hidden;
+}
+
+function serviceGroups() {
+  const listed = new Set(SERVICE_GROUPS.flatMap(([, keys]) => keys));
+  const other = Object.keys(SERVICES).filter((k) => !listed.has(k));
+  return [...SERVICE_GROUPS, ['More', other]]
+    .map(([title, keys]) => [title, keys.filter((k) => SERVICES[k])])
+    .filter(([, keys]) => keys.length);
+}
+
+// "Upwork", then "Upwork 2", "Upwork 3"... for more accounts of the same service.
+function suggestedName(key) {
+  const label = SERVICES[key].label;
+  const taken = new Set(accounts.map((a) => a.name));
+  if (!taken.has(label)) return label;
+  let n = 2;
+  while (taken.has(`${label} ${n}`)) n++;
+  return `${label} ${n}`;
+}
+
+function renderAddColors() {
+  const choices = [...new Set([addService ? SERVICES[addService].color : null, ...COLORS].filter(Boolean))];
+  addColorsEl.replaceChildren(...choices.map((c) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.title = c;
+    b.style.background = c;
+    b.classList.toggle('sel', c === addColor);
+    b.onclick = () => { addColor = c; renderAddColors(); };
+    return b;
+  }));
+}
+
+function renderAddForm() {
+  const svc = addService && SERVICES[addService];
+  addPage.classList.toggle('chosen', Boolean(svc));
+  addOk.disabled = !svc;
+  addName.disabled = !svc;
+  addChosen.replaceChildren();
+  if (svc) {
+    const icon = document.createElement('span');
+    icon.className = 'svc-icon';
+    icon.style.setProperty('--svc', svc.color);
+    icon.innerHTML = svc.icon; // static SVG from services.js
+    const text = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = svc.fullName || svc.label;
+    const hint = document.createElement('span');
+    hint.textContent = `After adding, ${svc.hint}`;
+    text.append(name, hint);
+    addChosen.append(icon, text);
+  } else {
+    const hint = document.createElement('span');
+    hint.className = 'add-placeholder';
+    hint.textContent = 'Choose a service above to continue.';
+    addChosen.append(hint);
+  }
+  renderAddColors();
+}
+
+function chooseService(key) {
+  // Follow the service colour unless the user already chose another.
+  if (!addColor || (addService && addColor === SERVICES[addService].color)) addColor = SERVICES[key].color;
+  addService = key;
+  if (!nameEdited) addName.value = suggestedName(key);
+  addGroupsEl.querySelectorAll('.svc-card').forEach((c) => c.classList.toggle('sel', c.dataset.service === key));
+  renderAddForm();
+}
+
+function renderServiceCards() {
+  const q = addSearch.value.trim().toLowerCase();
+  // A search matches the service name or its group ("freelance" lists them all).
+  const matches = (key, group) => {
+    const s = SERVICES[key];
+    return !q || [key, s.label, s.fullName || '', group].some((t) => t.toLowerCase().includes(q));
+  };
+  const sections = serviceGroups().map(([title, keys]) => {
+    const shown = keys.filter((k) => matches(k, title));
+    if (!shown.length) return null;
+    const sec = document.createElement('section');
+    const h = document.createElement('h2');
+    h.textContent = title;
+    const grid = document.createElement('div');
+    grid.className = 'svc-grid';
+    shown.forEach((key) => {
+      const s = SERVICES[key];
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'svc-card' + (key === addService ? ' sel' : '');
+      card.dataset.service = key;
+      card.style.setProperty('--svc', s.color);
+      const icon = document.createElement('span');
+      icon.className = 'svc-icon';
+      icon.innerHTML = s.icon; // static SVG from services.js
+      const label = document.createElement('span');
+      label.className = 'svc-label';
+      label.textContent = s.label;
+      card.append(icon, label);
+      const count = accounts.filter((a) => a.service === key).length;
+      if (count) {
+        const note = document.createElement('span');
+        note.className = 'svc-note';
+        note.textContent = `${count} added`;
+        card.append(note);
+      }
+      card.onclick = () => chooseService(key);
+      card.ondblclick = () => { chooseService(key); confirmAdd(); };
+      grid.append(card);
+    });
+    sec.append(h, grid);
+    return sec;
+  }).filter(Boolean);
+  addGroupsEl.replaceChildren(...sections);
+  addEmpty.hidden = sections.length > 0;
+}
+
+function openAddPage(group = null) {
+  addGroup = typeof group === 'string' ? group : null;
+  addPage.querySelector('h1').textContent = addGroup ? `Add an account to \u201c${addGroup}\u201d` : 'Add an account';
+  addService = null;
+  addColor = null;
+  nameEdited = false;
+  addName.value = '';
+  addSearch.value = '';
+  renderServiceCards();
+  renderAddForm();
+  addPage.hidden = false;
+  // With no accounts yet, this page is the start screen and can't be closed.
+  addPage.classList.toggle('first', accounts.length === 0);
+  addBtn.classList.add('on');
+  Object.values(views).forEach((wv) => wv.classList.remove('active'));
+  renderTabs();
+  addPage.scrollTop = 0;
+  addSearch.focus();
+}
+
+function closeAddPage() {
+  if (!isAddPageOpen()) return;
+  addPage.hidden = true;
+  addBtn.classList.remove('on');
+  renderTabs();
+}
+
+// Back to the account that was open before.
+function leaveAddPage() {
+  if (!accounts.length) return;
+  closeAddPage();
+  activate(views[activeId] ? activeId : accounts[0].id);
+}
+
+async function confirmAdd() {
+  if (!addService) return;
   const acc = {
     id: 'acc-' + Date.now(),
-    name: res.value || `Account ${accounts.length + 1}`,
-    color: res.color,
-    service: res.service,
+    name: addName.value.trim() || suggestedName(addService),
+    color: addColor || SERVICES[addService].color,
+    service: addService,
     mutedUntil: 0,
   };
-  accounts.push(acc);
+  if (addGroup) acc.group = addGroup;
+  const lastOfGroup = addGroup ? accounts.map((a) => a.group).lastIndexOf(addGroup) : -1;
+  if (lastOfGroup >= 0) accounts.splice(lastOfGroup + 1, 0, acc);
+  else accounts.push(acc);
+  normalizeGroups();
   await persist();
   createView(acc);
   activate(acc.id);
 }
+
+const addAccount = openAddPage;
+
+addSearch.addEventListener('input', renderServiceCards);
+addSearch.addEventListener('keydown', (e) => {
+  // Enter picks the first match.
+  if (e.key !== 'Enter') return;
+  const first = addGroupsEl.querySelector('.svc-card');
+  if (first) { chooseService(first.dataset.service); addName.focus(); addName.select(); }
+});
+addName.addEventListener('input', () => { nameEdited = true; });
+addName.addEventListener('keydown', (e) => { if (e.key === 'Enter') confirmAdd(); });
+addOk.onclick = confirmAdd;
+document.getElementById('add-cancel').onclick = leaveAddPage;
+document.getElementById('add-close').onclick = leaveAddPage;
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && isAddPageOpen() && !dlg.open && !helpDlg.open && !menuFor) leaveAddPage();
+}, true); // before the menu's own Esc handler clears menuFor
 
 async function removeAccount(id) {
   const acc = accounts.find((a) => a.id === id);
@@ -390,7 +732,10 @@ async function removeAccount(id) {
   await persist();
   if (activeId === id) activeId = accounts[0]?.id ?? null;
   if (activeId) activate(activeId);
-  else renderTabs();
+  else {
+    renderTabs();
+    openAddPage();
+  }
 }
 
 async function setMute(acc, ms) {
@@ -445,6 +790,13 @@ function openMenu(e, id) {
   } else {
     MUTE_OPTIONS.forEach((o) => items.push(menuButton(o.label, () => setMute(acc, o.ms))));
   }
+  items.push(document.createElement('hr'));
+  groupNames()
+    .filter((g) => g !== acc.group)
+    .slice(0, 6)
+    .forEach((g) => items.push(menuButton(`Move to group \u201c${g}\u201d`, () => setGroup(acc, g))));
+  items.push(menuButton(acc.group ? 'Move to a new group\u2026' : 'Add to a new group\u2026', () => askNewGroup(acc)));
+  if (acc.group) items.push(menuButton(`Remove from \u201c${acc.group}\u201d`, () => setGroup(acc, '')));
   items.push(
     document.createElement('hr'),
     menuButton('Reload', () => views[acc.id]?.reload()),
@@ -455,28 +807,67 @@ function openMenu(e, id) {
       if (result === 'signed-in') views[acc.id]?.loadURL(serviceOf(acc).url);
     }),
   );
-  if (idx > 0) {
-    items.push(menuButton('Move up', async () => {
-      [accounts[idx - 1], accounts[idx]] = [accounts[idx], accounts[idx - 1]];
-      await persist();
-      renderTabs();
-    }));
+  // Moving happens within the account's group, or among the accounts outside groups.
+  const block = accounts.filter((a) => (a.group || '') === (acc.group || ''));
+  const at = block.indexOf(acc);
+  if (at > 0) {
+    items.push(menuButton('Move up', () => moveAccount(acc.id, block[at - 1].id, false)));
+    items.push(menuButton('Move to top', () => moveAccount(acc.id, block[0].id, false)));
   }
-  if (idx < accounts.length - 1) {
-    items.push(menuButton('Move down', async () => {
-      [accounts[idx + 1], accounts[idx]] = [accounts[idx], accounts[idx + 1]];
-      await persist();
-      renderTabs();
-    }));
+  if (at < block.length - 1) {
+    items.push(menuButton('Move down', () => moveAccount(acc.id, block[at + 1].id, true)));
+    items.push(menuButton('Move to bottom', () => moveAccount(acc.id, block[block.length - 1].id, true)));
   }
-  if (idx > 0) items.push(menuButton('Move to top', () => moveAccount(acc.id, accounts[0].id, false)));
-  if (idx < accounts.length - 1) items.push(menuButton('Move to bottom', () => moveAccount(acc.id, accounts[accounts.length - 1].id, true)));
   items.push(document.createElement('hr'), menuButton('Remove & log out', () => removeAccount(acc.id), 'danger'));
+  showMenu(e, items);
+}
+
+function showMenu(e, items) {
   menuEl.replaceChildren(...items);
   menuEl.classList.remove('hidden');
   menuEl.style.left = e.clientX + 'px';
   menuEl.style.top = Math.max(8, Math.min(e.clientY, window.innerHeight - menuEl.offsetHeight - 8)) + 'px';
 }
+
+function openGroupMenu(e, name) {
+  e.preventDefault();
+  e.stopPropagation();
+  menuFor = 'group:' + name;
+  const note = document.createElement('div');
+  note.className = 'menu-note';
+  note.textContent = `Group \u201c${name}\u201d`;
+  showMenu(e, [
+    note,
+    menuButton('Add account to this group\u2026', () => openAddPage(name)),
+    menuButton(collapsedGroups.has(name) ? 'Show accounts' : 'Fold group', () => toggleGroup(name)),
+    menuButton('Rename group\u2026', () => renameGroup(name)),
+    document.createElement('hr'),
+    menuButton('Ungroup (keep the accounts)', () => ungroup(name)),
+  ]);
+}
+
+// ---------- help ----------
+const helpDlg = document.getElementById('help-dlg');
+function showHelp() {
+  closeMenu();
+  const dev = appInfo.developer;
+  document.getElementById('help-version').textContent = appInfo.version ? `Version ${appInfo.version}` : '';
+  if (dev) {
+    const mail = document.getElementById('help-mail');
+    mail.href = `mailto:${dev.email}?subject=${encodeURIComponent('Chat Manager help')}`;
+    mail.textContent = dev.email;
+    document.getElementById('help-issues').href = dev.issues;
+    const link = document.getElementById('help-dev');
+    link.href = dev.github;
+    link.textContent = dev.name;
+  }
+  if (!helpDlg.open) helpDlg.showModal();
+}
+document.getElementById('help').onclick = showHelp;
+document.getElementById('help-close').onclick = () => helpDlg.close();
+// Clicking the dimmed area around the help window closes it.
+helpDlg.addEventListener('click', (e) => { if (e.target === helpDlg) helpDlg.close(); });
+window.api.on('show-help', showHelp);
 
 function closeMenu() {
   menuEl.classList.add('hidden');
@@ -534,6 +925,9 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
 (async () => {
   const data = await window.api.load();
   accounts = data.accounts;
+  appInfo = { version: data.version, developer: data.developer };
+  loadCollapsed();
+  normalizeGroups();
   userAgent = data.userAgent;
   webviewPreload = data.webviewPreload;
   platform = data.platform;
@@ -541,4 +935,5 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
   accounts.forEach(createView);
   await persist();
   if (accounts[0]) activate(accounts[0].id);
+  else openAddPage();
 })();
