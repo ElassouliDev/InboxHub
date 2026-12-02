@@ -5,7 +5,28 @@
 A desktop app (Mac and Windows) that runs several accounts of **WhatsApp**, **Telegram**, **Microsoft Teams**, **Slack**, **Messenger**, **Facebook**, **Instagram**, **LinkedIn**, **X (Twitter)**, **Discord**, **Gmail**, **Google Chat**, **Outlook**, **Pinterest**, and the freelance platforms **Upwork**, **Fiverr**, **Freelancer.com** and **Mostaql** at the same time, plus an Android hub that opens all your chat apps from one list.
 Each account runs in its own isolated web session, so logins never mix.
 
-## Run it
+## Install
+
+Download the latest installer from [Releases](https://github.com/ElassouliDev/chat-manager/releases/latest).
+
+The installers are not signed with a paid Apple or Microsoft publisher certificate yet, so the first time you open them your computer warns that the app is from an unknown developer. This happens only once.
+
+**Mac**
+
+1. Download `Chat-Manager-<version>-arm64.dmg` for Apple silicon (M1, M2, M3, M4) or `Chat-Manager-<version>-x64.dmg` for Intel Macs.
+2. Open the `.dmg` and drag **Chat Manager** into **Applications**.
+3. Open Chat Manager. If macOS says it *"could not verify Chat Manager is free of malware"*, click **Done**.
+4. Open **System Settings → Privacy & Security**, scroll down to *"Chat Manager was blocked…"* and click **Open Anyway**. Enter your password, then click **Open**.
+
+On macOS 14 or older you can instead right-click Chat Manager in Applications and choose **Open**.
+
+**Windows**
+
+1. Download `Chat-Manager-Setup-<version>.exe`. If your browser says the file *"isn't commonly downloaded"*, choose **Keep** (in Edge: **…** → **Keep** → **Show more** → **Keep anyway**).
+2. Run the setup. If Windows shows *"Windows protected your PC"*, click **More info**, then **Run anyway**.
+3. Follow the setup steps.
+
+## Run it from source
 
 ```bash
 npm install
