@@ -214,6 +214,34 @@ function groupHeader(name, members) {
   head.append(label, chev);
   head.onclick = () => toggleGroup(name);
   head.oncontextmenu = (e) => openGroupMenu(e, name);
+  // Drag the group's name to move the whole group.
+  head.draggable = true;
+  head.addEventListener('dragstart', (e) => {
+    draggingGroup = name;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', 'group:' + name);
+    requestAnimationFrame(() => head.parentElement?.classList.add('dragging'));
+  });
+  head.addEventListener('dragend', () => {
+    draggingGroup = null;
+    head.parentElement?.classList.remove('dragging');
+    clearDropMarks();
+  });
+  // Another group dropped on this name goes above or below this group.
+  head.addEventListener('dragover', (e) => {
+    if (!draggingGroup || draggingGroup === name) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const box = head.parentElement.getBoundingClientRect();
+    clearDropMarks();
+    head.parentElement.classList.add(e.clientY > box.top + box.height / 2 ? 'drop-after' : 'drop-before');
+  });
+  head.addEventListener('drop', (e) => {
+    if (!draggingGroup || draggingGroup === name) return;
+    e.preventDefault();
+    e.stopPropagation();
+    moveGroup(draggingGroup, 'g:' + name, head.parentElement.classList.contains('drop-after'));
+  });
   // Drop an account on the group's name to put it in the group.
   head.addEventListener('dragover', (e) => {
     if (!draggingId) return;
@@ -281,7 +309,8 @@ function renderTabs() {
     const svc = serviceOf(acc);
     const muted = isMuted(acc);
     const b = document.createElement('div');
-    b.className = 'tab' + (acc.id === activeId && !isAddPageOpen() ? ' active' : '') + (muted ? ' muted' : '');
+    b.className = 'tab' + (acc.id === activeId && !isAddPageOpen() ? ' active' : '') + (muted ? ' muted' : '') +
+      (loadProblem[acc.id] ? ' problem' : '');
     b.setAttribute('role', 'button');
     b.tabIndex = 0;
     b.style.background = acc.color;
@@ -363,7 +392,10 @@ function makeDraggable(tab, id) {
     clearDropMarks();
   });
   tab.addEventListener('dragover', (e) => {
-    if (!draggingId || draggingId === id) return;
+    if (draggingGroup) {
+      const acc = accounts.find((a) => a.id === id);
+      if (acc && acc.group === draggingGroup) return;
+    } else if (!draggingId || draggingId === id) return;
     e.preventDefault();
     e.stopPropagation();
     const r = tab.getBoundingClientRect();
@@ -372,23 +404,78 @@ function makeDraggable(tab, id) {
     tab.classList.add(after ? 'drop-after' : 'drop-before');
   });
   tab.addEventListener('drop', (e) => {
+    const after = tab.classList.contains('drop-after');
+    if (draggingGroup) {
+      const acc = accounts.find((a) => a.id === id);
+      if (!acc || acc.group === draggingGroup) return;
+      e.preventDefault();
+      e.stopPropagation();
+      moveGroup(draggingGroup, blockKey(acc), after);
+      return;
+    }
     if (!draggingId || draggingId === id) return;
     e.preventDefault();
     e.stopPropagation();
-    moveAccount(draggingId, id, tab.classList.contains('drop-after'));
+    moveAccount(draggingId, id, after);
   });
 }
 
 // Dropping below the last icon moves the account to the end.
 tabsEl.addEventListener('dragover', (e) => {
-  if (!draggingId) return;
+  if (!draggingId && !draggingGroup) return;
   e.preventDefault();
 });
 tabsEl.addEventListener('drop', (e) => {
-  if (!draggingId || e.target !== tabsEl) return;
+  if (e.target !== tabsEl) return;
+  if (draggingGroup) {
+    e.preventDefault();
+    moveGroup(draggingGroup, null, true);
+    return;
+  }
+  if (!draggingId) return;
   e.preventDefault();
   moveAccount(draggingId, null, true);
 });
+
+// ---------- reordering groups ----------
+let draggingGroup = null;
+const blockKey = (a) => (a.group ? 'g:' + a.group : 'a:' + a.id);
+
+// The sidebar as blocks: a group, or one account outside groups.
+function sidebarBlocks() {
+  const blocks = [];
+  accounts.forEach((a) => {
+    const key = blockKey(a);
+    const last = blocks[blocks.length - 1];
+    if (last && last.key === key) last.items.push(a);
+    else blocks.push({ key, items: [a] });
+  });
+  return blocks;
+}
+
+// Moves a whole group before or after another block (null = to the end).
+async function moveGroup(name, targetKey, after) {
+  const blocks = sidebarBlocks();
+  const from = blocks.findIndex((b) => b.key === 'g:' + name);
+  if (from < 0 || targetKey === 'g:' + name) return;
+  const [moving] = blocks.splice(from, 1);
+  const at = targetKey ? blocks.findIndex((b) => b.key === targetKey) : -1;
+  if (at < 0) blocks.push(moving);
+  else blocks.splice(after ? at + 1 : at, 0, moving);
+  accounts = blocks.flatMap((b) => b.items);
+  draggingGroup = null;
+  clearDropMarks();
+  await persist();
+  renderTabs();
+}
+
+function moveGroupBy(name, step) {
+  const blocks = sidebarBlocks();
+  const i = blocks.findIndex((b) => b.key === 'g:' + name);
+  const j = i + step;
+  if (i < 0 || j < 0 || j >= blocks.length) return;
+  moveGroup(name, blocks[j].key, step > 0);
+}
 
 // Moves an account next to another one, into that one's group (if any).
 // With no target (toId null) it goes to the end, outside any group.
@@ -435,6 +522,155 @@ function sendMuteState(acc) {
   try { views[acc.id]?.send('chat-mgr:muted', isMuted(acc)); } catch {}
 }
 
+// ---------- pages that fail to load ----------
+// When an account's page can't load (no internet, the site is down), its
+// page crashes, or it stays blank, a notice covers it with a Retry button,
+// and the app retries by itself: after 5 s, 15 s, 30 s, then every minute,
+// and right away when the internet comes back.
+const RETRY_DELAYS = [5, 15, 30, 60];
+const BLANK_CHECK_MS = 20000;
+const loadProblem = {}; // id -> { kind, detail, tries, timer, tick, el }
+
+const PROBLEM_TEXT = {
+  offline: ['No internet connection', 'Chat Manager will reload this account when you are back online.'],
+  failed: ['This page didn\u2019t load', 'The site may be down or slow right now.'],
+  crashed: ['This page stopped working', 'Its page crashed. Reloading usually fixes it.'],
+  blank: ['This page looks empty', 'It may not have loaded correctly.'],
+  frozen: ['This page isn\u2019t responding', 'You can wait, or reload it.'],
+};
+
+function problemEl(acc) {
+  const p = loadProblem[acc.id];
+  if (p.el) return p.el;
+  const el = document.createElement('div');
+  el.className = 'load-error';
+  el.innerHTML = `<div class="load-card">
+      <div class="load-icon">!</div>
+      <h2></h2><p class="load-text"></p><p class="load-detail"></p>
+      <div class="load-actions"><button type="button" class="primary load-retry">Retry now</button></div>
+      <p class="load-next"></p>
+    </div>`; // static markup; text is filled in with textContent below
+  el.querySelector('.load-retry').onclick = () => retryView(acc.id);
+  viewsEl.appendChild(el);
+  p.el = el;
+  return el;
+}
+
+function paintProblem(acc) {
+  const p = loadProblem[acc.id];
+  if (!p) return;
+  const el = problemEl(acc);
+  const kind = !navigator.onLine ? 'offline' : p.kind;
+  const [title, text] = PROBLEM_TEXT[kind];
+  el.querySelector('h2').textContent = title;
+  el.querySelector('.load-text').textContent = `${acc.name === serviceName(acc) ? acc.name : `${acc.name} (${serviceName(acc)})`}: ${text}`;
+  el.querySelector('.load-detail').textContent = p.detail || '';
+  el.querySelector('.load-retry').textContent = kind === 'frozen' ? 'Reload now' : 'Retry now';
+  const next = el.querySelector('.load-next');
+  if (p.retryAt && kind !== 'offline') {
+    const secs = Math.max(0, Math.ceil((p.retryAt - Date.now()) / 1000));
+    next.textContent = `Trying again in ${secs} s`;
+  } else {
+    next.textContent = '';
+  }
+  el.classList.toggle('active', acc.id === activeId);
+}
+
+function reportProblem(acc, kind, detail = '') {
+  const p = (loadProblem[acc.id] ||= { tries: 0 });
+  p.kind = kind;
+  p.detail = detail;
+  clearTimeout(p.timer);
+  clearInterval(p.tick);
+  p.retryAt = 0;
+  // A frozen page may still recover by itself, so it isn't reloaded automatically.
+  if (kind !== 'frozen') {
+    const delay = RETRY_DELAYS[Math.min(p.tries, RETRY_DELAYS.length - 1)] * 1000;
+    p.retryAt = Date.now() + delay;
+    p.timer = setTimeout(() => { if (navigator.onLine) retryView(acc.id, true); }, delay);
+    p.tick = setInterval(() => paintProblem(acc), 1000);
+  }
+  paintProblem(acc);
+  renderTabs();
+}
+
+function clearProblem(id) {
+  const p = loadProblem[id];
+  if (!p) return;
+  clearTimeout(p.timer);
+  clearInterval(p.tick);
+  p.el?.remove();
+  delete loadProblem[id];
+  renderTabs();
+}
+
+function retryView(id, automatic = false) {
+  const wv = views[id];
+  const acc = accounts.find((a) => a.id === id);
+  if (!wv || !acc) return;
+  const p = loadProblem[id];
+  if (p) p.tries = automatic ? p.tries + 1 : 0;
+  // A crashed or never-loaded page starts over from the service's address.
+  const url = (() => { try { return wv.getURL(); } catch { return ''; } })();
+  if (p && (p.kind === 'crashed' || !/^https?:/.test(url))) wv.loadURL(serviceOf(acc).url).catch(() => {});
+  else wv.reload();
+}
+
+function watchLoading(acc, wv) {
+  let blankTimer = null;
+  let thisLoadFailed = false;
+  wv.addEventListener('did-start-loading', () => {
+    thisLoadFailed = false;
+    clearTimeout(blankTimer);
+  });
+  wv.addEventListener('did-fail-load', (e) => {
+    // -3 means the load was replaced by another one, which is normal.
+    if (!e.isMainFrame || e.errorCode === -3) return;
+    thisLoadFailed = true;
+    reportProblem(acc, navigator.onLine ? 'failed' : 'offline', e.errorDescription ? `(${e.errorDescription})` : '');
+  });
+  // The page's content arrived: whatever went wrong before is over. (Some
+  // sites never stop "loading", so this doesn't wait for that.)
+  wv.addEventListener('dom-ready', () => {
+    if (!thisLoadFailed && loadProblem[acc.id] && loadProblem[acc.id].kind !== 'frozen') clearProblem(acc.id);
+  });
+  wv.addEventListener('did-stop-loading', () => {
+    if (thisLoadFailed) return;
+    // Some pages load "fine" but show nothing. Check once things settle.
+    clearTimeout(blankTimer);
+    blankTimer = setTimeout(async () => {
+      if (loadProblem[acc.id]) return;
+      try {
+        const empty = await wv.executeJavaScript(
+          `!document.body || (document.body.querySelectorAll('*').length < 3 && !document.body.innerText.trim())`,
+        );
+        if (empty) reportProblem(acc, 'blank');
+      } catch {}
+    }, BLANK_CHECK_MS);
+  });
+  wv.addEventListener('render-process-gone', (e) => {
+    if (e.details && e.details.reason === 'clean-exit') return;
+    reportProblem(acc, 'crashed', e.details ? `(${e.details.reason})` : '');
+  });
+  wv.addEventListener('unresponsive', () => reportProblem(acc, 'frozen'));
+  wv.addEventListener('responsive', () => {
+    if (loadProblem[acc.id]?.kind === 'frozen') clearProblem(acc.id);
+  });
+}
+
+// Back online: reload every account that couldn't load.
+window.addEventListener('online', () => {
+  Object.keys(loadProblem).forEach((id) => {
+    if (loadProblem[id].kind !== 'frozen') retryView(id);
+  });
+});
+window.addEventListener('offline', () => {
+  Object.keys(loadProblem).forEach((id) => {
+    const acc = accounts.find((a) => a.id === id);
+    if (acc) paintProblem(acc);
+  });
+});
+
 function createView(acc) {
   const svc = serviceOf(acc);
   const wv = document.createElement('webview');
@@ -444,6 +680,7 @@ function createView(acc) {
   wv.setAttribute('allowpopups', '');
   wv.src = svc.url;
   wv.addEventListener('dom-ready', () => sendMuteState(acc));
+  watchLoading(acc, wv);
   if (svc.signIn) {
     wv.addEventListener('did-navigate', (e) => {
       if (svc.signIn.when.test(e.url)) wv.loadURL(svc.signIn.url);
@@ -496,6 +733,7 @@ function activate(id) {
   const acc = accounts.find((a) => a.id === id);
   if (acc && acc.group && collapsedGroups.delete(acc.group)) saveCollapsed();
   Object.entries(views).forEach(([vid, wv]) => wv.classList.toggle('active', vid === id));
+  Object.entries(loadProblem).forEach(([pid, p]) => p.el?.classList.toggle('active', pid === id));
   renderTabs();
   try { views[id].focus(); } catch {}
 }
@@ -723,6 +961,7 @@ async function removeAccount(id) {
     danger: true,
   });
   if (!res) return;
+  clearProblem(id);
   views[id]?.remove();
   delete views[id];
   delete unread[id];
@@ -829,6 +1068,22 @@ function showMenu(e, items) {
   menuEl.style.top = Math.max(8, Math.min(e.clientY, window.innerHeight - menuEl.offsetHeight - 8)) + 'px';
 }
 
+function groupMoveItems(name) {
+  const blocks = sidebarBlocks();
+  const i = blocks.findIndex((b) => b.key === 'g:' + name);
+  const items = [];
+  if (i > 0 || i < blocks.length - 1) items.push(document.createElement('hr'));
+  if (i > 0) {
+    items.push(menuButton('Move group up', () => moveGroupBy(name, -1)));
+    items.push(menuButton('Move group to top', () => moveGroup(name, blocks[0].key, false)));
+  }
+  if (i < blocks.length - 1) {
+    items.push(menuButton('Move group down', () => moveGroupBy(name, 1)));
+    items.push(menuButton('Move group to bottom', () => moveGroup(name, null, true)));
+  }
+  return items;
+}
+
 function openGroupMenu(e, name) {
   e.preventDefault();
   e.stopPropagation();
@@ -841,6 +1096,7 @@ function openGroupMenu(e, name) {
     menuButton('Add account to this group\u2026', () => openAddPage(name)),
     menuButton(collapsedGroups.has(name) ? 'Show accounts' : 'Fold group', () => toggleGroup(name)),
     menuButton('Rename group\u2026', () => renameGroup(name)),
+    ...groupMoveItems(name),
     document.createElement('hr'),
     menuButton('Ungroup (keep the accounts)', () => ungroup(name)),
   ]);

@@ -48,9 +48,10 @@ npm start
   - Links to other websites open in your normal browser.
 - Click an icon, or press Cmd/Ctrl+1 to 9, to switch accounts. A small marker on each icon shows which service it is.
 - **Drag an icon** up or down to reorder the sidebar (or right-click → Move up / down / to top / to bottom).
-- **Groups:** right-click an account → **Add to a new group…** (for example Work, Family or Clients). Drag accounts onto a group's name to add them, click the name to fold the group (a folded group shows its total unread count), and right-click the name to add an account to it, rename it or ungroup it.
+- **Groups:** right-click an account → **Add to a new group…** (for example Work, Family or Clients). Drag accounts onto a group's name to add them, click the name to fold the group (a folded group shows its total unread count), drag the name to move the whole group, and right-click the name to add an account to it, rename it, move it up or down, or ungroup it.
 - Badges show unread counts per account; the total appears on the Dock/taskbar and in the tray.
 - Clicking a desktop notification jumps to the right account.
+- If an account's page doesn't load (no internet, the site is down), crashes, freezes or stays blank, a notice with **Retry now** covers it and its icon gets a red ring. Chat Manager retries by itself (after 5 s, 15 s, 30 s, then every minute) and reloads right away when the internet comes back.
 - Hover an icon and click **×** to remove (log out) that account.
 - Right-click an icon to rename, recolour, **mute** (1 hour, 8 hours, 1 day, or until you unmute), reload, or reorder it.
   A muted account shows no notifications and plays no sounds, and its unread count is left out of the total. Calls still come through.

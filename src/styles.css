@@ -237,3 +237,29 @@ dialog.help:not([open]) { display: none; }
 .help-foot { padding: 12px 22px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); text-align: center; }
 .help-foot a { color: var(--accent); text-decoration: none; font-weight: 600; }
 .help-foot a:hover { text-decoration: underline; }
+
+/* ---------- a page that didn't load ---------- */
+.load-error { position: absolute; inset: 0; display: none; place-items: center; background: var(--bg); z-index: 2; padding: 24px; }
+.load-error.active { display: grid; }
+#add-page:not([hidden]) ~ .load-error { display: none; }
+.load-card { max-width: 420px; text-align: center; }
+.load-icon { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 50%; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); font-size: 28px; font-weight: 800; }
+.load-card h2 { margin: 0 0 8px; font-size: 20px; }
+.load-card p { margin: 0 0 6px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.load-card .load-detail { font-size: 12px; }
+.load-card .load-detail:empty, .load-card .load-next:empty { display: none; }
+.load-actions { margin: 16px 0 10px; }
+.load-actions button { padding: 9px 18px; border-radius: 8px; border: none; background: var(--accent); color: var(--on-accent);
+  font-size: 14px; font-weight: 600; cursor: pointer; }
+.load-actions button:hover { filter: brightness(1.08); }
+/* the sidebar icon of an account whose page has a problem */
+.tab.problem { box-shadow: 0 0 0 2px var(--danger); }
+
+/* dragging a whole group */
+.group { position: relative; }
+.group.dragging { opacity: .3; }
+.group.drop-before::after, .group.drop-after::after { content: ""; position: absolute; left: 4px; right: 4px; height: 3px;
+  border-radius: 2px; background: var(--accent); pointer-events: none; }
+.group.drop-before::after { top: -7px; }
+.group.drop-after::after { bottom: -7px; }
