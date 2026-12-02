@@ -18,13 +18,14 @@ const DEVELOPER = {
   name: 'Yehia Elassouli',
   email: 'elassoulidev@gmail.com',
   github: 'https://github.com/ElassouliDev',
+  linkedin: 'https://www.linkedin.com/in/yehia-elassouli-a47177159/',
   issues: 'https://github.com/ElassouliDev/chat-manager/issues',
 };
 const SUPPORT_MAIL = `mailto:${DEVELOPER.email}?subject=${encodeURIComponent('Chat Manager help')}`;
 app.setAboutPanelOptions({
   applicationName: APP_NAME,
   applicationVersion: app.getVersion(),
-  credits: `Powered by ${DEVELOPER.name}\n${DEVELOPER.email}`,
+  credits: `Powered by ${DEVELOPER.name}\n${DEVELOPER.email}\n${DEVELOPER.linkedin}`,
   copyright: `\u00a9 ${new Date().getFullYear()} ${DEVELOPER.name}`,
   website: DEVELOPER.github,
 });
@@ -360,6 +361,7 @@ function buildMenu() {
       submenu: [
         { label: `${APP_NAME} Help`, accelerator: IS_MAC ? 'Cmd+Shift+/' : 'F1', click: () => { showWindow(); send('show-help'); } },
         { label: `Email ${DEVELOPER.name}\u2026`, click: () => shell.openExternal(SUPPORT_MAIL) },
+        { label: `${DEVELOPER.name} on LinkedIn`, click: () => shell.openExternal(DEVELOPER.linkedin) },
         { label: 'Report a Problem on GitHub', click: () => shell.openExternal(DEVELOPER.issues) },
         ...(IS_MAC ? [] : [{ type: 'separator' }, { label: `About ${APP_NAME}`, click: () => { showWindow(); send('show-help'); } }]),
       ],

@@ -46,7 +46,7 @@ Upgrading from **Multi WhatsApp**: your accounts and logins are carried over aut
 
 ## Help and contact
 
-Click **?** at the bottom of the sidebar (or **Help → Chat Manager Help**) for a quick guide and contact details. Questions, ideas or problems: email **[elassoulidev@gmail.com](mailto:elassoulidev@gmail.com)** or [open an issue](https://github.com/ElassouliDev/chat-manager/issues).
+Click **?** at the bottom of the sidebar (or **Help → Chat Manager Help**) for a quick guide and contact details. Questions, ideas or problems: email **[elassoulidev@gmail.com](mailto:elassoulidev@gmail.com)**, message me on [LinkedIn](https://www.linkedin.com/in/yehia-elassouli-a47177159/), or [open an issue](https://github.com/ElassouliDev/chat-manager/issues).
 
 ## Build installers
 
@@ -85,7 +85,7 @@ It loads each service's official website in its own separate session.
 
 ## Author
 
-Made and maintained by **Yehia Elassouli** · [elassoulidev@gmail.com](mailto:elassoulidev@gmail.com) · [GitHub](https://github.com/ElassouliDev)
+Made and maintained by **Yehia Elassouli** · [elassoulidev@gmail.com](mailto:elassoulidev@gmail.com) · [LinkedIn](https://www.linkedin.com/in/yehia-elassouli-a47177159/) · [GitHub](https://github.com/ElassouliDev)
 
 ## License
 

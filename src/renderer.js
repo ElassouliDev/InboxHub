@@ -857,6 +857,7 @@ function showHelp() {
     mail.href = `mailto:${dev.email}?subject=${encodeURIComponent('Chat Manager help')}`;
     mail.textContent = dev.email;
     document.getElementById('help-issues').href = dev.issues;
+    document.getElementById('help-linkedin').href = dev.linkedin;
     const link = document.getElementById('help-dev');
     link.href = dev.github;
     link.textContent = dev.name;
