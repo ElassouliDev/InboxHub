@@ -1,4 +1,4 @@
-// Every service Chat Manager can host. Loaded by the window (index.html) and
+// Every service InboxHub can host. Loaded by the window (index.html) and
 // by the main process (require), so both agree on how each service behaves.
 //
 //   url         page an account opens on

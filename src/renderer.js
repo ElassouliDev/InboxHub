@@ -532,7 +532,7 @@ const BLANK_CHECK_MS = 20000;
 const loadProblem = {}; // id -> { kind, detail, tries, timer, tick, el }
 
 const PROBLEM_TEXT = {
-  offline: ['No internet connection', 'Chat Manager will reload this account when you are back online.'],
+  offline: ['No internet connection', 'InboxHub will reload this account when you are back online.'],
   failed: ['This page didn\u2019t load', 'The site may be down or slow right now.'],
   crashed: ['This page stopped working', 'Its page crashed. Reloading usually fixes it.'],
   blank: ['This page looks empty', 'It may not have loaded correctly.'],
@@ -956,7 +956,7 @@ async function removeAccount(id) {
   if (!acc) return;
   const res = await ask({
     title: `Remove "${acc.name}"?`,
-    text: `This logs this ${serviceName(acc)} account out of Chat Manager and deletes its local data. ${serviceOf(acc).keeps}`,
+    text: `This logs this ${serviceName(acc)} account out of InboxHub and deletes its local data. ${serviceOf(acc).keeps}`,
     okLabel: 'Remove',
     danger: true,
   });
@@ -1110,7 +1110,7 @@ function showHelp() {
   document.getElementById('help-version').textContent = appInfo.version ? `Version ${appInfo.version}` : '';
   if (dev) {
     const mail = document.getElementById('help-mail');
-    mail.href = `mailto:${dev.email}?subject=${encodeURIComponent('Chat Manager help')}`;
+    mail.href = `mailto:${dev.email}?subject=${encodeURIComponent('InboxHub help')}`;
     mail.textContent = dev.email;
     document.getElementById('help-issues').href = dev.issues;
     document.getElementById('help-linkedin').href = dev.linkedin;

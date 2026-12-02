@@ -1,8 +1,8 @@
 {
   "name": "chat-manager",
-  "productName": "Chat Manager",
-  "version": "1.10.0",
-  "description": "Chat and mail accounts side by side in one desktop app for Mac and Windows: WhatsApp, Telegram, Teams, Slack, Messenger, Facebook, Instagram, LinkedIn, X, Discord, Gmail, Google Chat, Outlook, Pinterest, Upwork, Fiverr, Freelancer.com and Mostaql",
+  "productName": "InboxHub",
+  "version": "1.11.0",
+  "description": "InboxHub: chat, mail, social and freelance accounts side by side in one desktop app for Mac and Windows: WhatsApp, Telegram, Teams, Slack, Messenger, Facebook, Instagram, LinkedIn, X, Discord, Gmail, Google Chat, Outlook, Pinterest, Upwork, Fiverr, Freelancer.com and Mostaql",
   "license": "MIT",
   "author": {
     "name": "Yehia Elassouli",
@@ -23,7 +23,7 @@
   },
   "build": {
     "appId": "com.local.chatmanager",
-    "productName": "Chat Manager",
+    "productName": "InboxHub",
     "files": [
       "src/**/*",
       "package.json"
@@ -34,10 +34,10 @@
       ],
       "category": "public.app-category.social-networking",
       "icon": "build/icon.png",
-      "artifactName": "Chat-Manager-${version}-${arch}.${ext}",
+      "artifactName": "InboxHub-${version}-${arch}.${ext}",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "Chat Manager needs the microphone for calls in your chat apps.",
-        "NSCameraUsageDescription": "Chat Manager needs the camera for video calls in your chat apps."
+        "NSMicrophoneUsageDescription": "InboxHub needs the microphone for calls in your chat apps.",
+        "NSCameraUsageDescription": "InboxHub needs the camera for video calls in your chat apps."
       }
     },
     "win": {
@@ -49,7 +49,7 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "Chat-Manager-Setup-${version}.${ext}"
+      "artifactName": "InboxHub-Setup-${version}.${ext}"
     },
     "directories": {
       "buildResources": "build"

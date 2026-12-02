@@ -5,7 +5,10 @@ const { pathToFileURL } = require('url');
 const { SERVICES, SIGN_IN_HOSTS } = require('./services');
 const { findBrowser, signInWithBrowser } = require('./browser-sign-in');
 
-const APP_NAME = 'Chat Manager';
+const APP_NAME = 'InboxHub';
+// The app was called Chat Manager until 1.11. Its accounts and sign-ins stay
+// in that folder, so the new name changes nothing for people who upgrade.
+const DATA_FOLDER = 'Chat Manager';
 const APP_ID = 'com.local.chatmanager';
 const IS_MAC = process.platform === 'darwin';
 const IS_WIN = process.platform === 'win32';
@@ -27,7 +30,7 @@ const DEVELOPER = {
   linkedin: 'https://www.linkedin.com/in/yehia-elassouli-a47177159/',
   issues: 'https://github.com/ElassouliDev/chat-manager/issues',
 };
-const SUPPORT_MAIL = `mailto:${DEVELOPER.email}?subject=${encodeURIComponent('Chat Manager help')}`;
+const SUPPORT_MAIL = `mailto:${DEVELOPER.email}?subject=${encodeURIComponent(`${APP_NAME} help`)}`;
 app.setAboutPanelOptions({
   applicationName: APP_NAME,
   applicationVersion: app.getVersion(),
@@ -35,7 +38,7 @@ app.setAboutPanelOptions({
   copyright: `\u00a9 ${new Date().getFullYear()} ${DEVELOPER.name}`,
   website: DEVELOPER.github,
 });
-app.setPath('userData', process.env.CHAT_MANAGER_DATA || path.join(app.getPath('appData'), APP_NAME));
+app.setPath('userData', process.env.CHAT_MANAGER_DATA || path.join(app.getPath('appData'), DATA_FOLDER));
 
 // Windows only shows toast notifications for apps with an AppUserModelID,
 // and it must match the installer's appId.
@@ -185,7 +188,7 @@ async function runBrowserSignIn(ses, parent, reason) {
         type: 'info',
         message: 'No browser for the Google sign-in',
         detail:
-          'Chat Manager does the Google sign-in in Google Chrome, Microsoft Edge or Brave, but none of them is installed. ' +
+          `${APP_NAME} does the Google sign-in in Google Chrome, Microsoft Edge or Brave, but none of them is installed. ` +
           'Install one of them and try again, or sign in to this service with its own email and password instead of Google.',
       });
       return 'no-browser';
@@ -197,7 +200,7 @@ async function runBrowserSignIn(ses, parent, reason) {
       cancelId: 1,
       message: reason,
       detail:
-        `Chat Manager will open Google\u2019s sign-in in a private ${browser.name} window. Sign in there as usual. ` +
+        `${APP_NAME} will open Google\u2019s sign-in in a private ${browser.name} window. Sign in there as usual. ` +
         `When you\u2019re done, leave it open: within about half a minute ${browser.name} closes by itself and you\u2019re signed in here.\n\n` +
         `The window uses a temporary profile that is deleted afterwards; your own ${browser.name} profile isn\u2019t touched.`,
     });

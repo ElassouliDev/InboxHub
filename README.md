@@ -1,6 +1,8 @@
-<p align="center"><img src="build/icon.png" width="128" alt="Chat Manager icon" /></p>
+<p align="center"><img src="build/icon.png" width="128" alt="InboxHub icon" /></p>
 
-# Chat Manager
+# InboxHub
+
+*Formerly Chat Manager.* Upgrading keeps all your accounts and sign-ins. On Mac you can delete the old **Chat Manager** app from Applications after installing InboxHub.
 
 A desktop app (Mac and Windows) that runs several accounts of **WhatsApp**, **Telegram**, **Microsoft Teams**, **Slack**, **Messenger**, **Facebook**, **Instagram**, **LinkedIn**, **X (Twitter)**, **Discord**, **Gmail**, **Google Chat**, **Outlook**, **Pinterest**, and the freelance platforms **Upwork**, **Fiverr**, **Freelancer.com** and **Mostaql** at the same time, plus an Android hub that opens all your chat apps from one list.
 Each account runs in its own isolated web session, so logins never mix.
@@ -13,16 +15,16 @@ The installers are not signed with a paid Apple or Microsoft publisher certifica
 
 **Mac**
 
-1. Download `Chat-Manager-<version>-arm64.dmg` for Apple silicon (M1, M2, M3, M4) or `Chat-Manager-<version>-x64.dmg` for Intel Macs.
-2. Open the `.dmg` and drag **Chat Manager** into **Applications**.
-3. Open Chat Manager. If macOS says it *"could not verify Chat Manager is free of malware"*, click **Done**.
-4. Open **System Settings → Privacy & Security**, scroll down to *"Chat Manager was blocked…"* and click **Open Anyway**. Enter your password, then click **Open**.
+1. Download `InboxHub-<version>-arm64.dmg` for Apple silicon (M1, M2, M3, M4) or `InboxHub-<version>-x64.dmg` for Intel Macs.
+2. Open the `.dmg` and drag **InboxHub** into **Applications**.
+3. Open InboxHub. If macOS says it *"could not verify InboxHub is free of malware"*, click **Done**.
+4. Open **System Settings → Privacy & Security**, scroll down to *"InboxHub was blocked…"* and click **Open Anyway**. Enter your password, then click **Open**.
 
-On macOS 14 or older you can instead right-click Chat Manager in Applications and choose **Open**.
+On macOS 14 or older you can instead right-click InboxHub in Applications and choose **Open**.
 
 **Windows**
 
-1. Download `Chat-Manager-Setup-<version>.exe`. If your browser says the file *"isn't commonly downloaded"*, choose **Keep** (in Edge: **…** → **Keep** → **Show more** → **Keep anyway**).
+1. Download `InboxHub-Setup-<version>.exe`. If your browser says the file *"isn't commonly downloaded"*, choose **Keep** (in Edge: **…** → **Keep** → **Show more** → **Keep anyway**).
 2. Run the setup. If Windows shows *"Windows protected your PC"*, click **More info**, then **Run anyway**.
 3. Follow the setup steps.
 
@@ -43,7 +45,7 @@ npm start
   - Slack: your workspace, including Google, Apple, or company sign-in.
   - Messenger, Facebook, Instagram, LinkedIn, X, Discord, Pinterest, Upwork, Fiverr, Freelancer.com, Mostaql: your usual login. "Continue with Google/Apple" opens a small sign-in window inside the app.
   - Gmail, Google Chat: your Google account (Gmail or Google Workspace).
-  - Google sign-in (Gmail, Google Chat, or "Continue with Google" anywhere): Google doesn't allow signing in inside apps ("This browser or app may not be secure"). When Google refuses, Chat Manager offers to do the sign-in in Google Chrome, Microsoft Edge or Brave: a normal browser window with a temporary profile opens, you sign in there, and within about half a minute it closes by itself and you are signed in inside the app. The temporary profile is deleted afterwards. You can also start this yourself: right-click the account → **Sign in to Google with browser…**, then use "Continue with Google" again.
+  - Google sign-in (Gmail, Google Chat, or "Continue with Google" anywhere): Google doesn't allow signing in inside apps ("This browser or app may not be secure"). When Google refuses, InboxHub offers to do the sign-in in Google Chrome, Microsoft Edge or Brave: a normal browser window with a temporary profile opens, you sign in there, and within about half a minute it closes by itself and you are signed in inside the app. The temporary profile is deleted afterwards. You can also start this yourself: right-click the account → **Sign in to Google with browser…**, then use "Continue with Google" again.
   - Outlook: your Microsoft work, school, or personal account (Outlook.com, Hotmail, Live).
   - Links to other websites open in your normal browser.
 - Click an icon, or press Cmd/Ctrl+1 to 9, to switch accounts. A small marker on each icon shows which service it is.
@@ -51,7 +53,7 @@ npm start
 - **Groups:** right-click an account → **Add to a new group…** (for example Work, Family or Clients). Drag accounts onto a group's name to add them, click the name to fold the group (a folded group shows its total unread count), drag the name to move the whole group, and right-click the name to add an account to it, rename it, move it up or down, or ungroup it.
 - Badges show unread counts per account; the total appears on the Dock/taskbar and in the tray.
 - Clicking a desktop notification jumps to the right account.
-- If an account's page doesn't load (no internet, the site is down), crashes, freezes or stays blank, a notice with **Retry now** covers it and its icon gets a red ring. Chat Manager retries by itself (after 5 s, 15 s, 30 s, then every minute) and reloads right away when the internet comes back.
+- If an account's page doesn't load (no internet, the site is down), crashes, freezes or stays blank, a notice with **Retry now** covers it and its icon gets a red ring. InboxHub retries by itself (after 5 s, 15 s, 30 s, then every minute) and reloads right away when the internet comes back.
 - Hover an icon and click **×** to remove (log out) that account.
 - Right-click an icon to rename, recolour, **mute** (1 hour, 8 hours, 1 day, or until you unmute), reload, or reorder it.
   A muted account shows no notifications and plays no sounds, and its unread count is left out of the total. Calls still come through.
@@ -60,21 +62,21 @@ npm start
 
 ### Runs in the background
 
-- Closing the window keeps Chat Manager running in the tray (Windows) or menu bar (Mac), so notifications and calls still arrive. Quit from the tray menu, **Cmd+Q** on Mac, or **Ctrl+Q** on Windows.
-- An incoming call shows a **call popup** in the corner of the screen, like the WhatsApp and Telegram desktop apps, even while Chat Manager is hidden. **Answer** opens the account and accepts the call; **Decline** rejects it without opening the app; clicking the caller opens the account; **×** hides the popup while the call keeps ringing. Call windows that a service opens separately (for example Messenger calls) stay inside the app.
-- Turn on **Open at login** in the tray menu to start Chat Manager quietly in the background when you sign in.
+- Closing the window keeps InboxHub running in the tray (Windows) or menu bar (Mac), so notifications and calls still arrive. Quit from the tray menu, **Cmd+Q** on Mac, or **Ctrl+Q** on Windows.
+- An incoming call shows a **call popup** in the corner of the screen, like the WhatsApp and Telegram desktop apps, even while InboxHub is hidden. **Answer** opens the account and accepts the call; **Decline** rejects it without opening the app; clicking the caller opens the account; **×** hides the popup while the call keeps ringing. Call windows that a service opens separately (for example Messenger calls) stay inside the app.
+- Turn on **Open at login** in the tray menu to start InboxHub quietly in the background when you sign in.
 
 Upgrading from **Multi WhatsApp**: your accounts and logins are carried over automatically on first launch.
 
 ## Help and contact
 
-Click **?** at the bottom of the sidebar (or **Help → Chat Manager Help**) for a quick guide and contact details. Questions, ideas or problems: email **[elassoulidev@gmail.com](mailto:elassoulidev@gmail.com)**, message me on [LinkedIn](https://www.linkedin.com/in/yehia-elassouli-a47177159/), or [open an issue](https://github.com/ElassouliDev/chat-manager/issues).
+Click **?** at the bottom of the sidebar (or **Help → InboxHub Help**) for a quick guide and contact details. Questions, ideas or problems: email **[elassoulidev@gmail.com](mailto:elassoulidev@gmail.com)**, message me on [LinkedIn](https://www.linkedin.com/in/yehia-elassouli-a47177159/), or [open an issue](https://github.com/ElassouliDev/chat-manager/issues).
 
 ## Build installers
 
 ```bash
-npm run dist:mac   # dist/Chat-Manager-<version>-arm64.dmg
-npm run dist:win   # dist/Chat-Manager-Setup-<version>.exe
+npm run dist:mac   # dist/InboxHub-<version>-arm64.dmg
+npm run dist:win   # dist/InboxHub-Setup-<version>.exe
 npm run icon       # re-render build/icon.png and build/icon-win.png
 ```
 
