@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { SERVICES, SIGN_IN_HOSTS } = require('./services');
-const { findBrowser, signInWithBrowser } = require('./browser-sign-in');
+const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
 
 const APP_NAME = 'InboxHub';
 // The app was called Chat Manager until 1.11. Its accounts and sign-ins stay
@@ -201,7 +201,8 @@ async function runBrowserSignIn(ses, parent, reason) {
       message: reason,
       detail:
         `${APP_NAME} will open Google\u2019s sign-in in a private ${browser.name} window. Sign in there as usual. ` +
-        `When you\u2019re done, leave it open: within about half a minute ${browser.name} closes by itself and you\u2019re signed in here.\n\n` +
+        `When you\u2019re done, leave it open: within about half a minute ${browser.name} closes by itself and you\u2019re signed in here. ` +
+        `If it stays open, close it yourself.\n\n` +
         `The window uses a temporary profile that is deleted afterwards; your own ${browser.name} profile isn\u2019t touched.`,
     });
     if (response !== 0) return 'cancelled';
@@ -219,17 +220,22 @@ async function runBrowserSignIn(ses, parent, reason) {
   }
 }
 
+// Where a Google sign-in page goes once you're signed in, if it says.
+function continueUrl(url) {
+  let next = '';
+  try {
+    next = new URL(url).searchParams.get('continue') || '';
+  } catch {}
+  return /^https:/.test(next) ? next : '';
+}
+
 // Google refused inside a tab or popup: offer the browser, then go back to
 // where the sign-in started (the account chooser, Gmail, ...).
 async function offerBrowserSignIn(contents, url) {
   const parent = BrowserWindow.fromWebContents(contents) || win;
   const result = await runBrowserSignIn(contents.session, parent, 'Google doesn\u2019t allow signing in inside apps');
   if (result !== 'signed-in' || contents.isDestroyed()) return;
-  let next = '';
-  try {
-    next = new URL(url).searchParams.get('continue') || '';
-  } catch {}
-  if (!/^https:/.test(next)) next = '';
+  const next = continueUrl(url);
   if (next) contents.loadURL(next).catch(() => {});
   else if (contents.getType() === 'webview') contents.goBack();
   else contents.close();
@@ -259,12 +265,77 @@ function watchForGoogleRefusal(contents) {
   contents.on('did-navigate-in-page', (_e, url, isMainFrame) => isMainFrame && check(url));
 }
 
+// Since Google always refuses in-app, an account that isn't signed in to
+// Google goes to the browser before Google's sign-in form even loads.
+// Pages that ask for a password or an account; consent and account pages of a
+// signed-in session never get here (see holdForBrowserSignIn).
+const GOOGLE_CREDENTIAL_PAGE = /\/(ServiceLogin|AccountChooser)|\/signin(\/|$)|\/o\/oauth2\//i;
+const isGoogleCredentialPage = (url) => {
+  if (!isGoogleSignIn(url) || isGoogleRefusal(url)) return false;
+  try {
+    return GOOGLE_CREDENTIAL_PAGE.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+};
+
+const noAutoBrowser = new WeakSet(); // sessions where the user said no, or the browser sign-in didn't work
+const autoSignIn = new WeakMap(); // session -> its browser sign-in under way
+
+async function hasGoogleSignIn(ses) {
+  const cookies = await ses.cookies.get({ domain: 'google.com' }).catch(() => []);
+  return cookies.some((c) => SIGNED_IN_COOKIES.includes(c.name));
+}
+
+// One browser sign-in per session, shared by its tab and its popups. After a
+// no or a failure the session goes back to the in-app page and refusal check.
+function browserSignInOnce(ses, parent, reason) {
+  if (!autoSignIn.has(ses)) {
+    const run = runBrowserSignIn(ses, parent, reason)
+      .then((result) => {
+        if (result !== 'signed-in' && result !== 'busy') noAutoBrowser.add(ses);
+        return result;
+      })
+      .finally(() => autoSignIn.delete(ses));
+    autoSignIn.set(ses, run);
+  }
+  return autoSignIn.get(ses);
+}
+
+// Decides what happens to a load of accounts.google.com in an account session.
+// Resolves to the webRequest answer: {} lets the load go on.
+async function holdForBrowserSignIn(ses, { url, resourceType, webContents: contents }) {
+  if (resourceType !== 'mainFrame' || !contents || contents.isDestroyed()) return {};
+  if (noAutoBrowser.has(ses) || !isGoogleCredentialPage(url)) return {};
+  if (await hasGoogleSignIn(ses)) return {};
+  const svc = serviceBySession.get(ses);
+  const parent = BrowserWindow.fromWebContents(contents) || win;
+  const result = await browserSignInOnce(ses, parent, `Sign in to Google for ${svc.label}`);
+  if (result !== 'signed-in' || contents.isDestroyed()) return {};
+  const host = BrowserWindow.fromWebContents(contents);
+  if (host && host !== win) host.focus();
+  else showWindow({ steal: true });
+  // Gmail and Google Chat: go straight to where the sign-in was headed.
+  if (contents.getType() === 'webview' && (svc === SERVICES.gmail || svc === SERVICES.googlechat)) {
+    contents.loadURL(continueUrl(url) || svc.url).catch(() => {});
+    return { cancel: true };
+  }
+  // Popups ("Continue with Google") and other sites: the held page now loads
+  // with Google's cookies in the same window, so the account chooser and
+  // consent finish in-app and the popup keeps its link to the site.
+  return {};
+}
+
 function configurePartition(partition, service) {
   const ses = session.fromPartition(partition);
   serviceBySession.set(ses, SERVICES[service] || SERVICES.whatsapp);
   ses.setUserAgent(CHROME_UA);
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
+  // onBeforeRequest, not will-navigate: it also sees loadURL, server redirects and a popup's first page, and can hold the load.
+  ses.webRequest.onBeforeRequest({ urls: ['https://accounts.google.com/*'] }, (details, callback) => {
+    holdForBrowserSignIn(ses, details).then(callback, () => callback({}));
+  });
   // Screen sharing in calls. On macOS 15+ the system picker lets you choose a
   // window or screen; elsewhere the main screen is shared.
   ses.setDisplayMediaRequestHandler(

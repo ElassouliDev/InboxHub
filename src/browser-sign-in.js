@@ -76,6 +76,19 @@ function hasSignedInCookie(profile) {
   }
 }
 
+// Newer Chrome locks the cookie file while it runs, so the check above only
+// works once the browser is closed. Chrome also lists the Google accounts
+// signed in on the web in its Preferences file, which it rewrites whole every
+// few seconds and never locks; an account there means the sign-in is done.
+function hasGoogleAccount(profile) {
+  try {
+    const prefs = JSON.parse(fs.readFileSync(path.join(profile, 'Default', 'Preferences'), 'utf8'));
+    return Boolean(prefs.gaia_cookie && prefs.gaia_cookie.last_list_accounts_binary_data);
+  } catch {
+    return false; // not written yet, or caught mid-write; try again on the next round
+  }
+}
+
 const exited = (child) =>
   new Promise((resolve) => {
     if (child.exitCode !== null || child.signalCode !== null) return resolve();
@@ -206,7 +219,7 @@ async function signInWithBrowser(ses, { workDir, startUrl = 'https://accounts.go
     let signedIn = false;
     while (!failed && Date.now() - started < timeoutMs) {
       await sleep(2000);
-      if (hasSignedInCookie(profile)) {
+      if (hasSignedInCookie(profile) || hasGoogleAccount(profile)) {
         signedIn = true;
         break;
       }
@@ -230,4 +243,4 @@ async function signInWithBrowser(ses, { workDir, startUrl = 'https://accounts.go
   }
 }
 
-module.exports = { findBrowser, signInWithBrowser };
+module.exports = { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES };
