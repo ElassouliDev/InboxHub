@@ -13,6 +13,12 @@ const IS_WIN = process.platform === 'win32';
 // Same data folder whether run from source or installed.
 app.setName(APP_NAME);
 
+// "Continue with Google" buttons (Google's own button, used by Pinterest and
+// many other sites) use Chrome's FedCM account picker when the browser has it.
+// Electron has the API but never shows the picker, so the click does nothing.
+// Without FedCM, Google opens its normal sign-in popup instead.
+app.commandLine.appendSwitch('disable-features', 'FedCm');
+
 // Who makes the app, shown in Help, the About panel and the Help menu.
 const DEVELOPER = {
   name: 'Yehia Elassouli',
