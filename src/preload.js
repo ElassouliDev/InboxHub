@@ -11,8 +11,10 @@ contextBridge.exposeInMainWorld('api', {
   setTheme: (theme) => ipcRenderer.send('theme:set', theme),
   googleSignIn: (id) => ipcRenderer.invoke('account:google-sign-in', id),
   checkUpdates: () => ipcRenderer.send('updates:check'),
+  copyText: (text) => ipcRenderer.send('clipboard:write', text),
+  openLink: (url) => ipcRenderer.send('link:open', url),
   on: (channel, fn) => {
-    const allowed = ['switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help'];
+    const allowed = ['switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share'];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },
 });

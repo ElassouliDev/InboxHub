@@ -66,6 +66,22 @@
     </form>
   </dialog>
 
+  <!-- Share: pick which account sends a "Share on WhatsApp" link, a mail link, ... -->
+  <dialog id="share-dlg" class="share">
+    <header class="share-head">
+      <h3 id="share-title">Share with</h3>
+      <button type="button" id="share-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
+    </header>
+    <p id="share-preview" class="share-preview"></p>
+    <div id="share-list" class="share-list"></div>
+    <div class="dlg-actions share-actions">
+      <button type="button" id="share-copy">Copy message</button>
+      <button type="button" id="share-external"></button>
+      <button type="button" id="share-cancel">Cancel</button>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+
   <!-- Help & contact -->
   <dialog id="help-dlg" class="help">
     <header class="help-head">

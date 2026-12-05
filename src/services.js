@@ -267,7 +267,112 @@
     'login.microsoftonline.com', 'login.microsoft.com', 'login.live.com', 'account.live.com',
   ];
 
-  const api = { SERVICES, SIGN_IN_HOSTS };
+  // ---------- sharing ----------
+  // Sites put "Share on WhatsApp / Telegram / Facebook / X / LinkedIn" buttons
+  // and mail links on their pages. Instead of the browser, InboxHub asks which
+  // of your accounts should send it.
+  //
+  // shareFromLink(url) reads such a link: { service, text, url, phone, chat,
+  // to, subject, link } or null. `service` is the service it was meant for;
+  // 'email' means any mail account.
+  const enc = encodeURIComponent;
+  const param = (u, name) => u.searchParams.get(name) || '';
+  const joinText = (...parts) => parts.map((x) => (x || '').trim()).filter(Boolean).join('\n');
+  const onHostOf = (host, h) => host === h || host.endsWith('.' + h);
+
+  function shareFromLink(link) {
+    let u;
+    try {
+      u = new URL(link);
+    } catch {
+      return null;
+    }
+    const host = u.hostname.toLowerCase();
+    const path = u.pathname.replace(/\/+$/, '').toLowerCase();
+    const is = (h) => onHostOf(host, h);
+    const out = (service, fields) => ({ service, text: '', url: '', phone: '', chat: '', to: '', subject: '', link, ...fields });
+
+    if (u.protocol === 'mailto:') {
+      let to = u.pathname || '';
+      try {
+        to = decodeURIComponent(to);
+      } catch {}
+      to = to || param(u, 'to');
+      return out('email', { to, subject: param(u, 'subject'), text: param(u, 'body') });
+    }
+    // WhatsApp: wa.me/<number>?text=, api.whatsapp.com/send?phone=&text=, whatsapp://send
+    if (u.protocol === 'whatsapp:' && /^\/*send/.test(u.host + u.pathname)) {
+      return out('whatsapp', { text: param(u, 'text'), phone: param(u, 'phone').replace(/\D/g, '') });
+    }
+    if (is('wa.me') && !/^\/(message|qr|c)\//.test(path + '/')) {
+      return out('whatsapp', { text: param(u, 'text'), phone: path.slice(1).replace(/\D/g, '') });
+    }
+    if ((is('api.whatsapp.com') || is('web.whatsapp.com')) && path === '/send') {
+      return out('whatsapp', { text: param(u, 'text'), phone: param(u, 'phone').replace(/\D/g, '') });
+    }
+    // Telegram: t.me/share/url?url=&text=, tg://msg_url
+    if ((is('t.me') || is('telegram.me')) && (path === '/share/url' || path === '/share')) {
+      return out('telegram', { url: param(u, 'url'), text: param(u, 'text') });
+    }
+    if (u.protocol === 'tg:' && /^\/*msg_url/.test(u.host + u.pathname)) {
+      return out('telegram', { url: param(u, 'url'), text: param(u, 'text') });
+    }
+    // Messenger: m.me/<name> opens a chat; the send dialog and fb-messenger://share carry a link.
+    if (is('m.me') && path.length > 1 && !path.startsWith('/j/')) {
+      return out('messenger', { chat: u.pathname.slice(1).split('/')[0] });
+    }
+    if (u.protocol === 'fb-messenger:' && /share/.test(u.host + u.pathname)) {
+      return out('messenger', { url: param(u, 'link') });
+    }
+    if (is('facebook.com') && path === '/dialog/send') return out('messenger', { url: param(u, 'link') });
+    // Facebook
+    if (is('facebook.com') && (path === '/sharer/sharer.php' || path === '/sharer.php' || path === '/share.php')) {
+      return out('facebook', { url: param(u, 'u'), text: param(u, 'quote') });
+    }
+    if (is('facebook.com') && path === '/dialog/share') return out('facebook', { url: param(u, 'href'), text: param(u, 'quote') });
+    // X
+    if ((is('x.com') || is('twitter.com')) && (path === '/intent/tweet' || path === '/intent/post' || path === '/share')) {
+      return out('x', { text: param(u, 'text'), url: param(u, 'url') });
+    }
+    // LinkedIn
+    if (is('linkedin.com') && (path === '/sharing/share-offsite' || path === '/sharearticle')) {
+      return out('linkedin', { url: param(u, 'url'), text: param(u, 'title') });
+    }
+    return null;
+  }
+
+  // The message text, with the link after it unless the text has it already.
+  const shareText = (share) =>
+    share.url && !share.text.includes(share.url) ? joinText(share.text, share.url) : share.text.trim();
+
+  // How a service opens a message ready to send. Returns an address for the
+  // account's page, or '' when the service has no such address: then the text
+  // is copied and the account opened, ready to paste.
+  // `origin` is where the account's page is now (Outlook work vs personal).
+  const SHARE_TO = {
+    whatsapp: (s) => `https://web.whatsapp.com/send?${s.phone ? `phone=${s.phone}&` : ''}text=${enc(shareText(s))}`,
+    telegram: (s) => {
+      const tg = `tg://msg_url?url=${enc(s.url || s.text)}${s.url && s.text ? `&text=${enc(s.text)}` : ''}`;
+      return `https://web.telegram.org/a/#?tgaddr=${enc(tg)}`;
+    },
+    messenger: (s) => (s.chat ? `https://www.messenger.com/t/${enc(s.chat)}` : ''),
+    facebook: (s) => (s.url ? `https://www.facebook.com/sharer/sharer.php?u=${enc(s.url)}` : ''),
+    x: (s) => `https://x.com/intent/post?text=${enc(shareText(s))}`,
+    linkedin: (s) => (s.url ? `https://www.linkedin.com/sharing/share-offsite/?url=${enc(s.url)}` : ''),
+    gmail: (s) =>
+      `https://mail.google.com/mail/?view=cm&fs=1&to=${enc(s.to)}&su=${enc(s.subject)}&body=${enc(shareText(s))}`,
+    outlook: (s, origin) => {
+      const base = /^https:\/\/outlook\.(office|office365|live)\.com$/.test(origin || '') ? origin : 'https://outlook.office.com';
+      return `${base}/mail/deeplink/compose?to=${enc(s.to)}&subject=${enc(s.subject)}&body=${enc(shareText(s))}`;
+    },
+  };
+
+  // Which services a share suits best (listed first in the picker).
+  const shareServices = (share) => (share.service === 'email' ? ['gmail', 'outlook'] : [share.service]);
+
+  const SHARE = { shareFromLink, shareText, SHARE_TO, shareServices };
+
+  const api = { SERVICES, SIGN_IN_HOSTS, SHARE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else Object.assign(window, api);
 })();

@@ -1,8 +1,8 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, Notification, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const { SERVICES, SIGN_IN_HOSTS } = require('./services');
+const { SERVICES, SIGN_IN_HOSTS, SHARE } = require('./services');
 const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
 const { findUpdate } = require('./updates');
 
@@ -332,7 +332,11 @@ function configurePartition(partition, service) {
   const ses = session.fromPartition(partition);
   serviceBySession.set(ses, SERVICES[service] || SERVICES.whatsapp);
   ses.setUserAgent(CHROME_UA);
-  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
+  ses.setPermissionRequestHandler((wc, permission, cb, details) => {
+    // whatsapp://, tg://, fb-messenger:// and mailto: links ask to open another app.
+    if (permission === 'openExternal' && wc && details && details.externalURL && offerShare(wc, details.externalURL)) return cb(false);
+    cb(ALLOWED_PERMISSIONS.has(permission));
+  });
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
   // onBeforeRequest, not will-navigate: it also sees loadURL, server redirects and a popup's first page, and can hold the load.
   ses.webRequest.onBeforeRequest({ urls: ['https://accounts.google.com/*'] }, (details, callback) => {
@@ -664,6 +668,19 @@ const isSignInPopup = (url) => onHost(url, SIGN_IN_HOSTS);
 // window" for a mail or chat) also stay inside the app, in the same session.
 const isOwnWindow = (svc, url) => url === 'about:blank' || Boolean(svc && onHost(url, svc.hosts || []));
 
+// "Share on WhatsApp", "Share on X", wa.me and mailto: links: the window asks
+// which of your accounts should send it, instead of opening the browser.
+// A service's own share pages stay with it (a Facebook account sharing on Facebook).
+function offerShare(contents, url) {
+  const share = SHARE.shareFromLink(url);
+  if (!share) return false;
+  const svc = serviceBySession.get(contents.session);
+  if (svc && /^https?:/.test(url) && onHost(url, svc.hosts || [])) return false;
+  showWindow({ steal: true });
+  send('share', share);
+  return true;
+}
+
 app.on('web-contents-created', (_e, contents) => {
   watchForGoogleRefusal(contents);
   if (contents.getType() === 'window') {
@@ -675,6 +692,7 @@ app.on('web-contents-created', (_e, contents) => {
     });
     // Windows opened from a chat (sign-in, calls) send further links to the browser.
     contents.setWindowOpenHandler(({ url }) => {
+      if (serviceBySession.has(contents.session) && offerShare(contents, url)) return { action: 'deny' };
       if (/^(https?|mailto):/.test(url)) shell.openExternal(url);
       return { action: 'deny' };
     });
@@ -686,6 +704,7 @@ app.on('web-contents-created', (_e, contents) => {
   // Links that open a new window go to the default browser, except sign-in
   // popups and the service's own windows (calls, pop-outs).
   contents.setWindowOpenHandler(({ url }) => {
+    if (offerShare(contents, url)) return { action: 'deny' };
     if (isSignInPopup(url)) {
       return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true } };
     }
@@ -698,6 +717,10 @@ app.on('web-contents-created', (_e, contents) => {
 
   // Links that would take the account to another site open in the browser instead.
   contents.on('will-navigate', (ev, url) => {
+    if (offerShare(contents, url)) {
+      ev.preventDefault();
+      return;
+    }
     if (!staysInApp(svc(), url)) {
       ev.preventDefault();
       if (/^https?:/.test(url)) shell.openExternal(url);
@@ -753,6 +776,11 @@ ipcMain.handle('account:google-sign-in', (_e, id) =>
 );
 ipcMain.on('theme:set', (_e, theme) => setTheme(theme));
 ipcMain.on('updates:check', () => checkForUpdates({ manual: true }));
+// The share picker: copy the message, or open the link the usual way.
+ipcMain.on('clipboard:write', (_e, text) => clipboard.writeText(String(text || '')));
+ipcMain.on('link:open', (_e, url) => {
+  if (/^(https?|mailto|whatsapp|tg|fb-messenger):/i.test(String(url || ''))) shell.openExternal(url);
+});
 
 // ---------- incoming-call popup ----------
 // A small always-on-top window in the corner of the screen, like the WhatsApp

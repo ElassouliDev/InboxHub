@@ -99,6 +99,19 @@ webFrame.executeJavaScript(`
       return play.apply(this, args);
     };
 
+    // "Share" buttons that use the Web Share API open InboxHub's account picker.
+    // Files can't be passed on, so pages offering files use their own menu.
+    navigator.share = (data) => {
+      const d = data || {};
+      let url = '';
+      try {
+        url = d.url ? new URL(String(d.url), location.href).href : '';
+      } catch {}
+      post({ type: 'share', title: String(d.title || ''), text: String(d.text || ''), url });
+      return Promise.resolve();
+    };
+    navigator.canShare = (data) => Boolean(data) && !(data.files && data.files.length) && Boolean(data.url || data.text || data.title);
+
     navigator.setAppBadge = (count) => {
       post({ type: 'badge', count: typeof count === 'number' ? count : 0 });
       return Promise.resolve();
@@ -117,6 +130,10 @@ window.addEventListener('message', (e) => {
   if (msg.type === 'badge') ipcRenderer.sendToHost('badge', Math.max(0, msg.count | 0));
   if (msg.type === 'call') ipcRenderer.sendToHost('call', { id: msg.id, title: msg.title, body: msg.body });
   if (msg.type === 'call-ended') ipcRenderer.sendToHost('call-ended', { id: msg.id });
+  if (msg.type === 'share') {
+    const s = (v) => String(v || '').slice(0, 4000);
+    ipcRenderer.sendToHost('share', { title: s(msg.title), text: s(msg.text), url: s(msg.url) });
+  }
 });
 
 ipcRenderer.on('chat-mgr:muted', (_e, muted) => {

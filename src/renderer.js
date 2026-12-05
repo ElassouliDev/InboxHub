@@ -713,6 +713,10 @@ function createView(acc) {
       // Show the call popup; the app itself stays where it is until you answer.
       const { title, body } = e.args[0] || {};
       window.api.incomingCall({ accountId: acc.id, name: acc.name, color: acc.color, service: acc.service, title, body });
+    } else if (e.channel === 'share') {
+      // A "Share" button on the page (Web Share API).
+      const { title, text, url } = e.args[0] || {};
+      openSharePicker({ service: '', text: text || (url ? '' : title), url, phone: '', chat: '', to: '', subject: title, link: '' });
     } else if (e.channel === 'call-ended') {
       window.api.callEnded(acc.id);
     } else if (e.channel === 'call-action-result' && !e.args[0]?.pressed) {
@@ -1102,6 +1106,151 @@ function openGroupMenu(e, name) {
     menuButton('Ungroup (keep the accounts)', () => ungroup(name)),
   ]);
 }
+
+// ---------- share ----------
+// A page asked to share something ("Share on WhatsApp", a wa.me or mail link,
+// or a Share button): list your accounts and send it from the one you pick.
+// Accounts of the service the link was meant for come first.
+const shareDlg = document.getElementById('share-dlg');
+const shareList = document.getElementById('share-list');
+const shareExternal = document.getElementById('share-external');
+let pendingShare = null;
+
+function toast(text) {
+  const el = document.getElementById('toast');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.hidden = true; }, 6000);
+}
+
+// What gets copied for services that can't open a ready message.
+const shareCopyText = (share) => SHARE.shareText(share) || share.to || '';
+
+// The address that opens the message in this account, or '' (copy and paste).
+function shareTarget(acc, share) {
+  const build = SHARE.SHARE_TO[acc.service];
+  let origin = '';
+  try { origin = new URL(views[acc.id].getURL()).origin; } catch {}
+  return build ? build(share, origin) : '';
+}
+
+function shareRow(acc, share) {
+  const svc = serviceOf(acc);
+  const opens = Boolean(shareTarget(acc, share));
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'share-item';
+  const avatar = document.createElement('span');
+  avatar.className = 'share-avatar';
+  avatar.style.background = acc.color;
+  avatar.append(initials(acc.name));
+  const kind = document.createElement('span');
+  kind.className = 'kind';
+  kind.style.background = svc.color;
+  kind.innerHTML = svc.icon; // static SVG from services.js
+  avatar.appendChild(kind);
+  const label = document.createElement('span');
+  const name = document.createElement('div');
+  name.className = 'share-name';
+  name.textContent = `${acc.name} · ${svc.label}`;
+  const how = document.createElement('div');
+  how.className = 'share-how';
+  how.textContent = share.chat && opens ? 'Opens the chat'
+    : opens ? 'Opens a new message, ready to send'
+    : 'Copies the message for you to paste in a chat';
+  label.append(name, how);
+  b.append(avatar, label);
+  b.onclick = () => shareWith(acc, share);
+  return b;
+}
+
+function openSharePicker(share) {
+  pendingShare = share;
+  closeMenu();
+  const best = share.service ? SHARE.shareServices(share) : [];
+  const copyText = shareCopyText(share);
+  const bestAccounts = accounts.filter((a) => best.includes(a.service));
+  // Others take the message by pasting; a bare m.me chat link has nothing to paste.
+  const others = copyText ? accounts.filter((a) => !best.includes(a.service)) : [];
+  const where = share.service === 'email' ? 'email' : share.service ? (SERVICES[share.service] || {}).label : '';
+  document.getElementById('share-title').textContent = share.service === 'email' ? 'Write an email with' : 'Share with';
+  const preview = share.service === 'email'
+    ? [share.to && `To: ${share.to}`, share.subject && `Subject: ${share.subject}`, share.text].filter(Boolean).join('\n')
+    : share.chat ? `Chat with ${share.chat}` : copyText;
+  document.getElementById('share-preview').textContent = preview;
+
+  const section = (text) => {
+    const h = document.createElement('div');
+    h.className = 'share-section';
+    h.textContent = text;
+    return h;
+  };
+  const rows = [];
+  if (bestAccounts.length) {
+    if (others.length) rows.push(section(`Your ${where} accounts`));
+    rows.push(...bestAccounts.map((a) => shareRow(a, share)));
+  } else if (where) {
+    const none = document.createElement('div');
+    none.className = 'share-empty';
+    none.textContent = `You haven't added ${where === 'email' ? 'an email' : `a ${where}`} account.`;
+    rows.push(none);
+  }
+  if (others.length) {
+    if (where) rows.push(section('Other accounts'));
+    rows.push(...others.map((a) => shareRow(a, share)));
+  }
+  shareList.replaceChildren(...rows);
+
+  const link = share.link || '';
+  document.getElementById('share-copy').hidden = !copyText;
+  shareExternal.textContent = !link ? ''
+    : /^https?:/.test(link) ? 'Open in browser'
+    : /^mailto:/.test(link) ? 'Open in mail app'
+    : 'Open in other app';
+  if (!shareDlg.open) shareDlg.showModal();
+  const first = shareList.querySelector('.share-item');
+  if (first) first.focus();
+}
+
+function shareWith(acc, share) {
+  shareDlg.close();
+  const wv = views[acc.id];
+  if (!wv) return;
+  activate(acc.id);
+  window.api.focusWindow();
+  const target = shareTarget(acc, share);
+  if (!target) {
+    window.api.copyText(shareCopyText(share));
+    toast(`Message copied. Open a chat in ${acc.name} and paste it (${platform === 'darwin' ? '⌘V' : 'Ctrl+V'}).`);
+    return;
+  }
+  let now = '';
+  try { now = wv.getURL(); } catch {}
+  const strip = (u) => u.split('#')[0];
+  if (target.includes('#') && strip(now) === strip(target)) {
+    // Same page with a new #address (Telegram): it's read when the page starts, so reload.
+    const hash = target.slice(target.indexOf('#'));
+    wv.executeJavaScript(`location.hash = ${JSON.stringify(hash)}; location.reload();`).catch(() => {});
+  } else {
+    wv.loadURL(target).catch(() => {});
+  }
+}
+
+document.getElementById('share-close').onclick = () => shareDlg.close();
+document.getElementById('share-cancel').onclick = () => shareDlg.close();
+document.getElementById('share-copy').onclick = () => {
+  if (!pendingShare) return;
+  window.api.copyText(shareCopyText(pendingShare));
+  shareDlg.close();
+  toast('Message copied.');
+};
+shareExternal.onclick = () => {
+  if (pendingShare && pendingShare.link) window.api.openLink(pendingShare.link);
+  shareDlg.close();
+};
+shareDlg.addEventListener('click', (e) => { if (e.target === shareDlg) shareDlg.close(); });
+window.api.on('share', openSharePicker);
 
 // ---------- help ----------
 const helpDlg = document.getElementById('help-dlg');
