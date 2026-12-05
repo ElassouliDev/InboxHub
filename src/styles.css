@@ -223,6 +223,8 @@ dialog.help:not([open]) { display: none; }
 .help-head > div { flex: 1; min-width: 0; }
 .help-head h3 { margin: 0; font-size: 18px; }
 .help-head p { margin: 2px 0 0; font-size: 13px; }
+.help-version .link-btn { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.help-version .link-btn:hover { text-decoration: underline; }
 .help-body { overflow-y: auto; padding: 6px 22px 10px; }
 .help-body h4 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .help-body ul { margin: 0; padding-left: 18px; }

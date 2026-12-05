@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('api', {
   callEnded: (accountId) => ipcRenderer.send('call:ended', accountId),
   setTheme: (theme) => ipcRenderer.send('theme:set', theme),
   googleSignIn: (id) => ipcRenderer.invoke('account:google-sign-in', id),
+  checkUpdates: () => ipcRenderer.send('updates:check'),
   on: (channel, fn) => {
     const allowed = ['switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help'];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));

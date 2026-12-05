@@ -1122,6 +1122,7 @@ function showHelp() {
 }
 document.getElementById('help').onclick = showHelp;
 document.getElementById('help-close').onclick = () => helpDlg.close();
+document.getElementById('help-updates').onclick = () => window.api.checkUpdates();
 // Clicking the dimmed area around the help window closes it.
 helpDlg.addEventListener('click', (e) => { if (e.target === helpDlg) helpDlg.close(); });
 window.api.on('show-help', showHelp);

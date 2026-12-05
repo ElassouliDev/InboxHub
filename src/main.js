@@ -1,9 +1,10 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { SERVICES, SIGN_IN_HOSTS } = require('./services');
 const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
+const { findUpdate } = require('./updates');
 
 const APP_NAME = 'InboxHub';
 // The app was called Chat Manager until 1.11. Its accounts and sign-ins stay
@@ -30,6 +31,7 @@ const DEVELOPER = {
   linkedin: 'https://www.linkedin.com/in/yehia-elassouli-a47177159/',
   issues: 'https://github.com/ElassouliDev/chat-manager/issues',
 };
+const RELEASES_PAGE = 'https://github.com/ElassouliDev/chat-manager/releases/latest';
 const SUPPORT_MAIL = `mailto:${DEVELOPER.email}?subject=${encodeURIComponent(`${APP_NAME} help`)}`;
 app.setAboutPanelOptions({
   applicationName: APP_NAME,
@@ -406,6 +408,129 @@ function send(channel, ...args) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
 }
 
+// ---------- updates ----------
+// Looks for a newer version on GitHub Releases: at start-up, then every few
+// hours while the app runs, and whenever you choose "Check for Updates…".
+// A new version is offered in a dialog; "Download" fetches the installer in
+// the browser, and installing it over this copy keeps every account signed in.
+const UPDATE_CHECK = { firstDelayMs: 15 * 1000, everyMs: 6 * 60 * 60 * 1000 };
+let updateTimer = null;
+let checkingUpdates = false;
+let offeredVersion = ''; // shown once per run by the automatic check
+
+const autoUpdateCheck = () => settings.autoUpdateCheck !== false;
+
+function setAutoUpdateCheck(enabled) {
+  settings.autoUpdateCheck = enabled;
+  saveSettings();
+  scheduleUpdateChecks();
+  buildMenu();
+  updateTray();
+}
+
+function scheduleUpdateChecks() {
+  clearTimeout(updateTimer);
+  updateTimer = null;
+  if (!autoUpdateCheck()) return;
+  const run = () => {
+    checkForUpdates({ manual: false }).finally(() => {
+      if (autoUpdateCheck()) updateTimer = setTimeout(run, UPDATE_CHECK.everyMs);
+    });
+  };
+  updateTimer = setTimeout(run, UPDATE_CHECK.firstDelayMs);
+}
+
+// The release notes, short enough for a dialog.
+function shortNotes(notes) {
+  const text = notes.replace(/\r/g, '').replace(/^#+\s*/gm, '').replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
+  return text.length > 700 ? `${text.slice(0, 700).trimEnd()}…` : text;
+}
+
+async function offerUpdate(update, { manual }) {
+  const parent = win && !win.isDestroyed() && win.isVisible() ? win : undefined;
+  const notes = shortNotes(update.notes);
+  const { response } = await dialog.showMessageBox(parent, {
+    type: 'info',
+    buttons: ['Download', 'Release Notes', manual ? 'Later' : 'Remind Me Later', 'Skip This Version'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+    title: 'Update available',
+    message: `${APP_NAME} ${update.version} is available`,
+    detail:
+      `You have version ${app.getVersion()}.\n\n` +
+      (notes ? `What’s new:\n${notes}\n\n` : '') +
+      `“Download” saves ${update.file} with your browser. Open it and install it over this copy: ` +
+      'your accounts and sign-ins stay as they are.',
+  });
+  if (response === 0) shell.openExternal(update.download);
+  else if (response === 1) shell.openExternal(update.page);
+  else if (response === 3) {
+    settings.skippedVersion = update.version;
+    saveSettings();
+  }
+}
+
+// manual: chosen from a menu, so always answer, also when there is nothing new
+// or GitHub can't be reached. The automatic check stays quiet then.
+async function checkForUpdates({ manual }) {
+  if (checkingUpdates) return;
+  checkingUpdates = true;
+  try {
+    const update = await findUpdate(app.getVersion());
+    const parent = win && !win.isDestroyed() && win.isVisible() ? win : undefined;
+    if (!update) {
+      if (manual) {
+        await dialog.showMessageBox(parent, {
+          type: 'info',
+          title: 'No update',
+          message: 'You’re up to date',
+          detail: `${APP_NAME} ${app.getVersion()} is the newest version.`,
+        });
+      }
+      return;
+    }
+    if (!manual && (update.version === settings.skippedVersion || update.version === offeredVersion)) return;
+    offeredVersion = update.version;
+    // In the tray with the window closed: a notification, so nothing pops up
+    // over other apps. Clicking it opens the window and the dialog.
+    if (!manual && !parent && Notification.isSupported()) {
+      const note = new Notification({
+        title: `${APP_NAME} ${update.version} is available`,
+        body: 'Click to see what’s new and download it.',
+      });
+      note.on('click', () => {
+        showWindow({ steal: true });
+        offerUpdate(update, { manual: true });
+      });
+      note.show();
+      return;
+    }
+    await offerUpdate(update, { manual });
+  } catch (err) {
+    console.error('Update check failed:', err);
+    if (manual) {
+      await dialog.showMessageBox(win && win.isVisible() ? win : undefined, {
+        type: 'warning',
+        title: 'Update check failed',
+        message: 'Couldn’t check for updates',
+        detail: 'GitHub couldn’t be reached. Check your internet connection and try again, or look at the releases page.',
+        buttons: ['OK', 'Open Releases Page'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      }).then(({ response }) => response === 1 && shell.openExternal(RELEASES_PAGE));
+    }
+  } finally {
+    checkingUpdates = false;
+  }
+}
+
+const updateMenuItems = () => [
+  { label: 'Check for Updates…', click: () => checkForUpdates({ manual: true }) },
+  { label: 'Check for Updates Automatically', type: 'checkbox', checked: autoUpdateCheck(), click: (item) => setAutoUpdateCheck(item.checked) },
+];
+
 // ---------- menus ----------
 function buildMenu() {
   const switchItems = Array.from({ length: 9 }, (_, i) => ({
@@ -414,7 +539,21 @@ function buildMenu() {
     click: () => send('switch-index', i),
   }));
   const template = [
-    ...(IS_MAC ? [{ role: 'appMenu' }] : []),
+    ...(IS_MAC
+      ? [{
+          label: APP_NAME,
+          submenu: [
+            { role: 'about' },
+            ...updateMenuItems(),
+            { type: 'separator' },
+            { role: 'services' },
+            { type: 'separator' },
+            { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
+            { type: 'separator' },
+            { role: 'quit' },
+          ],
+        }]
+      : []),
     {
       label: 'File',
       submenu: [
@@ -443,7 +582,7 @@ function buildMenu() {
         { label: `Email ${DEVELOPER.name}\u2026`, click: () => shell.openExternal(SUPPORT_MAIL) },
         { label: `${DEVELOPER.name} on LinkedIn`, click: () => shell.openExternal(DEVELOPER.linkedin) },
         { label: 'Report a Problem on GitHub', click: () => shell.openExternal(DEVELOPER.issues) },
-        ...(IS_MAC ? [] : [{ type: 'separator' }, { label: `About ${APP_NAME}`, click: () => { showWindow(); send('show-help'); } }]),
+        ...(IS_MAC ? [] : [{ type: 'separator' }, ...updateMenuItems(), { type: 'separator' }, { label: `About ${APP_NAME}`, click: () => { showWindow(); send('show-help'); } }]),
       ],
     },
   ];
@@ -488,6 +627,7 @@ function updateTray() {
     { type: 'separator' },
     { label: 'Theme', submenu: themeMenuItems() },
     { label: 'Open at login', type: 'checkbox', checked: isOpenAtLogin(), click: (item) => setOpenAtLogin(item.checked) },
+    { label: 'Check for Updates…', click: () => checkForUpdates({ manual: true }) },
     { type: 'separator' },
     { label: `Quit ${APP_NAME}`, click: () => app.quit() },
   ]);
@@ -612,6 +752,7 @@ ipcMain.handle('account:google-sign-in', (_e, id) =>
   runBrowserSignIn(session.fromPartition(`persist:${id}`), win, 'Sign in to Google in your browser'),
 );
 ipcMain.on('theme:set', (_e, theme) => setTheme(theme));
+ipcMain.on('updates:check', () => checkForUpdates({ manual: true }));
 
 // ---------- incoming-call popup ----------
 // A small always-on-top window in the corner of the screen, like the WhatsApp
@@ -710,6 +851,7 @@ app.whenReady().then(() => {
   buildMenu();
   createWindow();
   createTray();
+  scheduleUpdateChecks();
 });
 
 app.on('activate', () => {
