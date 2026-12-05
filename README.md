@@ -4,7 +4,7 @@
 
 *Formerly Chat Manager.* Upgrading keeps all your accounts and sign-ins. On Mac you can delete the old **Chat Manager** app from Applications after installing InboxHub.
 
-A desktop app (Mac and Windows) that runs several accounts of **WhatsApp**, **Telegram**, **Microsoft Teams**, **Slack**, **Messenger**, **Facebook**, **Instagram**, **LinkedIn**, **X (Twitter)**, **Discord**, **Gmail**, **Google Chat**, **Outlook**, **Pinterest**, and the freelance platforms **Upwork**, **Fiverr**, **Freelancer.com** and **Mostaql** at the same time, plus an Android hub that opens all your chat apps from one list.
+A desktop app (Mac and Windows) that runs several accounts of **WhatsApp**, **Telegram**, **Microsoft Teams**, **Slack**, **Messenger**, **Facebook**, **Instagram**, **LinkedIn**, **X (Twitter)**, **Discord**, **Gmail**, **Google Chat**, **Outlook**, **Pinterest**, the freelance platforms **Upwork**, **Fiverr**, **Freelancer.com** and **Mostaql**, and **GitHub**, **GitLab** and **Behance** at the same time, plus an Android hub that opens all your chat apps from one list.
 Each account runs in its own isolated web session, so logins never mix.
 
 ## Install
@@ -43,7 +43,7 @@ npm start
   - Telegram: **Settings → Devices → Add Device** (or log in with your phone number)
   - Teams: your Microsoft work, school, or personal account. Company sign-in pages open inside the app. The first start can take up to a minute while Teams loads.
   - Slack: your workspace, including Google, Apple, or company sign-in.
-  - Messenger, Facebook, Instagram, LinkedIn, X, Discord, Pinterest, Upwork, Fiverr, Freelancer.com, Mostaql: your usual login. "Continue with Google/Apple" opens a small sign-in window inside the app.
+  - Messenger, Facebook, Instagram, LinkedIn, X, Discord, Pinterest, Upwork, Fiverr, Freelancer.com, Mostaql, GitHub, GitLab: your usual login. Behance: your Adobe account. "Continue with Google/Apple" opens a small sign-in window inside the app.
   - Gmail, Google Chat: your Google account (Gmail or Google Workspace).
   - Google sign-in (Gmail, Google Chat, or "Continue with Google" anywhere): Google doesn't allow signing in inside apps ("This browser or app may not be secure"), so InboxHub doesn't try. The first time an account needs Google, it goes straight to Google Chrome, Microsoft Edge or Brave: confirm once, a normal browser window with a temporary profile opens, you sign in there, and within about half a minute it closes by itself and you are signed in inside the app (if it stays open, close it yourself). Gmail or Google Chat then opens, or the "Continue with Google" window finishes the sign-in to the site. The temporary profile is deleted afterwards. Once an account is signed in to Google, Google pages open inside the app with no browser. If you cancel, the account shows Google's page inside the app for the rest of the session. You can also start this yourself: right-click the account → **Sign in to Google with browser…**, then use "Continue with Google" again.
   - Outlook: your Microsoft work, school, or personal account (Outlook.com, Hotmail, Live).
@@ -104,7 +104,7 @@ Release builds are signed with the key in `~/.android/chat-manager-release.prope
 
 ## Disclaimer
 
-This is an independent project and is not affiliated with or endorsed by any of the services it hosts (WhatsApp, Meta, Telegram, Microsoft, Slack, LinkedIn, X, Discord, Google, Pinterest, Upwork, Fiverr, Freelancer.com or Mostaql).
+This is an independent project and is not affiliated with or endorsed by any of the services it hosts (WhatsApp, Meta, Telegram, Microsoft, Slack, LinkedIn, X, Discord, Google, Pinterest, Upwork, Fiverr, Freelancer.com, Mostaql, GitHub, GitLab or Adobe Behance).
 It loads each service's official website in its own separate session.
 
 ## Author

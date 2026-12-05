@@ -746,6 +746,7 @@ const SERVICE_GROUPS = [
   ['Email', ['gmail', 'outlook']],
   ['Social', ['facebook', 'instagram', 'linkedin', 'x', 'pinterest']],
   ['Freelance', ['upwork', 'fiverr', 'freelancer', 'mostaql']],
+  ['Code & design', ['github', 'gitlab', 'behance']],
 ];
 
 const addPage = document.getElementById('add-page');
