@@ -280,7 +280,7 @@
   const joinText = (...parts) => parts.map((x) => (x || '').trim()).filter(Boolean).join('\n');
   const onHostOf = (host, h) => host === h || host.endsWith('.' + h);
 
-  function shareFromLink(link) {
+  function shareFromLink(link, depth = 0) {
     let u;
     try {
       u = new URL(link);
@@ -337,6 +337,16 @@
     // LinkedIn
     if (is('linkedin.com') && (path === '/sharing/share-offsite' || path === '/sharearticle')) {
       return out('linkedin', { url: param(u, 'url'), text: param(u, 'title') });
+    }
+    // Many sites send outside links through their own redirect page first:
+    // pinterest.com/offsite/?url=…, l.facebook.com/l.php?u=…, google.com/url?q=…
+    // A share link inside one counts as that share link.
+    if (/^https?:$/.test(u.protocol) && depth < 2) {
+      for (const [, value] of u.searchParams) {
+        if (!/^(https?|whatsapp|tg|mailto|fb-messenger):/i.test(value)) continue;
+        const inner = shareFromLink(value, depth + 1);
+        if (inner) return inner;
+      }
     }
     return null;
   }

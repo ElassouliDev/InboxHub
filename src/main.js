@@ -675,7 +675,8 @@ function offerShare(contents, url) {
   const share = SHARE.shareFromLink(url);
   if (!share) return false;
   const svc = serviceBySession.get(contents.session);
-  if (svc && /^https?:/.test(url) && onHost(url, svc.hosts || [])) return false;
+  // Judged by the share link itself, which may sit inside a redirect page on the account's own site.
+  if (svc && /^https?:/.test(share.link) && onHost(share.link, svc.hosts || [])) return false;
   showWindow({ steal: true });
   send('share', share);
   return true;
@@ -690,6 +691,20 @@ app.on('web-contents-created', (_e, contents) => {
       webPreferences.nodeIntegration = false;
       webPreferences.contextIsolation = true;
     });
+    // A window an account opened (a sign-in, a call, or a site's redirect page)
+    // that heads for a share link: ask which account sends it instead. A window
+    // that was only passing through closes again.
+    if (serviceBySession.has(contents.session)) {
+      const catchShare = (ev, url) => {
+        if (!offerShare(contents, url)) return;
+        ev.preventDefault();
+        const passingThrough = contents.navigationHistory.length() <= 1 || !/^https?:/.test(contents.getURL());
+        const host = BrowserWindow.fromWebContents(contents);
+        if (passingThrough && host && host !== win) host.close();
+      };
+      contents.on('will-navigate', catchShare);
+      contents.on('will-redirect', (ev, url, _inPlace, isMainFrame) => isMainFrame && catchShare(ev, url));
+    }
     // Windows opened from a chat (sign-in, calls) send further links to the browser.
     contents.setWindowOpenHandler(({ url }) => {
       if (serviceBySession.has(contents.session) && offerShare(contents, url)) return { action: 'deny' };
@@ -716,6 +731,10 @@ app.on('web-contents-created', (_e, contents) => {
   });
 
   // Links that would take the account to another site open in the browser instead.
+  // A server redirect to a share link (a site's redirect page opened in the tab).
+  contents.on('will-redirect', (ev, url, _inPlace, isMainFrame) => {
+    if (isMainFrame && offerShare(contents, url)) ev.preventDefault();
+  });
   contents.on('will-navigate', (ev, url) => {
     if (offerShare(contents, url)) {
       ev.preventDefault();
