@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('api', {
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   openLink: (url) => ipcRenderer.send('link:open', url),
   on: (channel, fn) => {
-    const allowed = ['switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share'];
+    const allowed = ['switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-progress'];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },
 });

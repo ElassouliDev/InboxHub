@@ -4,7 +4,8 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { SERVICES, SIGN_IN_HOSTS, SHARE } = require('./services');
 const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
-const { findUpdate } = require('./updates');
+const { findUpdate, downloadUpdate } = require('./updates');
+const { spawn } = require('child_process');
 
 const APP_NAME = 'InboxHub';
 // The app was called Chat Manager until 1.11. Its accounts and sign-ins stay
@@ -415,12 +416,16 @@ function send(channel, ...args) {
 // ---------- updates ----------
 // Looks for a newer version on GitHub Releases: at start-up, then every few
 // hours while the app runs, and whenever you choose "Check for Updates…".
-// A new version is offered in a dialog; "Download" fetches the installer in
-// the browser, and installing it over this copy keeps every account signed in.
+// A new version is offered in a dialog. On Windows, "Install Update" downloads
+// the installer inside the app, runs it silently and restarts InboxHub; every
+// account stays signed in. Mac apps that aren't signed by Apple can't replace
+// themselves, so on a Mac "Download" gets the installer in the browser.
 const UPDATE_CHECK = { firstDelayMs: 15 * 1000, everyMs: 6 * 60 * 60 * 1000 };
 let updateTimer = null;
 let checkingUpdates = false;
 let offeredVersion = ''; // shown once per run by the automatic check
+let installingUpdate = false;
+const SELF_INSTALL = IS_WIN && app.isPackaged;
 
 const autoUpdateCheck = () => settings.autoUpdateCheck !== false;
 
@@ -450,12 +455,56 @@ function shortNotes(notes) {
   return text.length > 700 ? `${text.slice(0, 700).trimEnd()}…` : text;
 }
 
+function showUpdateProgress(info) {
+  if (win && !win.isDestroyed()) win.setProgressBar(info.done || info.failed ? -1 : info.fraction || 0);
+  send('update-progress', info);
+}
+
+// Windows: download the installer here, check it, run it silently and quit.
+// The installer replaces this copy (accounts stay) and starts InboxHub again.
+async function installUpdate(update) {
+  if (installingUpdate) return;
+  installingUpdate = true;
+  let lastPercent = -1;
+  showUpdateProgress({ version: update.version, percent: 0, fraction: 0 });
+  try {
+    const file = await downloadUpdate(update, path.join(app.getPath('temp'), `${APP_NAME}-update`), (fraction) => {
+      const percent = Math.floor(fraction * 100);
+      if (percent === lastPercent) return;
+      lastPercent = percent;
+      showUpdateProgress({ version: update.version, percent, fraction });
+    });
+    showUpdateProgress({ version: update.version, done: true });
+    // /S: no installer windows. --updated: an update, not a fresh install.
+    // --force-run: start InboxHub again when it's done.
+    spawn(file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+    setTimeout(() => app.quit(), 800);
+  } catch (err) {
+    console.error('Update install failed:', err);
+    installingUpdate = false;
+    showUpdateProgress({ version: update.version, failed: true });
+    const { response } = await dialog.showMessageBox(win && win.isVisible() ? win : undefined, {
+      type: 'warning',
+      title: 'Update failed',
+      message: `${APP_NAME} ${update.version} couldn’t be installed`,
+      detail: `${err.message || err}\n\nCheck your internet connection and try again, or download it with your browser.`,
+      buttons: ['Try Again', 'Download in Browser', 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    if (response === 0) installUpdate(update);
+    else if (response === 1) shell.openExternal(update.download);
+  }
+}
+
 async function offerUpdate(update, { manual }) {
+  if (installingUpdate) return;
   const parent = win && !win.isDestroyed() && win.isVisible() ? win : undefined;
   const notes = shortNotes(update.notes);
   const { response } = await dialog.showMessageBox(parent, {
     type: 'info',
-    buttons: ['Download', 'Release Notes', manual ? 'Later' : 'Remind Me Later', 'Skip This Version'],
+    buttons: [SELF_INSTALL ? 'Install Update' : 'Download', 'Release Notes', manual ? 'Later' : 'Remind Me Later', 'Skip This Version'],
     defaultId: 0,
     cancelId: 2,
     noLink: true,
@@ -464,10 +513,15 @@ async function offerUpdate(update, { manual }) {
     detail:
       `You have version ${app.getVersion()}.\n\n` +
       (notes ? `What’s new:\n${notes}\n\n` : '') +
-      `“Download” saves ${update.file} with your browser. Open it and install it over this copy: ` +
+      (SELF_INSTALL
+        ? `“Install Update” downloads it here and restarts ${APP_NAME} to install it: `
+        : `“Download” saves ${update.file} with your browser. Open it and install it over this copy: `) +
       'your accounts and sign-ins stay as they are.',
   });
-  if (response === 0) shell.openExternal(update.download);
+  if (response === 0) {
+    if (SELF_INSTALL) installUpdate(update);
+    else shell.openExternal(update.download);
+  }
   else if (response === 1) shell.openExternal(update.page);
   else if (response === 3) {
     settings.skippedVersion = update.version;

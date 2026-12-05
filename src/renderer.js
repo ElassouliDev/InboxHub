@@ -1116,12 +1116,13 @@ const shareList = document.getElementById('share-list');
 const shareExternal = document.getElementById('share-external');
 let pendingShare = null;
 
-function toast(text) {
+// A short note at the bottom of the window. sticky: stays until replaced or cleared.
+function toast(text, { sticky = false } = {}) {
   const el = document.getElementById('toast');
   el.textContent = text;
-  el.hidden = false;
+  el.hidden = !text;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { el.hidden = true; }, 6000);
+  if (!sticky) toast.timer = setTimeout(() => { el.hidden = true; }, 6000);
 }
 
 // What gets copied for services that can't open a ready message.
@@ -1251,6 +1252,13 @@ shareExternal.onclick = () => {
 };
 shareDlg.addEventListener('click', (e) => { if (e.target === shareDlg) shareDlg.close(); });
 window.api.on('share', openSharePicker);
+
+// Installing an update inside the app (Windows).
+window.api.on('update-progress', ({ version, percent, done, failed }) => {
+  if (failed) toast('');
+  else if (done) toast(`Installing InboxHub ${version}… It restarts by itself in a moment.`, { sticky: true });
+  else toast(`Downloading InboxHub ${version}… ${percent}%`, { sticky: true });
+});
 
 // ---------- help ----------
 const helpDlg = document.getElementById('help-dlg');
