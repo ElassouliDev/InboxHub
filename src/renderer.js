@@ -1,5 +1,6 @@
 // SERVICES and SIGN_IN_HOSTS come from services.js, loaded before this file.
 const COLORS = ['#25D366', '#2AABEE', '#5B5FC7', '#0A66C2', '#E1306C', '#F5A623', '#1ABC9C', '#607D8B'];
+const BELL = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2Zm6-6v-5c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1l-2-2Z"/></svg>';
 const BELL_OFF = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 18.7 5.3 4 4 5.3l3 3V11c0 2-1 3.6-2 4.6V17h11.7l2 2 1.3-1.3ZM12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2Zm6-11c0-3-1.6-5.4-4.5-6V4a1.5 1.5 0 0 0-3 0v1c-.7.2-1.4.5-1.9.9L18 15.3V11Z"/></svg>';
 
 // "Muted until" values: 0 = not muted, -1 = until unmuted, otherwise a time.
@@ -25,6 +26,8 @@ const unread = {}; // id -> count shown (-1 = unread without a count, shown as a
 const unreadBySource = {}; // id -> { title, badge }
 const views = {}; // id -> <webview>
 let collapsedGroups = new Set(); // names of folded groups (kept in localStorage)
+let muteAll = false; // "Mute All Notifications": every account silent
+let shakeOn = true; // "Shake on New Messages"
 
 const serviceOf = (acc) => SERVICES[acc.service] || SERVICES.whatsapp;
 const serviceName = (acc) => serviceOf(acc).fullName || serviceOf(acc).label;
@@ -311,6 +314,7 @@ function renderTabs() {
     const b = document.createElement('div');
     b.className = 'tab' + (acc.id === activeId && !isAddPageOpen() ? ' active' : '') + (muted ? ' muted' : '') +
       (loadProblem[acc.id] ? ' problem' : '');
+    b.dataset.id = acc.id;
     b.setAttribute('role', 'button');
     b.tabIndex = 0;
     b.style.background = acc.color;
@@ -364,8 +368,9 @@ function renderTabs() {
     total,
     dot,
     overlay: overlayImage(total, dot),
+    activeId: isAddPageOpen() ? null : activeId,
     accounts: accounts.map((a) => ({
-      id: a.id, name: a.name, label: serviceName(a), unread: unread[a.id] || 0, muted: isMuted(a),
+      id: a.id, name: a.name, label: serviceName(a), group: a.group || '', unread: unread[a.id] || 0, muted: isMuted(a),
     })),
   });
 }
@@ -507,9 +512,43 @@ function setUnread(id, source, n) {
   const values = Object.values(src);
   const best = Math.max(0, ...values);
   const next = best > 0 ? best : values.includes(-1) ? -1 : 0;
-  if (unread[id] === next) return;
+  const prev = unread[id] || 0;
+  if (prev === next) return;
   unread[id] = next;
   renderTabs();
+  // More unread than before (or a first unread dot) means a new message.
+  if (next > Math.max(prev, 0) || (next < 0 && prev === 0)) messageArrived(id);
+}
+
+// ---------- new-message shake ----------
+// A new message shakes the account's icon (or its folded group), and when
+// you're in another app the Dock icon bounces / the taskbar flashes. Muted
+// accounts and "Mute All Notifications" stay still. Counts that show up while
+// a page is still loading are the old unread messages, not new ones.
+const LOAD_QUIET_MS = 20 * 1000;
+const SHAKE_GAP_MS = 2000; // a notification and a count change are one message
+const quietUntil = {}; // id -> time before which count changes don't shake
+const lastShake = {}; // id -> time of the last shake
+
+function messageArrived(id, { fromNotification = false } = {}) {
+  const acc = accounts.find((a) => a.id === id);
+  if (!acc || muteAll || !shakeOn || isMuted(acc)) return;
+  if (!fromNotification && Date.now() < (quietUntil[id] || 0)) return;
+  if (Date.now() - (lastShake[id] || 0) < SHAKE_GAP_MS) return;
+  lastShake[id] = Date.now();
+  shakeTab(id);
+  window.api.attention(); // the main process does nothing if you're in the window
+}
+
+function shakeTab(id) {
+  const acc = accounts.find((a) => a.id === id);
+  let el = tabsEl.querySelector(`.tab[data-id="${CSS.escape(id)}"]`);
+  if (!el && acc && acc.group) el = tabsEl.querySelector(`.group[data-group="${CSS.escape(acc.group)}"] .group-folded`);
+  if (!el) return;
+  el.classList.remove('shake');
+  void el.offsetWidth; // restart the animation if it's already running
+  el.classList.add('shake');
+  el.addEventListener('animationend', () => el.classList.remove('shake'), { once: true });
 }
 
 function unreadFromTitle(svc, title) {
@@ -519,7 +558,7 @@ function unreadFromTitle(svc, title) {
 }
 
 function sendMuteState(acc) {
-  try { views[acc.id]?.send('chat-mgr:muted', isMuted(acc)); } catch {}
+  try { views[acc.id]?.send('chat-mgr:muted', muteAll || isMuted(acc)); } catch {}
 }
 
 // ---------- pages that fail to load ----------
@@ -679,6 +718,8 @@ function createView(acc) {
   wv.setAttribute('preload', webviewPreload);
   wv.setAttribute('allowpopups', '');
   wv.src = svc.url;
+  quietUntil[acc.id] = Date.now() + LOAD_QUIET_MS;
+  wv.addEventListener('did-navigate', () => { quietUntil[acc.id] = Date.now() + LOAD_QUIET_MS; });
   wv.addEventListener('dom-ready', () => sendMuteState(acc));
   watchLoading(acc, wv);
   if (svc.signIn) {
@@ -707,6 +748,8 @@ function createView(acc) {
     if (e.channel === 'notification-click') {
       window.api.focusWindow();
       activate(acc.id);
+    } else if (e.channel === 'message') {
+      messageArrived(acc.id, { fromNotification: true });
     } else if (e.channel === 'badge' && svc.unread.includes('badge')) {
       setUnread(acc.id, 'badge', e.args[0] || 0);
     } else if (e.channel === 'call') {
@@ -971,6 +1014,8 @@ async function removeAccount(id) {
   delete views[id];
   delete unread[id];
   delete unreadBySource[id];
+  delete quietUntil[id];
+  delete lastShake[id];
   accounts = accounts.filter((a) => a.id !== id);
   await window.api.wipe(id);
   await persist();
@@ -1293,6 +1338,33 @@ window.addEventListener('click', (e) => { if (menuFor && !menuEl.contains(e.targ
 window.addEventListener('blur', closeMenu);
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 
+// ---------- mute all notifications ----------
+const muteAllBtn = document.getElementById('mute-all');
+
+function showMuteAll(next) {
+  muteAll = Boolean(next);
+  muteAllBtn.innerHTML = muteAll ? BELL_OFF : BELL; // static SVG defined above
+  muteAllBtn.classList.toggle('on', muteAll);
+  muteAllBtn.title = muteAll
+    ? 'All notifications are muted \u2014 click to turn them back on'
+    : 'Mute all notifications';
+  muteAllBtn.setAttribute('aria-label', muteAllBtn.title);
+  muteAllBtn.setAttribute('aria-pressed', String(muteAll));
+  document.body.classList.toggle('all-muted', muteAll);
+  accounts.forEach(sendMuteState);
+}
+
+muteAllBtn.onclick = () => {
+  showMuteAll(!muteAll);
+  window.api.setMuteAll(muteAll);
+  toast(muteAll ? 'All notifications muted. Calls still come through.' : 'Notifications are on again.');
+};
+window.api.on('mute-all', (muted) => {
+  if (muted !== muteAll) toast(muted ? 'All notifications muted. Calls still come through.' : 'Notifications are on again.');
+  showMuteAll(muted);
+});
+window.api.on('shake-on-message', (on) => { shakeOn = Boolean(on); });
+
 // ---------- theme ----------
 const THEME_ICONS = {
   system: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2v16a8 8 0 0 1 0-16Z"/></svg>',
@@ -1348,7 +1420,9 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
   webviewPreload = data.webviewPreload;
   platform = data.platform;
   showTheme(data.theme);
+  shakeOn = data.shakeOnMessage !== false;
   accounts.forEach(createView);
+  showMuteAll(data.muteAll);
   await persist();
   if (accounts[0]) activate(accounts[0].id);
   else openAddPage();

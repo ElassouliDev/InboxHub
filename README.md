@@ -59,6 +59,9 @@ npm start
 - Hover an icon and click **×** to remove (log out) that account.
 - Right-click an icon to rename, recolour, **mute** (1 hour, 8 hours, 1 day, or until you unmute), reload, or reorder it.
   A muted account shows no notifications and plays no sounds, and its unread count is left out of the total. Calls still come through.
+- **Mute all notifications:** click the bell at the bottom of the sidebar, or choose **Accounts → Mute All Notifications** (Cmd/Ctrl+Shift+M) or the tray menu, to silence every account at once. Click it again to turn notifications back on. Unread counts still update (shown in grey), and calls still come through. The setting is kept after a restart.
+- **New messages shake:** when a message arrives, the account's icon shakes (or its folded group). If you're in another app or InboxHub is in the tray, the Dock icon bounces (Mac) or the taskbar button flashes (Windows). Muted accounts stay still. Turn it off with **Accounts → Shake on New Messages**.
+- The **Accounts** menu in the menu bar lists your accounts by name and service, under their groups, with unread counts; Cmd/Ctrl+1 to 9 switch to the first nine.
 - Switch between **System**, **Light**, and **Dark** with the button at the bottom of the sidebar, or from **View → Theme** or the tray menu.
   WhatsApp and Telegram follow along when their own theme setting is "System default".
 

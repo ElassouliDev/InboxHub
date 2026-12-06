@@ -147,6 +147,35 @@ nativeTheme.on('updated', () => {
   if (win && !win.isDestroyed()) win.setBackgroundColor(windowBackground());
 });
 
+// ---------- notifications for the whole app ----------
+// "Mute All Notifications" silences every account at once (no notifications,
+// no message sounds, no shaking); calls still come through, as with one muted
+// account. "Shake on New Messages" shakes the account's icon and, when you're
+// in another app, bounces the Dock icon (Mac) or flashes the taskbar (Windows).
+const allMuted = () => settings.muteAll === true;
+const shakeOnMessage = () => settings.shakeOnMessage !== false;
+
+function setMuteAll(muted) {
+  settings.muteAll = Boolean(muted);
+  saveSettings();
+  buildMenu();
+  updateTray();
+  send('mute-all', settings.muteAll);
+}
+
+function setShakeOnMessage(enabled) {
+  settings.shakeOnMessage = Boolean(enabled);
+  saveSettings();
+  buildMenu();
+  updateTray();
+  send('shake-on-message', settings.shakeOnMessage);
+}
+
+const notificationMenuItems = () => [
+  { label: 'Mute All Notifications', type: 'checkbox', accelerator: 'CmdOrCtrl+Shift+M', checked: allMuted(), click: (item) => setMuteAll(item.checked) },
+  { label: 'Shake on New Messages', type: 'checkbox', checked: shakeOnMessage(), click: (item) => setShakeOnMessage(item.checked) },
+];
+
 const themeMenuItems = () =>
   THEMES.map((t) => ({
     label: t.label,
@@ -590,12 +619,45 @@ const updateMenuItems = () => [
 ];
 
 // ---------- menus ----------
+// One line per account, as the window lists them: "Work · WhatsApp (3)".
+const accountLabel = (a) =>
+  `${a.name} · ${a.label}${a.unread > 0 ? `  (${a.unread > 99 ? '99+' : a.unread})` : a.unread < 0 ? '  •' : ''}${a.muted ? '  — muted' : ''}`;
+
+// The accounts you added, under their group names; the first nine get Cmd/Ctrl+1-9.
+function accountMenuItems() {
+  if (!status.accounts.length) return [{ label: 'No accounts yet', enabled: false }];
+  const items = [];
+  let group = null;
+  status.accounts.forEach((a, i) => {
+    if ((a.group || '') !== (group || '')) {
+      if (items.length) items.push({ type: 'separator' });
+      if (a.group) items.push({ label: a.group, enabled: false });
+      group = a.group || null;
+    }
+    items.push({
+      label: accountLabel(a),
+      type: 'checkbox',
+      checked: a.id === status.activeId,
+      accelerator: i < 9 ? `CmdOrCtrl+${i + 1}` : undefined,
+      click: () => {
+        showWindow();
+        send('switch-to', a.id);
+      },
+    });
+  });
+  return items;
+}
+
+// Rebuilding the menu bar only when what it shows changed.
+let accountMenuKey = '';
+function refreshAccountMenu() {
+  const key = JSON.stringify([status.activeId, status.accounts.map((a) => [a.id, a.name, a.label, a.group, a.muted, a.unread])]);
+  if (key === accountMenuKey) return;
+  accountMenuKey = key;
+  buildMenu();
+}
+
 function buildMenu() {
-  const switchItems = Array.from({ length: 9 }, (_, i) => ({
-    label: `Account ${i + 1}`,
-    accelerator: `CmdOrCtrl+${i + 1}`,
-    click: () => send('switch-index', i),
-  }));
   const template = [
     ...(IS_MAC
       ? [{
@@ -623,7 +685,16 @@ function buildMenu() {
       ],
     },
     { role: 'editMenu' },
-    { label: 'Accounts', submenu: switchItems },
+    {
+      label: 'Accounts',
+      submenu: [
+        ...accountMenuItems(),
+        { type: 'separator' },
+        { label: 'Add Account…', click: () => { showWindow(); send('add-account'); } },
+        { type: 'separator' },
+        ...notificationMenuItems(),
+      ],
+    },
     {
       label: 'View',
       submenu: [
@@ -673,7 +744,7 @@ function createTray() {
 function updateTray() {
   if (!tray) return;
   const accountItems = status.accounts.map((a) => ({
-    label: `${a.name} · ${a.label}${a.unread > 0 ? `  (${a.unread})` : a.unread < 0 ? '  •' : ''}${a.muted ? '  — muted' : ''}`,
+    label: accountLabel(a),
     click: () => {
       showWindow();
       send('switch-to', a.id);
@@ -683,6 +754,8 @@ function updateTray() {
     { label: `Open ${APP_NAME}`, click: () => showWindow() },
     ...(accountItems.length ? [{ type: 'separator' }, ...accountItems] : []),
     { type: 'separator' },
+    ...notificationMenuItems(),
+    { type: 'separator' },
     { label: 'Theme', submenu: themeMenuItems() },
     { label: 'Open at login', type: 'checkbox', checked: isOpenAtLogin(), click: (item) => setOpenAtLogin(item.checked) },
     { label: 'Check for Updates…', click: () => checkForUpdates({ manual: true }) },
@@ -690,7 +763,9 @@ function updateTray() {
     { label: `Quit ${APP_NAME}`, click: () => app.quit() },
   ]);
   tray.setContextMenu(menu);
-  tray.setToolTip(status.total > 0 ? `${APP_NAME} — ${status.total} unread` : APP_NAME);
+  tray.setToolTip(
+    (status.total > 0 ? `${APP_NAME} — ${status.total} unread` : APP_NAME) + (allMuted() ? ' (notifications muted)' : ''),
+  );
   if (IS_MAC) tray.setTitle(status.total > 0 ? String(status.total) : status.dot ? '•' : '');
 }
 
@@ -811,6 +886,8 @@ ipcMain.handle('accounts:load', () => {
     version: app.getVersion(),
     developer: DEVELOPER,
     theme: nativeTheme.themeSource,
+    muteAll: allMuted(),
+    shakeOnMessage: shakeOnMessage(),
     userAgent: CHROME_UA,
     webviewPreload: pathToFileURL(path.join(__dirname, 'webview-preload.js')).href,
   };
@@ -839,9 +916,22 @@ ipcMain.on('badge:set', (_e, next) => {
   }
   if (win) win.setTitle(total > 0 ? `(${total}) ${APP_NAME}` : APP_NAME);
   updateTray();
+  refreshAccountMenu();
 });
 
 ipcMain.on('window:focus', () => showWindow());
+
+ipcMain.on('mute-all:set', (_e, muted) => setMuteAll(muted));
+
+// A message arrived while you're in another app (or the window is in the
+// tray): bounce the Dock icon once (Mac) or flash the taskbar button until
+// you come back (Windows). The window has already checked the mute settings.
+ipcMain.on('attention', () => {
+  if (!win || win.isDestroyed() || allMuted() || !shakeOnMessage()) return;
+  if (win.isVisible() && win.isFocused()) return;
+  if (IS_MAC) app.dock.bounce('informational');
+  else win.flashFrame(true);
+});
 
 // "Sign in to Google with browser" from an account's menu.
 ipcMain.handle('account:google-sign-in', (_e, id) =>

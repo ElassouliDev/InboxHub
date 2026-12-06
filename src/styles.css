@@ -188,7 +188,26 @@ dialog p:empty { display: none; }
 .tab.drop-after::after { bottom: -7px; }
 
 /* help button sits above the theme switch, both at the bottom of the sidebar */
-.help-btn + .theme-btn { margin-top: 0; }
+.theme-btn + .theme-btn { margin-top: 0; }
+
+/* "Mute All Notifications" bell above Help */
+.mute-all-btn.on { color: var(--danger); background: var(--hover); }
+body.all-muted .tab .badge, body.all-muted .group-folded .badge { background: var(--muted); color: #fff; }
+
+/* a new message shakes the account's icon, like a phone vibrating */
+@keyframes shake {
+  0%, 100% { transform: translateX(0) rotate(0); }
+  10%, 50%, 90% { transform: translateX(-3px) rotate(-6deg); }
+  30%, 70% { transform: translateX(3px) rotate(6deg); }
+}
+.tab.shake, .group-folded.shake { animation: shake .6s ease-in-out 2; opacity: 1; }
+@keyframes ping {
+  0% { box-shadow: 0 0 0 0 var(--accent); }
+  100% { box-shadow: 0 0 0 10px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab.shake, .group-folded.shake { animation: ping .8s ease-out 2; }
+}
 
 /* ---------- groups in the sidebar ---------- */
 .group { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 56px; padding: 4px 0 8px;
