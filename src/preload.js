@@ -13,8 +13,13 @@ contextBridge.exposeInMainWorld('api', {
   checkUpdates: () => ipcRenderer.send('updates:check'),
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   openLink: (url) => ipcRenderer.send('link:open', url),
+  setMuteAll: (muted) => ipcRenderer.send('mute-all:set', muted),
+  attention: () => ipcRenderer.send('attention'),
   on: (channel, fn) => {
-    const allowed = ['switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-progress'];
+    const allowed = [
+      'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-progress',
+      'mute-all', 'shake-on-message',
+    ];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },
 });

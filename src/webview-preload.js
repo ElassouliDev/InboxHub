@@ -3,6 +3,7 @@
 //  - reports incoming calls, so the app can come forward even from the tray
 //  - reports the unread count services publish through navigator.setAppBadge()
 //  - silences notifications and sounds while the account is muted
+//  - reports each message notification it lets through, so the app can shake
 const { ipcRenderer, webFrame } = require('electron');
 
 webFrame.executeJavaScript(`
@@ -54,6 +55,7 @@ webFrame.executeJavaScript(`
           if (!call && muted) return standIn(title, opts);
           super(title, opts);
           this.addEventListener('click', () => post({ type: 'notification-click' }));
+          if (!call) post({ type: 'message' });
           if (call) {
             // Services close the call notification when the call is answered,
             // declined, or missed: that is our signal to close the call popup.
@@ -84,6 +86,7 @@ webFrame.executeJavaScript(`
         SWR.prototype.showNotification = function (title, opts) {
           if (isCall(title, opts)) reportCall(title, opts);
           else if (muted) return Promise.resolve();
+          else post({ type: 'message' });
           return show.call(this, title, opts);
         };
       }
@@ -127,6 +130,7 @@ window.addEventListener('message', (e) => {
   const msg = e.data && e.data.__chatMgr;
   if (!msg) return;
   if (msg.type === 'notification-click') ipcRenderer.sendToHost('notification-click');
+  if (msg.type === 'message') ipcRenderer.sendToHost('message');
   if (msg.type === 'badge') ipcRenderer.sendToHost('badge', Math.max(0, msg.count | 0));
   if (msg.type === 'call') ipcRenderer.sendToHost('call', { id: msg.id, title: msg.title, body: msg.body });
   if (msg.type === 'call-ended') ipcRenderer.sendToHost('call-ended', { id: msg.id });
