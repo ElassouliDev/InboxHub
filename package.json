@@ -1,7 +1,7 @@
 {
   "name": "chat-manager",
   "productName": "InboxHub",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "description": "InboxHub: chat, mail, social and freelance accounts side by side in one desktop app for Mac and Windows: WhatsApp, Telegram, Teams, Slack, Messenger, Facebook, Instagram, LinkedIn, X, Discord, Gmail, Google Chat, Outlook, Pinterest, Upwork, Fiverr, Freelancer.com, Mostaql, GitHub, GitLab and Behance",
   "license": "MIT",
   "author": {
@@ -35,9 +35,12 @@
       "category": "public.app-category.social-networking",
       "icon": "build/icon.png",
       "artifactName": "InboxHub-${version}-${arch}.${ext}",
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "timestamp": "none",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "InboxHub needs the microphone for calls in your chat apps.",
-        "NSCameraUsageDescription": "InboxHub needs the camera for video calls in your chat apps."
+        "NSMicrophoneUsageDescription": "InboxHub needs the microphone for voice messages and calls in your chat apps.",
+        "NSCameraUsageDescription": "InboxHub needs the camera for video calls and video messages in your chat apps."
       }
     },
     "win": {
