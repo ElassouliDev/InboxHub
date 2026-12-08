@@ -225,21 +225,32 @@ async function runBrowserSignIn(ses, parent, reason) {
       });
       return 'no-browser';
     }
-    const { response } = await dialog.showMessageBox(parent, {
-      type: 'info',
-      buttons: [`Sign in with ${browser.name}`, 'Cancel'],
-      defaultId: 0,
-      cancelId: 1,
-      message: reason,
-      detail:
-        `${APP_NAME} will open Google\u2019s sign-in in a private ${browser.name} window. Sign in there as usual. ` +
-        `When you\u2019re done, leave it open: within about half a minute ${browser.name} closes by itself and you\u2019re signed in here. ` +
-        `If it stays open, close it yourself.\n\n` +
-        `The window uses a temporary profile that is deleted afterwards; your own ${browser.name} profile isn\u2019t touched.`,
-    });
-    if (response !== 0) return 'cancelled';
+    // Asked once: after "Don't ask again" the browser opens straight away.
+    if (!settings.browserSignInNoAsk) {
+      const { response, checkboxChecked } = await dialog.showMessageBox(parent, {
+        type: 'info',
+        buttons: [`Sign in with ${browser.name}`, 'Cancel'],
+        defaultId: 0,
+        cancelId: 1,
+        message: reason,
+        detail:
+          `${APP_NAME} will open Google\u2019s sign-in in a private ${browser.name} window. Sign in there as usual. ` +
+          `A few seconds after you\u2019re signed in, ${browser.name} closes by itself and you\u2019re signed in here.\n\n` +
+          `The window uses a temporary profile that is deleted afterwards; your own ${browser.name} profile isn\u2019t touched.`,
+        checkboxLabel: 'Don\u2019t ask again',
+      });
+      if (response !== 0) return 'cancelled';
+      if (checkboxChecked) {
+        settings.browserSignInNoAsk = true;
+        saveSettings();
+      }
+    }
     const result = await signInWithBrowser(ses, { workDir: path.join(DATA, 'browser-sign-in') });
-    if (result === 'failed') {
+    if (result === 'signed-in') {
+      // Back to InboxHub, where the account carries on signed in.
+      if (parent && parent !== win && !parent.isDestroyed()) parent.focus();
+      else showWindow({ steal: true });
+    } else if (result === 'failed') {
       await dialog.showMessageBox(parent, {
         type: 'warning',
         message: 'The sign-in didn\u2019t come through',
