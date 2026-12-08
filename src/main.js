@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, Notification, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, Notification, clipboard, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -358,6 +358,77 @@ async function holdForBrowserSignIn(ses, { url, resourceType, webContents: conte
   return {};
 }
 
+// ---------- microphone and camera on macOS ----------
+// macOS asks once per app whether it may use the microphone and the camera.
+// It ties the answer to the app's signature, so after an update or a rename
+// it can block InboxHub without asking again; pages then only say "Allow
+// microphone". Ask macOS first, and when it blocks, say how to fix it.
+const MEDIA_KINDS = { audio: 'microphone', video: 'camera' };
+const MEDIA_SETTINGS = { microphone: 'Privacy_Microphone', camera: 'Privacy_Camera' };
+let mediaFixOpen = false;
+
+async function macMediaAccess(mediaTypes) {
+  const kinds = [...new Set(mediaTypes.map((t) => MEDIA_KINDS[t]).filter(Boolean))];
+  for (const kind of kinds) {
+    let status = systemPreferences.getMediaAccessStatus(kind);
+    if (status === 'not-determined') status = (await systemPreferences.askForMediaAccess(kind)) ? 'granted' : 'denied';
+    if (status !== 'granted') {
+      offerMediaFix(kind);
+      return false;
+    }
+  }
+  return true;
+}
+
+// Forgets InboxHub's microphone and camera answers, then restarts so macOS asks again.
+function resetMediaAccessAndRestart() {
+  const { execFileSync } = require('child_process');
+  for (const service of ['Microphone', 'Camera']) {
+    try {
+      execFileSync('/usr/bin/tccutil', ['reset', service, APP_ID], { stdio: 'ignore' });
+    } catch {}
+  }
+  app.relaunch();
+  app.exit(0);
+}
+
+async function offerMediaFix(kind) {
+  if (mediaFixOpen) return;
+  mediaFixOpen = true;
+  try {
+    const use = kind === 'camera' ? 'video calls and video messages' : 'voice messages and calls';
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning',
+      message: `macOS is blocking the ${kind} for ${APP_NAME}`,
+      detail:
+        `${APP_NAME} needs the ${kind} for ${use}.\n\n` +
+        `Open System Settings \u2192 Privacy & Security \u2192 ${kind === 'camera' ? 'Camera' : 'Microphone'} and turn on ${APP_NAME}.\n\n` +
+        `If ${APP_NAME} is already on there, or isn\u2019t in the list, choose \u201cAsk Again\u201d: ${APP_NAME} restarts and macOS asks you. Choose Allow.`,
+      buttons: ['Open System Settings', 'Ask Again (restarts the app)', 'Not Now'],
+      defaultId: 0,
+      cancelId: 2,
+    });
+    if (response === 0) shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${MEDIA_SETTINGS[kind]}`);
+    else if (response === 1) resetMediaAccessAndRestart();
+  } finally {
+    mediaFixOpen = false;
+  }
+}
+
+async function confirmMediaReset() {
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    message: 'Fix microphone and camera access?',
+    detail:
+      `If voice messages, calls or video don\u2019t work, ${APP_NAME} can make macOS forget its microphone and camera answers. ` +
+      `${APP_NAME} then restarts, and macOS asks again the next time a page needs them. Choose Allow.`,
+    buttons: ['Restart and Ask Again', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) resetMediaAccessAndRestart();
+}
+
 function configurePartition(partition, service) {
   const ses = session.fromPartition(partition);
   serviceBySession.set(ses, SERVICES[service] || SERVICES.whatsapp);
@@ -365,7 +436,13 @@ function configurePartition(partition, service) {
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
     // whatsapp://, tg://, fb-messenger:// and mailto: links ask to open another app.
     if (permission === 'openExternal' && wc && details && details.externalURL && offerShare(wc, details.externalURL)) return cb(false);
-    cb(ALLOWED_PERMISSIONS.has(permission));
+    if (!ALLOWED_PERMISSIONS.has(permission)) return cb(false);
+    // Microphone and camera also need macOS's own permission for InboxHub.
+    if (permission === 'media' && IS_MAC) {
+      macMediaAccess((details && details.mediaTypes) || []).then(cb, () => cb(false));
+      return;
+    }
+    cb(true);
   });
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
   // onBeforeRequest, not will-navigate: it also sees loadURL, server redirects and a popup's first page, and can hold the load.
@@ -711,6 +788,7 @@ function buildMenu() {
         { label: `Email ${DEVELOPER.name}\u2026`, click: () => shell.openExternal(SUPPORT_MAIL) },
         { label: `${DEVELOPER.name} on LinkedIn`, click: () => shell.openExternal(DEVELOPER.linkedin) },
         { label: 'Report a Problem on GitHub', click: () => shell.openExternal(DEVELOPER.issues) },
+        ...(IS_MAC ? [{ type: 'separator' }, { label: 'Fix Microphone and Camera Access\u2026', click: () => confirmMediaReset() }] : []),
         ...(IS_MAC ? [] : [{ type: 'separator' }, ...updateMenuItems(), { type: 'separator' }, { label: `About ${APP_NAME}`, click: () => { showWindow(); send('show-help'); } }]),
       ],
     },

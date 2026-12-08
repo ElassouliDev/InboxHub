@@ -69,6 +69,7 @@ npm start
 
 - Closing the window keeps InboxHub running in the tray (Windows) or menu bar (Mac), so notifications and calls still arrive. Quit from the tray menu, **Cmd+Q** on Mac, or **Ctrl+Q** on Windows.
 - An incoming call shows a **call popup** in the corner of the screen, like the WhatsApp and Telegram desktop apps, even while InboxHub is hidden. **Answer** opens the account and accepts the call; **Decline** rejects it without opening the app; clicking the caller opens the account; **×** hides the popup while the call keeps ringing. Call windows that a service opens separately (for example Messenger calls) stay inside the app.
+- Mac: if a chat says *"Allow microphone"* or voice messages, calls or video don't work, choose **Help → Fix Microphone and Camera Access…**, then click **Allow** when macOS asks.
 - Turn on **Open at login** in the tray menu to start InboxHub quietly in the background when you sign in.
 
 Upgrading from **Multi WhatsApp**: your accounts and logins are carried over automatically on first launch.
