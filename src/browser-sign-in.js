@@ -94,16 +94,17 @@ function hasGoogleAccount(profile) {
 const SIGN_IN_URL = `https://accounts.google.com/ServiceLogin?continue=${encodeURIComponent('https://myaccount.google.com/')}`;
 
 // Chrome's network log (an ordinary switch, not remote control, so Google
-// doesn't see an automated browser) lists each request as it happens. A
-// request for Google Account, or Google's CheckCookie step, only comes after a
-// successful sign-in: seconds before Chrome saves its cookies or settings.
-// The match needs the address to start a value ("url":"https://...), because
-// Google repeats the continue address inside its sign-in page addresses.
-const AFTER_SIGN_IN = /":"https:\/\/(myaccount\.google\.com\/|accounts\.google\.com\/CheckCookie)/;
+// doesn't see an automated browser) lists each request as it happens, one
+// event per line. Opening Google Account, or Google's CheckCookie step, as a
+// page only happens after a successful sign-in: seconds before Chrome saves its
+// cookies or settings. Only page loads ("request_type":"main frame") count:
+// Google's sign-in page warms up a connection to Google Account while you are
+// still typing, and the log lists that with the same address.
+const AFTER_SIGN_IN = /"request_type":"main frame".*"url":"https:\/\/(myaccount\.google\.com\/|accounts\.google\.com\/CheckCookie)/;
 
 function netLogWatcher(file) {
   let offset = 0;
-  let tail = '';
+  let partial = ''; // a line not finished yet
   return () => {
     let fd;
     try {
@@ -113,9 +114,9 @@ function netLogWatcher(file) {
       const buf = Buffer.alloc(size - offset);
       fs.readSync(fd, buf, 0, buf.length, offset);
       offset = size;
-      const text = tail + buf.toString('utf8');
-      tail = text.slice(-300); // a match split across two reads
-      return AFTER_SIGN_IN.test(text);
+      const lines = (partial + buf.toString('utf8')).split('\n');
+      partial = lines.pop();
+      return lines.some((line) => AFTER_SIGN_IN.test(line));
     } catch {
       return false; // not written yet
     } finally {
@@ -242,43 +243,50 @@ async function signInWithBrowser(ses, { workDir, startUrl = SIGN_IN_URL, timeout
 
   const profile = path.join(workDir, `profile-${Date.now()}`);
   fs.mkdirSync(profile, { recursive: true });
+  const started = Date.now();
   try {
-    const netLog = path.join(profile, 'net-log.json');
-    const child = spawn(
-      browser.exe,
-      [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', `--log-net-log=${netLog}`, '--new-window', startUrl],
-      { stdio: 'ignore' },
-    );
-    const sawSignIn = netLogWatcher(netLog);
-    let failed = false;
-    child.on('error', () => (failed = true));
+    // A second round only happens if the quick signal was wrong: the browser
+    // opens again on the same profile and the slower, sure checks decide.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const quick = attempt === 0;
+      const netLog = path.join(profile, `net-log-${attempt}.json`);
+      const args = [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--new-window', startUrl];
+      if (quick) args.splice(3, 0, `--log-net-log=${netLog}`);
+      const child = spawn(browser.exe, args, { stdio: 'ignore' });
+      const sawSignIn = quick ? netLogWatcher(netLog) : () => false;
+      let failed = false;
+      child.on('error', () => (failed = true));
 
-    // Wait for the sign-in: the network log shows it within a second; the
-    // cookie and settings files (saved every 10-30 seconds) are the fallback.
-    const started = Date.now();
-    let signedIn = false;
-    for (let round = 0; !failed && Date.now() - started < timeoutMs; round++) {
-      await sleep(500);
-      if (sawSignIn() || (round % 4 === 3 && (hasSignedInCookie(profile) || hasGoogleAccount(profile)))) {
-        signedIn = true;
-        break;
+      // Wait for the sign-in: the network log shows it within a second; the
+      // cookie and settings files (saved every 10-30 seconds) are the fallback.
+      let signedIn = false;
+      for (let round = 0; !failed && Date.now() - started < timeoutMs; round++) {
+        await sleep(500);
+        if (sawSignIn() || (round % 4 === 3 && (hasSignedInCookie(profile) || hasGoogleAccount(profile)))) {
+          signedIn = true;
+          break;
+        }
+        if (child.exitCode !== null || child.signalCode !== null) break;
       }
-      if (child.exitCode !== null || child.signalCode !== null) break;
-    }
-    if (failed) return 'failed';
-    if (signedIn) await sleep(1500); // let Google finish setting the rest of its cookies
-    await quitBrowser(child);
-    // Closed, the browser has saved its cookies: they decide. This also covers
-    // a sign-in finished just before the window was closed.
-    if (!hasSignedInCookie(profile)) return signedIn ? 'failed' : 'closed';
+      if (failed) return 'failed';
+      if (signedIn) await sleep(1500); // let Google finish setting the rest of its cookies
+      await quitBrowser(child);
+      // Closed, the browser has saved its cookies: they decide. This also covers
+      // a sign-in finished just before the window was closed.
+      if (!hasSignedInCookie(profile)) {
+        if (signedIn && quick) continue; // closed too early: open it again
+        return signedIn ? 'failed' : 'closed';
+      }
 
-    const { cookies, child: reader } = await readCookies(browser.exe, profile);
-    await Promise.race([exited(reader), sleep(10000)]);
-    if (reader.exitCode === null && reader.signalCode === null) reader.kill('SIGKILL');
-    if (!cookies || !cookies.some((c) => SIGNED_IN_COOKIES.includes(c.name) && GOOGLE_COOKIE_DOMAIN.test(c.domain.replace(/^\./, '')))) {
-      return 'failed';
+      const { cookies, child: reader } = await readCookies(browser.exe, profile);
+      await Promise.race([exited(reader), sleep(10000)]);
+      if (reader.exitCode === null && reader.signalCode === null) reader.kill('SIGKILL');
+      if (!cookies || !cookies.some((c) => SIGNED_IN_COOKIES.includes(c.name) && GOOGLE_COOKIE_DOMAIN.test(c.domain.replace(/^\./, '')))) {
+        return 'failed';
+      }
+      return (await copyCookies(cookies, ses)) > 0 ? 'signed-in' : 'failed';
     }
-    return (await copyCookies(cookies, ses)) > 0 ? 'signed-in' : 'failed';
+    return 'failed';
   } finally {
     // The temporary profile holds a Google sign-in, so it never stays behind.
     fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }, () => {});
