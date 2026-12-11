@@ -312,3 +312,74 @@ dialog.help:not([open]) { display: none; }
   border-radius: 2px; background: var(--accent); pointer-events: none; }
 .group.drop-before::after { top: -7px; }
 .group.drop-after::after { bottom: -7px; }
+
+/* ---------- update button, bottom of the sidebar ----------
+   Update (tinted) → progress ring with % → Restart (filled), or Retry. */
+.update-pill { --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  margin-top: auto; flex: none; width: 52px; padding: 8px 0 7px; border: none; border-radius: 14px;
+  display: grid; place-items: center; cursor: pointer; -webkit-app-region: no-drag;
+  background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent);
+  font: 600 10px/1 -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: .01em;
+  opacity: 1; transform: none;
+  transition: opacity 240ms var(--ease-out), transform 240ms var(--ease-out), background-color 160ms ease, color 160ms ease, box-shadow 160ms ease; }
+.update-pill[hidden] { display: none; }
+@starting-style { .update-pill { opacity: 0; transform: translateY(6px) scale(.96); } }
+.update-pill:not([hidden]) + .theme-btn { margin-top: 0; }
+.update-pill:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.update-pill:active:not([aria-disabled="true"]) { transform: scale(.97); transition-duration: 100ms; }
+@media (hover: hover) and (pointer: fine) {
+  .update-pill:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+}
+
+.update-face { display: grid; justify-items: center; gap: 5px; }
+.update-icon { display: grid; width: 20px; height: 20px; }
+.update-icon svg { grid-area: 1 / 1; width: 20px; height: 20px; display: none; }
+.update-label { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.update-pill[data-phase="available"] .i-down,
+.update-pill[data-phase="downloading"] .i-ring,
+.update-pill[data-phase="paused"] .i-ring,
+.update-pill[data-phase="ready"] .i-restart,
+.update-pill[data-phase="installing"] .i-restart,
+.update-pill[data-phase="failed"] .i-retry { display: block; }
+
+/* downloading: quiet, the ring does the talking. Hover shows pause in the
+   ring; paused shows play and a dimmed ring. */
+.update-pill[data-phase="downloading"], .update-pill[data-phase="paused"] { background: var(--hover); color: var(--text); }
+.update-pill[data-preparing="true"] { cursor: default; }
+.ring-pause, .ring-play { opacity: 0; transition: opacity 150ms ease; }
+.update-pill[data-phase="paused"] .ring-play { opacity: 1; }
+.update-pill[data-phase="paused"] .ring-fill { stroke: var(--muted); }
+.update-pill[data-phase="paused"] .update-label { color: var(--muted); }
+.update-pill[data-phase="downloading"][data-preparing="false"]:focus-visible .ring-pause { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .update-pill[data-phase="downloading"][data-preparing="false"]:hover .ring-pause { opacity: 1; }
+  .update-pill[data-phase="downloading"]:hover, .update-pill[data-phase="paused"]:hover { background: color-mix(in srgb, var(--hover) 80%, var(--text)); }
+}
+.ring-track, .ring-fill { fill: none; stroke-width: 2.4; }
+.ring-track { stroke: currentColor; opacity: .18; }
+.ring-fill { stroke: var(--accent); stroke-linecap: round; transform: rotate(-90deg); transform-origin: center;
+  transition: stroke-dashoffset 250ms linear; }
+
+/* ready: the one filled button in the sidebar */
+.update-pill[data-phase="ready"], .update-pill[data-phase="installing"] { background: var(--accent); color: var(--on-accent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 35%, transparent); }
+@media (hover: hover) and (pointer: fine) {
+  .update-pill[data-phase="ready"]:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
+  .update-pill[data-phase="failed"]:hover { background: color-mix(in srgb, var(--danger) 24%, transparent); }
+}
+.update-pill[data-phase="installing"] { cursor: default; opacity: .75; }
+.update-pill[data-preparing="true"] .i-ring { animation: update-spin 900ms linear infinite; }
+.update-pill[data-phase="installing"] .i-restart { animation: update-spin 700ms linear infinite; }
+@keyframes update-spin { to { transform: rotate(360deg); } }
+
+.update-pill[data-phase="failed"] { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+
+@media (prefers-reduced-motion: reduce) {
+  .update-pill { transition: opacity 160ms ease, background-color 160ms ease, color 160ms ease; }
+  @starting-style { .update-pill { opacity: 0; transform: none; } }
+  .update-pill:active:not([aria-disabled="true"]) { transform: none; }
+  .ring-fill { transition: none; }
+  .update-pill[data-phase="installing"] .i-restart { animation: none; }
+  .update-pill[data-preparing="true"] .i-ring { animation: none; }
+}

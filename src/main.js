@@ -5,7 +5,7 @@ const { pathToFileURL } = require('url');
 const { SERVICES, SIGN_IN_HOSTS, SHARE } = require('./services');
 const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
 const { findUpdate, downloadUpdate } = require('./updates');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 
 const APP_NAME = 'InboxHub';
 // The app was called Chat Manager until 1.11. Its accounts and sign-ins stay
@@ -30,9 +30,9 @@ const DEVELOPER = {
   email: 'elassoulidev@gmail.com',
   github: 'https://github.com/ElassouliDev',
   linkedin: 'https://www.linkedin.com/in/yehia-elassouli-a47177159/',
-  issues: 'https://github.com/ElassouliDev/chat-manager/issues',
+  issues: 'https://github.com/ElassouliDev/InboxHub/issues',
 };
-const RELEASES_PAGE = 'https://github.com/ElassouliDev/chat-manager/releases/latest';
+const RELEASES_PAGE = 'https://github.com/ElassouliDev/InboxHub/releases/latest';
 const SUPPORT_MAIL = `mailto:${DEVELOPER.email}?subject=${encodeURIComponent(`${APP_NAME} help`)}`;
 app.setAboutPanelOptions({
   applicationName: APP_NAME,
@@ -533,16 +533,40 @@ function send(channel, ...args) {
 // ---------- updates ----------
 // Looks for a newer version on GitHub Releases: at start-up, then every few
 // hours while the app runs, and whenever you choose "Check for Updates…".
-// A new version is offered in a dialog. On Windows, "Install Update" downloads
-// the installer inside the app, runs it silently and restarts InboxHub; every
-// account stays signed in. Mac apps that aren't signed by Apple can't replace
-// themselves, so on a Mac "Download" gets the installer in the browser.
+// Nothing pops up. An "Update" button appears at the bottom of the sidebar and
+// in the app and tray menus. Clicking it downloads the update in the
+// background while the button shows the progress (click it again to pause or
+// continue); then "Restart" installs it and opens InboxHub again. Every
+// account stays signed in.
+// Windows runs the downloaded installer silently. On a Mac, InboxHub swaps its
+// own app for the new one once it has quit. Where neither is possible (Linux,
+// or a Mac copy run from the disk image or a folder it can't write to),
+// "Update" downloads the installer in the browser instead.
 const UPDATE_CHECK = { firstDelayMs: 15 * 1000, everyMs: 6 * 60 * 60 * 1000 };
 let updateTimer = null;
 let checkingUpdates = false;
-let offeredVersion = ''; // shown once per run by the automatic check
-let installingUpdate = false;
-const SELF_INSTALL = IS_WIN && app.isPackaged;
+let notifiedVersion = ''; // the tray notification, once per version
+// phase: idle | available | downloading | paused | ready | installing | failed
+let upd = { phase: 'idle', update: null, percent: 0, error: '', file: '', preparing: false };
+let menuStep = -1; // menus are rebuilt every 10% while downloading
+let updateAbort = null; // stops the download for Pause
+
+// The running app bundle (…/InboxHub.app) on a Mac.
+const MAC_APP = IS_MAC && app.isPackaged ? path.resolve(process.execPath, '..', '..', '..') : '';
+const MAC_STAGED = MAC_APP ? path.join(path.dirname(MAC_APP), `.${APP_NAME}-update.app`) : '';
+const MAC_OLD = MAC_APP ? `${MAC_APP}.old` : '';
+
+function macCanReplaceItself() {
+  if (!MAC_APP.endsWith('.app') || MAC_APP.includes('/AppTranslocation/') || MAC_APP.startsWith('/Volumes/')) return false;
+  try {
+    fs.accessSync(path.dirname(MAC_APP), fs.constants.W_OK);
+    fs.accessSync(MAC_APP, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+const canSelfInstall = () => app.isPackaged && (IS_WIN || (IS_MAC && macCanReplaceItself()));
 
 const autoUpdateCheck = () => settings.autoUpdateCheck !== false;
 
@@ -566,143 +590,229 @@ function scheduleUpdateChecks() {
   updateTimer = setTimeout(run, UPDATE_CHECK.firstDelayMs);
 }
 
-// The release notes, short enough for a dialog.
-function shortNotes(notes) {
-  const text = notes.replace(/\r/g, '').replace(/^#+\s*/gm, '').replace(/\*\*/g, '').replace(/\n{3,}/g, '\n\n').trim();
-  return text.length > 700 ? `${text.slice(0, 700).trimEnd()}…` : text;
+// What the window shows.
+const updateView = () => ({
+  phase: upd.phase,
+  version: upd.update ? upd.update.version : '',
+  percent: upd.percent,
+  preparing: upd.preparing,
+  error: upd.error,
+  inBrowser: !canSelfInstall(),
+});
+
+function setUpdate(patch) {
+  const phaseChanged = patch.phase && patch.phase !== upd.phase;
+  upd = { ...upd, ...patch };
+  if (win && !win.isDestroyed()) win.setProgressBar(upd.phase === 'downloading' ? upd.percent / 100 : -1);
+  send('update-state', updateView());
+  const step = upd.phase === 'downloading' ? Math.floor(upd.percent / 10) : -1;
+  if (phaseChanged || step !== menuStep || 'preparing' in patch) {
+    menuStep = step;
+    buildMenu();
+    updateTray();
+  }
 }
 
-function showUpdateProgress(info) {
-  if (win && !win.isDestroyed()) win.setProgressBar(info.done || info.failed ? -1 : info.fraction || 0);
-  send('update-progress', info);
+// A short message at the bottom of the window, for "Check for Updates…".
+function updateNote(text) {
+  showWindow({ steal: true });
+  send('update-note', text);
 }
 
-// Windows: download the installer here, check it, run it silently and quit.
-// The installer replaces this copy (accounts stay) and starts InboxHub again.
-async function installUpdate(update) {
-  if (installingUpdate) return;
-  installingUpdate = true;
-  let lastPercent = -1;
-  showUpdateProgress({ version: update.version, percent: 0, fraction: 0 });
-  try {
-    const file = await downloadUpdate(update, path.join(app.getPath('temp'), `${APP_NAME}-update`), (fraction) => {
-      const percent = Math.floor(fraction * 100);
-      if (percent === lastPercent) return;
-      lastPercent = percent;
-      showUpdateProgress({ version: update.version, percent, fraction });
+const runTool = (cmd, args) =>
+  new Promise((resolve, reject) => {
+    execFile(cmd, args, { maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) reject(new Error(String(stderr || err.message).trim()));
+      else resolve({ stdout: String(stdout), stderr: String(stderr) });
     });
-    showUpdateProgress({ version: update.version, done: true });
+  });
+
+// Who signed an app: its bundle id and Apple team ("" for an ad-hoc signature).
+async function macSigner(appPath) {
+  const { stderr } = await runTool('/usr/bin/codesign', ['-dv', appPath]);
+  const field = (name) => ((stderr.match(new RegExp(`^${name}=(.*)$`, 'm')) || [])[1] || '').trim();
+  const team = field('TeamIdentifier');
+  return { id: field('Identifier'), team: team === 'not set' ? '' : team };
+}
+
+// Mac: copy the app out of the downloaded disk image next to this one, and
+// make sure it is the right app, intact and signed like this copy.
+async function stageMacUpdate(dmg, version) {
+  fs.rmSync(MAC_STAGED, { recursive: true, force: true });
+  const mount = fs.mkdtempSync(path.join(app.getPath('temp'), `${APP_NAME}-dmg-`));
+  try {
+    await runTool('/usr/bin/hdiutil', ['attach', dmg, '-nobrowse', '-noautoopen', '-readonly', '-mountpoint', mount]);
+    try {
+      const name = fs.readdirSync(mount).find((n) => n.endsWith('.app'));
+      if (!name) throw new Error('The download has no app in it.');
+      await runTool('/usr/bin/ditto', [path.join(mount, name), MAC_STAGED]);
+    } finally {
+      await runTool('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => {});
+    }
+    await runTool('/usr/bin/codesign', ['--verify', '--deep', '--strict', MAC_STAGED]);
+    const [mine, theirs] = await Promise.all([macSigner(MAC_APP), macSigner(MAC_STAGED)]);
+    if (theirs.id !== mine.id || (mine.team && theirs.team !== mine.team)) throw new Error('The download isn’t signed like this copy of InboxHub.');
+    const { stdout } = await runTool('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', path.join(MAC_STAGED, 'Contents', 'Info.plist')]);
+    if (stdout.trim() !== version) throw new Error(`The download is version ${stdout.trim()}, not ${version}.`);
+    return MAC_STAGED;
+  } catch (err) {
+    fs.rmSync(MAC_STAGED, { recursive: true, force: true });
+    throw err;
+  } finally {
+    fs.rmSync(mount, { recursive: true, force: true });
+    fs.rmSync(dmg, { force: true });
+  }
+}
+
+// Left behind by an update that was interrupted, or by the last one.
+const UPDATE_DIR = () => path.join(app.getPath('temp'), `${APP_NAME}-update`);
+
+function cleanUpOldUpdate() {
+  fs.rm(UPDATE_DIR(), { recursive: true, force: true }, () => {});
+  if (!MAC_APP) return;
+  for (const leftover of [MAC_STAGED, MAC_OLD]) {
+    if (leftover && fs.existsSync(leftover)) fs.rm(leftover, { recursive: true, force: true }, () => {});
+  }
+}
+
+async function startUpdate() {
+  const update = upd.update;
+  if (!update || upd.phase === 'downloading' || upd.phase === 'installing') return;
+  if (upd.phase === 'ready') return restartToUpdate();
+  if (!canSelfInstall()) {
+    shell.openExternal(update.download);
+    return;
+  }
+  // After Pause (or a dropped connection) the download continues where it stopped.
+  setUpdate({ phase: 'downloading', percent: upd.phase === 'available' ? 0 : upd.percent, error: '', preparing: false });
+  const abort = new AbortController();
+  updateAbort = abort;
+  try {
+    const file = await downloadUpdate(update, UPDATE_DIR(), (fraction) => {
+      const percent = Math.min(99, Math.floor(fraction * 100));
+      if (percent !== upd.percent) setUpdate({ percent });
+    }, { signal: abort.signal });
+    updateAbort = null;
+    // Mac: a few seconds to unpack the download and check its signature.
+    if (IS_MAC) setUpdate({ percent: 100, preparing: true });
+    const ready = IS_MAC ? await stageMacUpdate(file, update.version) : file;
+    setUpdate({ phase: 'ready', percent: 100, file: ready, preparing: false });
+    if ((!win || !win.isVisible()) && Notification.isSupported()) {
+      const note = new Notification({ title: `${APP_NAME} ${update.version} is ready`, body: 'Click to restart and update.' });
+      note.on('click', () => restartToUpdate());
+      note.show();
+    }
+  } catch (err) {
+    if (updateAbort === abort) updateAbort = null;
+    if (abort.signal.aborted) return; // paused: the state already says so
+    console.error('Update failed:', err);
+    setUpdate({ phase: 'failed', error: (err && err.message) || String(err), preparing: false });
+  }
+}
+
+function pauseUpdate() {
+  if (upd.phase !== 'downloading' || upd.preparing || !updateAbort) return;
+  updateAbort.abort();
+  updateAbort = null;
+  setUpdate({ phase: 'paused' });
+}
+
+// Quits, installs the downloaded update and opens InboxHub again.
+function restartToUpdate() {
+  if (upd.phase !== 'ready' || !upd.file) return;
+  setUpdate({ phase: 'installing' });
+  if (IS_WIN) {
     // /S: no installer windows. --updated: an update, not a fresh install.
     // --force-run: start InboxHub again when it's done.
-    spawn(file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
-    setTimeout(() => app.quit(), 800);
-  } catch (err) {
-    console.error('Update install failed:', err);
-    installingUpdate = false;
-    showUpdateProgress({ version: update.version, failed: true });
-    const { response } = await dialog.showMessageBox(win && win.isVisible() ? win : undefined, {
-      type: 'warning',
-      title: 'Update failed',
-      message: `${APP_NAME} ${update.version} couldn’t be installed`,
-      detail: `${err.message || err}\n\nCheck your internet connection and try again, or download it with your browser.`,
-      buttons: ['Try Again', 'Download in Browser', 'Cancel'],
-      defaultId: 0,
-      cancelId: 2,
-      noLink: true,
-    });
-    if (response === 0) installUpdate(update);
-    else if (response === 1) shell.openExternal(update.download);
+    spawn(upd.file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+  } else {
+    // Waits for InboxHub to quit, swaps the apps (putting the old one back if
+    // that fails) and opens the new one.
+    const script = [
+      'pid="$1"; app="$2"; new="$3"; old="$4"; i=0',
+      'while kill -0 "$pid" 2>/dev/null; do i=$((i+1)); [ $i -gt 300 ] && exit 1; sleep 0.1; done',
+      'rm -rf "$old"',
+      'if mv "$app" "$old"; then if mv "$new" "$app"; then rm -rf "$old"; else mv "$old" "$app"; fi; fi',
+      'xattr -dr com.apple.quarantine "$app" 2>/dev/null',
+      'open "$app"',
+    ].join('\n');
+    spawn('/bin/sh', ['-c', script, 'inboxhub-update', String(process.pid), MAC_APP, upd.file, MAC_OLD], { detached: true, stdio: 'ignore' }).unref();
   }
+  setTimeout(() => app.quit(), 300);
 }
 
-async function offerUpdate(update, { manual }) {
-  if (installingUpdate) return;
-  const parent = win && !win.isDestroyed() && win.isVisible() ? win : undefined;
-  const notes = shortNotes(update.notes);
-  const { response } = await dialog.showMessageBox(parent, {
-    type: 'info',
-    buttons: [SELF_INSTALL ? 'Install Update' : 'Download', 'Release Notes', manual ? 'Later' : 'Remind Me Later', 'Skip This Version'],
-    defaultId: 0,
-    cancelId: 2,
-    noLink: true,
-    title: 'Update available',
-    message: `${APP_NAME} ${update.version} is available`,
-    detail:
-      `You have version ${app.getVersion()}.\n\n` +
-      (notes ? `What’s new:\n${notes}\n\n` : '') +
-      (SELF_INSTALL
-        ? `“Install Update” downloads it here and restarts ${APP_NAME} to install it: `
-        : `“Download” saves ${update.file} with your browser. Open it and install it over this copy: `) +
-      'your accounts and sign-ins stay as they are.',
-  });
-  if (response === 0) {
-    if (SELF_INSTALL) installUpdate(update);
-    else shell.openExternal(update.download);
-  }
-  else if (response === 1) shell.openExternal(update.page);
-  else if (response === 3) {
-    settings.skippedVersion = update.version;
-    saveSettings();
-  }
+function skipUpdate() {
+  if (!upd.update || upd.phase === 'downloading' || upd.phase === 'installing') return;
+  settings.skippedVersion = upd.update.version;
+  saveSettings();
+  if (upd.phase === 'ready' && IS_MAC) fs.rm(upd.file, { recursive: true, force: true }, () => {});
+  fs.rm(UPDATE_DIR(), { recursive: true, force: true }, () => {});
+  setUpdate({ phase: 'idle', update: null, percent: 0, error: '', file: '' });
 }
 
 // manual: chosen from a menu, so always answer, also when there is nothing new
 // or GitHub can't be reached. The automatic check stays quiet then.
 async function checkForUpdates({ manual }) {
+  if (['downloading', 'paused', 'ready', 'installing'].includes(upd.phase)) {
+    if (manual) {
+      const v = upd.update.version;
+      if (upd.phase === 'paused') updateNote(`The ${APP_NAME} ${v} download is paused at ${upd.percent}%. Click the button at the bottom of the sidebar to continue.`);
+      else updateNote(upd.phase === 'downloading' ? (upd.preparing ? `Checking ${APP_NAME} ${v}…` : `Downloading ${APP_NAME} ${v}… ${upd.percent}%`) : `${APP_NAME} ${v} is ready. Click Restart at the bottom of the sidebar.`);
+    }
+    return;
+  }
   if (checkingUpdates) return;
   checkingUpdates = true;
   try {
     const update = await findUpdate(app.getVersion());
-    const parent = win && !win.isDestroyed() && win.isVisible() ? win : undefined;
     if (!update) {
-      if (manual) {
-        await dialog.showMessageBox(parent, {
-          type: 'info',
-          title: 'No update',
-          message: 'You’re up to date',
-          detail: `${APP_NAME} ${app.getVersion()} is the newest version.`,
-        });
-      }
+      if (upd.phase !== 'idle') setUpdate({ phase: 'idle', update: null, percent: 0, error: '' });
+      if (manual) updateNote(`You’re up to date. ${APP_NAME} ${app.getVersion()} is the newest version.`);
       return;
     }
-    if (!manual && (update.version === settings.skippedVersion || update.version === offeredVersion)) return;
-    offeredVersion = update.version;
-    // In the tray with the window closed: a notification, so nothing pops up
-    // over other apps. Clicking it opens the window and the dialog.
-    if (!manual && !parent && Notification.isSupported()) {
-      const note = new Notification({
-        title: `${APP_NAME} ${update.version} is available`,
-        body: 'Click to see what’s new and download it.',
-      });
-      note.on('click', () => {
-        showWindow({ steal: true });
-        offerUpdate(update, { manual: true });
-      });
+    if (!manual && update.version === settings.skippedVersion) return;
+    const isNew = !upd.update || upd.update.version !== update.version;
+    if (isNew || upd.phase === 'failed' || upd.phase === 'idle') setUpdate({ phase: 'available', update, percent: 0, error: '', file: '' });
+    if (manual) {
+      updateNote(`${APP_NAME} ${update.version} is available. Click Update at the bottom of the sidebar.`);
+    } else if ((!win || !win.isVisible()) && notifiedVersion !== update.version && Notification.isSupported()) {
+      // In the tray with the window closed: one quiet notification.
+      notifiedVersion = update.version;
+      const note = new Notification({ title: `${APP_NAME} ${update.version} is available`, body: 'Click to open InboxHub and update.' });
+      note.on('click', () => showWindow({ steal: true }));
       note.show();
-      return;
     }
-    await offerUpdate(update, { manual });
   } catch (err) {
     console.error('Update check failed:', err);
-    if (manual) {
-      await dialog.showMessageBox(win && win.isVisible() ? win : undefined, {
-        type: 'warning',
-        title: 'Update check failed',
-        message: 'Couldn’t check for updates',
-        detail: 'GitHub couldn’t be reached. Check your internet connection and try again, or look at the releases page.',
-        buttons: ['OK', 'Open Releases Page'],
-        defaultId: 0,
-        cancelId: 0,
-        noLink: true,
-      }).then(({ response }) => response === 1 && shell.openExternal(RELEASES_PAGE));
-    }
+    if (manual) updateNote('Couldn’t check for updates. Check your internet connection and try again.');
   } finally {
     checkingUpdates = false;
   }
 }
 
+// The one update action that fits right now, for the app and tray menus.
+function updateActionItem() {
+  const v = upd.update ? upd.update.version : '';
+  switch (upd.phase) {
+    case 'available':
+      return { label: canSelfInstall() ? `Update to ${APP_NAME} ${v}` : `Download ${APP_NAME} ${v}…`, click: startUpdate };
+    case 'failed':
+      return { label: `Try Updating to ${v} Again`, click: startUpdate };
+    case 'downloading':
+      return upd.preparing ? { label: 'Checking Update…', enabled: false } : { label: `Pause Update (${upd.percent}%)`, click: pauseUpdate };
+    case 'paused':
+      return { label: `Resume Update (${upd.percent}%)`, click: startUpdate };
+    case 'ready':
+      return { label: 'Restart to Update', click: restartToUpdate };
+    case 'installing':
+      return { label: 'Installing Update…', enabled: false };
+    default:
+      return { label: 'Check for Updates…', click: () => checkForUpdates({ manual: true }) };
+  }
+}
+
 const updateMenuItems = () => [
-  { label: 'Check for Updates…', click: () => checkForUpdates({ manual: true }) },
+  updateActionItem(),
   { label: 'Check for Updates Automatically', type: 'checkbox', checked: autoUpdateCheck(), click: (item) => setAutoUpdateCheck(item.checked) },
 ];
 
@@ -847,7 +957,7 @@ function updateTray() {
     { type: 'separator' },
     { label: 'Theme', submenu: themeMenuItems() },
     { label: 'Open at login', type: 'checkbox', checked: isOpenAtLogin(), click: (item) => setOpenAtLogin(item.checked) },
-    { label: 'Check for Updates…', click: () => checkForUpdates({ manual: true }) },
+    updateActionItem(),
     { type: 'separator' },
     { label: `Quit ${APP_NAME}`, click: () => app.quit() },
   ]);
@@ -1028,6 +1138,12 @@ ipcMain.handle('account:google-sign-in', (_e, id) =>
 );
 ipcMain.on('theme:set', (_e, theme) => setTheme(theme));
 ipcMain.on('updates:check', () => checkForUpdates({ manual: true }));
+ipcMain.handle('update:state', () => updateView());
+ipcMain.on('update:start', () => startUpdate());
+ipcMain.on('update:restart', () => restartToUpdate());
+ipcMain.on('update:pause', () => pauseUpdate());
+ipcMain.on('update:skip', () => skipUpdate());
+ipcMain.on('update:notes', () => upd.update && shell.openExternal(upd.update.page));
 // The share picker: copy the message, or open the link the usual way.
 ipcMain.on('clipboard:write', (_e, text) => clipboard.writeText(String(text || '')));
 ipcMain.on('link:open', (_e, url) => {
@@ -1131,6 +1247,7 @@ app.whenReady().then(() => {
   buildMenu();
   createWindow();
   createTray();
+  cleanUpOldUpdate();
   scheduleUpdateChecks();
 });
 
