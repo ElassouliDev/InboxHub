@@ -9,7 +9,7 @@ Each account runs in its own isolated web session, so logins never mix.
 
 ## Install
 
-Download the latest installer from [Releases](https://github.com/ElassouliDev/chat-manager/releases/latest).
+Download the latest installer from [Releases](https://github.com/ElassouliDev/InboxHub/releases/latest).
 
 The installers are not signed with a paid Apple or Microsoft publisher certificate yet, so the first time you open them your computer warns that the app is from an unknown developer. This happens only once.
 
@@ -76,7 +76,7 @@ Upgrading from **Multi WhatsApp**: your accounts and logins are carried over aut
 
 ## Help and contact
 
-Click **?** at the bottom of the sidebar (or **Help → InboxHub Help**) for a quick guide and contact details. Questions, ideas or problems: email **[elassoulidev@gmail.com](mailto:elassoulidev@gmail.com)**, message me on [LinkedIn](https://www.linkedin.com/in/yehia-elassouli-a47177159/), or [open an issue](https://github.com/ElassouliDev/chat-manager/issues).
+Click **?** at the bottom of the sidebar (or **Help → InboxHub Help**) for a quick guide and contact details. Questions, ideas or problems: email **[elassoulidev@gmail.com](mailto:elassoulidev@gmail.com)**, message me on [LinkedIn](https://www.linkedin.com/in/yehia-elassouli-a47177159/), or [open an issue](https://github.com/ElassouliDev/InboxHub/issues).
 
 ## Build installers
 

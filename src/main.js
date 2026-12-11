@@ -30,9 +30,9 @@ const DEVELOPER = {
   email: 'elassoulidev@gmail.com',
   github: 'https://github.com/ElassouliDev',
   linkedin: 'https://www.linkedin.com/in/yehia-elassouli-a47177159/',
-  issues: 'https://github.com/ElassouliDev/chat-manager/issues',
+  issues: 'https://github.com/ElassouliDev/InboxHub/issues',
 };
-const RELEASES_PAGE = 'https://github.com/ElassouliDev/chat-manager/releases/latest';
+const RELEASES_PAGE = 'https://github.com/ElassouliDev/InboxHub/releases/latest';
 const SUPPORT_MAIL = `mailto:${DEVELOPER.email}?subject=${encodeURIComponent(`${APP_NAME} help`)}`;
 app.setAboutPanelOptions({
   applicationName: APP_NAME,

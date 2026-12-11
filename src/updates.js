@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const RELEASES_API = 'https://api.github.com/repos/ElassouliDev/chat-manager/releases?per_page=20';
+const RELEASES_API = 'https://api.github.com/repos/ElassouliDev/InboxHub/releases?per_page=20';
 
 // "v1.11.1" -> [1, 11, 1]
 function parseVersion(text) {
