@@ -11,13 +11,18 @@ contextBridge.exposeInMainWorld('api', {
   setTheme: (theme) => ipcRenderer.send('theme:set', theme),
   googleSignIn: (id) => ipcRenderer.invoke('account:google-sign-in', id),
   checkUpdates: () => ipcRenderer.send('updates:check'),
+  updateState: () => ipcRenderer.invoke('update:state'),
+  startUpdate: () => ipcRenderer.send('update:start'),
+  restartToUpdate: () => ipcRenderer.send('update:restart'),
+  skipUpdate: () => ipcRenderer.send('update:skip'),
+  updateNotes: () => ipcRenderer.send('update:notes'),
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
   openLink: (url) => ipcRenderer.send('link:open', url),
   setMuteAll: (muted) => ipcRenderer.send('mute-all:set', muted),
   attention: () => ipcRenderer.send('attention'),
   on: (channel, fn) => {
     const allowed = [
-      'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-progress',
+      'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-state', 'update-note',
       'mute-all', 'shake-on-message',
     ];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));

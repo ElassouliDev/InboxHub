@@ -1298,12 +1298,68 @@ shareExternal.onclick = () => {
 shareDlg.addEventListener('click', (e) => { if (e.target === shareDlg) shareDlg.close(); });
 window.api.on('share', openSharePicker);
 
-// Installing an update inside the app (Windows).
-window.api.on('update-progress', ({ version, percent, done, failed }) => {
-  if (failed) toast('');
-  else if (done) toast(`Installing InboxHub ${version}… It restarts by itself in a moment.`, { sticky: true });
-  else toast(`Downloading InboxHub ${version}… ${percent}%`, { sticky: true });
-});
+// ---------- updates ----------
+// The button at the bottom of the sidebar: "Update" when a new version is out,
+// a progress ring while it downloads, then "Restart" to install it. Right-click
+// it for what's new or to skip the version. Nothing pops up over the chats.
+const updateBtn = document.getElementById('update');
+const updateFace = updateBtn.querySelector('.update-face');
+const updateLabel = updateBtn.querySelector('.update-label');
+const ringFill = updateBtn.querySelector('.ring-fill');
+const RING = 2 * Math.PI * 9;
+ringFill.style.strokeDasharray = String(RING);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+let updateState = { phase: 'idle' };
+
+function renderUpdate(state) {
+  const prev = updateState.phase;
+  updateState = state;
+  const { phase, version: v, percent = 0, inBrowser, error } = state;
+  updateBtn.hidden = phase === 'idle';
+  if (phase === 'idle') return;
+  updateBtn.dataset.phase = phase;
+  const busy = phase === 'downloading' || phase === 'installing';
+  updateBtn.setAttribute('aria-disabled', String(busy));
+  updateLabel.textContent = { available: 'Update', downloading: `${percent}%`, ready: 'Restart', installing: 'Restart', failed: 'Retry' }[phase];
+  const title = {
+    available: inBrowser ? `InboxHub ${v} is available. Click to download it.` : `InboxHub ${v} is available. Click to update.`,
+    downloading: `Downloading InboxHub ${v}… ${percent}%`,
+    ready: `InboxHub ${v} is ready. Click to restart and update.`,
+    installing: `Installing InboxHub ${v}…`,
+    failed: `The update didn’t finish: ${String(error || 'unknown problem').replace(/\.$/, '')}. Click to try again.`,
+  }[phase];
+  updateBtn.title = busy ? title : `${title}\nRight-click for what’s new.`;
+  updateBtn.setAttribute('aria-label', title);
+  ringFill.style.strokeDashoffset = String(RING * (1 - Math.max(0, Math.min(100, percent)) / 100));
+  if (prev === phase || prev === 'idle' || reducedMotion.matches) return;
+  // A new step: the content settles in instead of swapping abruptly.
+  updateFace.animate([{ opacity: 0.35, filter: 'blur(2px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: 200, easing: EASE_OUT });
+  // Ready is the moment to act: one small pop, once.
+  if (phase === 'ready') {
+    updateBtn.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 360, easing: EASE_OUT });
+  }
+}
+
+updateBtn.onclick = () => {
+  const { phase } = updateState;
+  if (phase === 'available' || phase === 'failed') window.api.startUpdate();
+  else if (phase === 'ready') window.api.restartToUpdate();
+};
+updateBtn.oncontextmenu = (e) => {
+  e.preventDefault();
+  const { phase, version } = updateState;
+  if (phase === 'idle') return;
+  const items = [menuButton(`What’s new in ${version}`, () => window.api.updateNotes())];
+  if (phase === 'ready') items.push(menuButton('Restart to update', () => window.api.restartToUpdate()));
+  if (phase === 'available' || phase === 'failed' || phase === 'ready') {
+    items.push(document.createElement('hr'), menuButton('Skip this version', () => window.api.skipUpdate()));
+  }
+  showMenu(e, items);
+};
+window.api.on('update-state', renderUpdate);
+window.api.on('update-note', (text) => toast(text));
+window.api.updateState().then(renderUpdate);
 
 // ---------- help ----------
 const helpDlg = document.getElementById('help-dlg');
@@ -1325,7 +1381,11 @@ function showHelp() {
 }
 document.getElementById('help').onclick = showHelp;
 document.getElementById('help-close').onclick = () => helpDlg.close();
-document.getElementById('help-updates').onclick = () => window.api.checkUpdates();
+// The answer shows at the bottom of the window, so the help window makes way.
+document.getElementById('help-updates').onclick = () => {
+  helpDlg.close();
+  window.api.checkUpdates();
+};
 // Clicking the dimmed area around the help window closes it.
 helpDlg.addEventListener('click', (e) => { if (e.target === helpDlg) helpDlg.close(); });
 window.api.on('show-help', showHelp);
