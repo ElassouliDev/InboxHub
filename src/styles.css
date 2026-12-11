@@ -357,6 +357,7 @@ dialog.help:not([open]) { display: none; }
   .update-pill[data-phase="failed"]:hover { background: color-mix(in srgb, var(--danger) 24%, transparent); }
 }
 .update-pill[data-phase="installing"] { cursor: default; opacity: .75; }
+.update-pill[data-preparing="true"] .i-ring { animation: update-spin 900ms linear infinite; }
 .update-pill[data-phase="installing"] .i-restart { animation: update-spin 700ms linear infinite; }
 @keyframes update-spin { to { transform: rotate(360deg); } }
 
@@ -368,4 +369,5 @@ dialog.help:not([open]) { display: none; }
   .update-pill:active:not([aria-disabled="true"]) { transform: none; }
   .ring-fill { transition: none; }
   .update-pill[data-phase="installing"] .i-restart { animation: none; }
+  .update-pill[data-preparing="true"] .i-ring { animation: none; }
 }

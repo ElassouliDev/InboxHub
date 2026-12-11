@@ -88,9 +88,13 @@ async function downloadUpdate(update, dir, onProgress = () => {}) {
       if (!out.write(value)) await new Promise((resolve) => out.once('drain', resolve));
       if (total) onProgress(Math.min(received / total, 1));
     }
-  } finally {
+  } catch (err) {
+    // A dropped connection: don't leave a half-downloaded file behind.
     await new Promise((resolve) => out.end(resolve));
+    fs.rmSync(part, { force: true });
+    throw err;
   }
+  await new Promise((resolve) => out.end(resolve));
   const fail = (why) => {
     fs.rmSync(part, { force: true });
     throw new Error(why);

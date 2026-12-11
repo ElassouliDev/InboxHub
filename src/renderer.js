@@ -1315,23 +1315,26 @@ let updateState = { phase: 'idle' };
 function renderUpdate(state) {
   const prev = updateState.phase;
   updateState = state;
-  const { phase, version: v, percent = 0, inBrowser, error } = state;
+  const { phase, version: v, percent = 0, inBrowser, error, preparing } = state;
   updateBtn.hidden = phase === 'idle';
   if (phase === 'idle') return;
   updateBtn.dataset.phase = phase;
+  updateBtn.dataset.preparing = String(Boolean(preparing));
   const busy = phase === 'downloading' || phase === 'installing';
   updateBtn.setAttribute('aria-disabled', String(busy));
-  updateLabel.textContent = { available: 'Update', downloading: `${percent}%`, ready: 'Restart', installing: 'Restart', failed: 'Retry' }[phase];
+  updateLabel.textContent = { available: 'Update', downloading: preparing ? 'Checking' : `${percent}%`, ready: 'Restart', installing: 'Restart', failed: 'Retry' }[phase];
   const title = {
     available: inBrowser ? `InboxHub ${v} is available. Click to download it.` : `InboxHub ${v} is available. Click to update.`,
-    downloading: `Downloading InboxHub ${v}… ${percent}%`,
+    downloading: preparing ? `Checking InboxHub ${v} before installing it…` : `Downloading InboxHub ${v}… ${percent}%`,
     ready: `InboxHub ${v} is ready. Click to restart and update.`,
     installing: `Installing InboxHub ${v}…`,
     failed: `The update didn’t finish: ${String(error || 'unknown problem').replace(/\.$/, '')}. Click to try again.`,
   }[phase];
   updateBtn.title = busy ? title : `${title}\nRight-click for what’s new.`;
   updateBtn.setAttribute('aria-label', title);
-  ringFill.style.strokeDashoffset = String(RING * (1 - Math.max(0, Math.min(100, percent)) / 100));
+  // Checking: a short arc that spins, since there's no percentage to show.
+  const filled = preparing ? 0.28 : Math.max(0, Math.min(100, percent)) / 100;
+  ringFill.style.strokeDashoffset = String(RING * (1 - filled));
   if (prev === phase || prev === 'idle' || reducedMotion.matches) return;
   // A new step: the content settles in instead of swapping abruptly.
   updateFace.animate([{ opacity: 0.35, filter: 'blur(2px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: 200, easing: EASE_OUT });

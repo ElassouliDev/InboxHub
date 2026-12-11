@@ -546,7 +546,7 @@ let updateTimer = null;
 let checkingUpdates = false;
 let notifiedVersion = ''; // the tray notification, once per version
 // phase: idle | available | downloading | ready | installing | failed
-let upd = { phase: 'idle', update: null, percent: 0, error: '', file: '' };
+let upd = { phase: 'idle', update: null, percent: 0, error: '', file: '', preparing: false };
 let menuStep = -1; // menus are rebuilt every 10% while downloading
 
 // The running app bundle (…/InboxHub.app) on a Mac.
@@ -593,6 +593,7 @@ const updateView = () => ({
   phase: upd.phase,
   version: upd.update ? upd.update.version : '',
   percent: upd.percent,
+  preparing: upd.preparing,
   error: upd.error,
   inBrowser: !canSelfInstall(),
 });
@@ -603,7 +604,7 @@ function setUpdate(patch) {
   if (win && !win.isDestroyed()) win.setProgressBar(upd.phase === 'downloading' ? upd.percent / 100 : -1);
   send('update-state', updateView());
   const step = upd.phase === 'downloading' ? Math.floor(upd.percent / 10) : -1;
-  if (phaseChanged || step !== menuStep) {
+  if (phaseChanged || step !== menuStep || 'preparing' in patch) {
     menuStep = step;
     buildMenu();
     updateTray();
@@ -677,15 +678,17 @@ async function startUpdate() {
     shell.openExternal(update.download);
     return;
   }
-  setUpdate({ phase: 'downloading', percent: 0, error: '' });
+  setUpdate({ phase: 'downloading', percent: 0, error: '', preparing: false });
   try {
     const dir = path.join(app.getPath('temp'), `${APP_NAME}-update`);
     const file = await downloadUpdate(update, dir, (fraction) => {
       const percent = Math.min(99, Math.floor(fraction * 100));
       if (percent !== upd.percent) setUpdate({ percent });
     });
+    // Mac: a few seconds to unpack the download and check its signature.
+    if (IS_MAC) setUpdate({ percent: 100, preparing: true });
     const ready = IS_MAC ? await stageMacUpdate(file, update.version) : file;
-    setUpdate({ phase: 'ready', percent: 100, file: ready });
+    setUpdate({ phase: 'ready', percent: 100, file: ready, preparing: false });
     if ((!win || !win.isVisible()) && Notification.isSupported()) {
       const note = new Notification({ title: `${APP_NAME} ${update.version} is ready`, body: 'Click to restart and update.' });
       note.on('click', () => restartToUpdate());
@@ -693,7 +696,7 @@ async function startUpdate() {
     }
   } catch (err) {
     console.error('Update failed:', err);
-    setUpdate({ phase: 'failed', error: (err && err.message) || String(err) });
+    setUpdate({ phase: 'failed', error: (err && err.message) || String(err), preparing: false });
   }
 }
 
@@ -735,7 +738,7 @@ async function checkForUpdates({ manual }) {
   if (['downloading', 'ready', 'installing'].includes(upd.phase)) {
     if (manual) {
       const v = upd.update.version;
-      updateNote(upd.phase === 'downloading' ? `Downloading ${APP_NAME} ${v}… ${upd.percent}%` : `${APP_NAME} ${v} is ready. Click Restart at the bottom of the sidebar.`);
+      updateNote(upd.phase === 'downloading' ? (upd.preparing ? `Checking ${APP_NAME} ${v}…` : `Downloading ${APP_NAME} ${v}… ${upd.percent}%`) : `${APP_NAME} ${v} is ready. Click Restart at the bottom of the sidebar.`);
     }
     return;
   }
@@ -777,7 +780,7 @@ function updateActionItem() {
     case 'failed':
       return { label: `Try Updating to ${v} Again`, click: startUpdate };
     case 'downloading':
-      return { label: `Downloading Update… ${upd.percent}%`, enabled: false };
+      return { label: upd.preparing ? 'Checking Update…' : `Downloading Update… ${upd.percent}%`, enabled: false };
     case 'ready':
       return { label: 'Restart to Update', click: restartToUpdate };
     case 'installing':
