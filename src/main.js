@@ -535,8 +535,9 @@ function send(channel, ...args) {
 // hours while the app runs, and whenever you choose "Check for Updates…".
 // Nothing pops up. An "Update" button appears at the bottom of the sidebar and
 // in the app and tray menus. Clicking it downloads the update in the
-// background while the button shows the progress; then "Restart" installs it
-// and opens InboxHub again. Every account stays signed in.
+// background while the button shows the progress (click it again to pause or
+// continue); then "Restart" installs it and opens InboxHub again. Every
+// account stays signed in.
 // Windows runs the downloaded installer silently. On a Mac, InboxHub swaps its
 // own app for the new one once it has quit. Where neither is possible (Linux,
 // or a Mac copy run from the disk image or a folder it can't write to),
@@ -545,9 +546,10 @@ const UPDATE_CHECK = { firstDelayMs: 15 * 1000, everyMs: 6 * 60 * 60 * 1000 };
 let updateTimer = null;
 let checkingUpdates = false;
 let notifiedVersion = ''; // the tray notification, once per version
-// phase: idle | available | downloading | ready | installing | failed
+// phase: idle | available | downloading | paused | ready | installing | failed
 let upd = { phase: 'idle', update: null, percent: 0, error: '', file: '', preparing: false };
 let menuStep = -1; // menus are rebuilt every 10% while downloading
+let updateAbort = null; // stops the download for Pause
 
 // The running app bundle (…/InboxHub.app) on a Mac.
 const MAC_APP = IS_MAC && app.isPackaged ? path.resolve(process.execPath, '..', '..', '..') : '';
@@ -663,7 +665,10 @@ async function stageMacUpdate(dmg, version) {
 }
 
 // Left behind by an update that was interrupted, or by the last one.
+const UPDATE_DIR = () => path.join(app.getPath('temp'), `${APP_NAME}-update`);
+
 function cleanUpOldUpdate() {
+  fs.rm(UPDATE_DIR(), { recursive: true, force: true }, () => {});
   if (!MAC_APP) return;
   for (const leftover of [MAC_STAGED, MAC_OLD]) {
     if (leftover && fs.existsSync(leftover)) fs.rm(leftover, { recursive: true, force: true }, () => {});
@@ -678,13 +683,16 @@ async function startUpdate() {
     shell.openExternal(update.download);
     return;
   }
-  setUpdate({ phase: 'downloading', percent: 0, error: '', preparing: false });
+  // After Pause (or a dropped connection) the download continues where it stopped.
+  setUpdate({ phase: 'downloading', percent: upd.phase === 'available' ? 0 : upd.percent, error: '', preparing: false });
+  const abort = new AbortController();
+  updateAbort = abort;
   try {
-    const dir = path.join(app.getPath('temp'), `${APP_NAME}-update`);
-    const file = await downloadUpdate(update, dir, (fraction) => {
+    const file = await downloadUpdate(update, UPDATE_DIR(), (fraction) => {
       const percent = Math.min(99, Math.floor(fraction * 100));
       if (percent !== upd.percent) setUpdate({ percent });
-    });
+    }, { signal: abort.signal });
+    updateAbort = null;
     // Mac: a few seconds to unpack the download and check its signature.
     if (IS_MAC) setUpdate({ percent: 100, preparing: true });
     const ready = IS_MAC ? await stageMacUpdate(file, update.version) : file;
@@ -695,9 +703,18 @@ async function startUpdate() {
       note.show();
     }
   } catch (err) {
+    if (updateAbort === abort) updateAbort = null;
+    if (abort.signal.aborted) return; // paused: the state already says so
     console.error('Update failed:', err);
     setUpdate({ phase: 'failed', error: (err && err.message) || String(err), preparing: false });
   }
+}
+
+function pauseUpdate() {
+  if (upd.phase !== 'downloading' || upd.preparing || !updateAbort) return;
+  updateAbort.abort();
+  updateAbort = null;
+  setUpdate({ phase: 'paused' });
 }
 
 // Quits, installs the downloaded update and opens InboxHub again.
@@ -729,16 +746,18 @@ function skipUpdate() {
   settings.skippedVersion = upd.update.version;
   saveSettings();
   if (upd.phase === 'ready' && IS_MAC) fs.rm(upd.file, { recursive: true, force: true }, () => {});
+  fs.rm(UPDATE_DIR(), { recursive: true, force: true }, () => {});
   setUpdate({ phase: 'idle', update: null, percent: 0, error: '', file: '' });
 }
 
 // manual: chosen from a menu, so always answer, also when there is nothing new
 // or GitHub can't be reached. The automatic check stays quiet then.
 async function checkForUpdates({ manual }) {
-  if (['downloading', 'ready', 'installing'].includes(upd.phase)) {
+  if (['downloading', 'paused', 'ready', 'installing'].includes(upd.phase)) {
     if (manual) {
       const v = upd.update.version;
-      updateNote(upd.phase === 'downloading' ? (upd.preparing ? `Checking ${APP_NAME} ${v}…` : `Downloading ${APP_NAME} ${v}… ${upd.percent}%`) : `${APP_NAME} ${v} is ready. Click Restart at the bottom of the sidebar.`);
+      if (upd.phase === 'paused') updateNote(`The ${APP_NAME} ${v} download is paused at ${upd.percent}%. Click the button at the bottom of the sidebar to continue.`);
+      else updateNote(upd.phase === 'downloading' ? (upd.preparing ? `Checking ${APP_NAME} ${v}…` : `Downloading ${APP_NAME} ${v}… ${upd.percent}%`) : `${APP_NAME} ${v} is ready. Click Restart at the bottom of the sidebar.`);
     }
     return;
   }
@@ -780,7 +799,9 @@ function updateActionItem() {
     case 'failed':
       return { label: `Try Updating to ${v} Again`, click: startUpdate };
     case 'downloading':
-      return { label: upd.preparing ? 'Checking Update…' : `Downloading Update… ${upd.percent}%`, enabled: false };
+      return upd.preparing ? { label: 'Checking Update…', enabled: false } : { label: `Pause Update (${upd.percent}%)`, click: pauseUpdate };
+    case 'paused':
+      return { label: `Resume Update (${upd.percent}%)`, click: startUpdate };
     case 'ready':
       return { label: 'Restart to Update', click: restartToUpdate };
     case 'installing':
@@ -1120,6 +1141,7 @@ ipcMain.on('updates:check', () => checkForUpdates({ manual: true }));
 ipcMain.handle('update:state', () => updateView());
 ipcMain.on('update:start', () => startUpdate());
 ipcMain.on('update:restart', () => restartToUpdate());
+ipcMain.on('update:pause', () => pauseUpdate());
 ipcMain.on('update:skip', () => skipUpdate());
 ipcMain.on('update:notes', () => upd.update && shell.openExternal(upd.update.page));
 // The share picker: copy the message, or open the link the usual way.

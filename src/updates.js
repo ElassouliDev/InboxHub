@@ -68,17 +68,34 @@ async function findUpdate(currentVersion) {
 
 // Downloads the update's installer into `dir` and checks that it arrived
 // whole (size and GitHub's checksum). onProgress gets 0..1. Resolves to the file.
-async function downloadUpdate(update, dir, onProgress = () => {}) {
+// `signal` stops it (Pause): what has arrived stays in the .part file, and the
+// next call continues from there instead of starting over.
+async function downloadUpdate(update, dir, onProgress = () => {}, { signal } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, path.basename(update.file));
   const part = `${file}.part`;
-  const res = await net.fetch(update.download, { cache: 'no-store' });
+  let have = 0;
+  try {
+    have = fs.statSync(part).size;
+  } catch {}
+  if (update.size && have >= update.size) {
+    fs.rmSync(part, { force: true });
+    have = 0;
+  }
+  const res = await net.fetch(update.download, { cache: 'no-store', signal, headers: have ? { Range: `bytes=${have}-` } : {} });
   if (!res.ok || !res.body) throw new Error(`The download failed (${res.status}).`);
-  const total = update.size || Number(res.headers.get('content-length')) || 0;
+  if (have && res.status !== 206) have = 0; // the server sent the whole file again
   const hash = crypto.createHash('sha256');
-  const out = fs.createWriteStream(part);
+  if (have) {
+    await new Promise((resolve, reject) => {
+      fs.createReadStream(part).on('data', (chunk) => hash.update(chunk)).on('end', resolve).on('error', reject);
+    });
+  }
+  const total = update.size || have + Number(res.headers.get('content-length')) || 0;
+  const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
   const reader = res.body.getReader();
-  let received = 0;
+  let received = have;
+  if (total) onProgress(Math.min(received / total, 1));
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -88,13 +105,10 @@ async function downloadUpdate(update, dir, onProgress = () => {}) {
       if (!out.write(value)) await new Promise((resolve) => out.once('drain', resolve));
       if (total) onProgress(Math.min(received / total, 1));
     }
-  } catch (err) {
-    // A dropped connection: don't leave a half-downloaded file behind.
+  } finally {
+    // Paused or a dropped connection: what arrived is kept for next time.
     await new Promise((resolve) => out.end(resolve));
-    fs.rmSync(part, { force: true });
-    throw err;
   }
-  await new Promise((resolve) => out.end(resolve));
   const fail = (why) => {
     fs.rmSync(part, { force: true });
     throw new Error(why);

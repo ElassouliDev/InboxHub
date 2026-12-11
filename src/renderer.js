@@ -1320,12 +1320,13 @@ function renderUpdate(state) {
   if (phase === 'idle') return;
   updateBtn.dataset.phase = phase;
   updateBtn.dataset.preparing = String(Boolean(preparing));
-  const busy = phase === 'downloading' || phase === 'installing';
+  const busy = phase === 'installing' || (phase === 'downloading' && preparing);
   updateBtn.setAttribute('aria-disabled', String(busy));
-  updateLabel.textContent = { available: 'Update', downloading: preparing ? 'Checking' : `${percent}%`, ready: 'Restart', installing: 'Restart', failed: 'Retry' }[phase];
+  updateLabel.textContent = { available: 'Update', downloading: preparing ? 'Checking' : `${percent}%`, paused: 'Paused', ready: 'Restart', installing: 'Restart', failed: 'Retry' }[phase];
   const title = {
     available: inBrowser ? `InboxHub ${v} is available. Click to download it.` : `InboxHub ${v} is available. Click to update.`,
-    downloading: preparing ? `Checking InboxHub ${v} before installing it…` : `Downloading InboxHub ${v}… ${percent}%`,
+    downloading: preparing ? `Checking InboxHub ${v} before installing it…` : `Downloading InboxHub ${v}… ${percent}%. Click to pause.`,
+    paused: `The InboxHub ${v} download is paused at ${percent}%. Click to continue.`,
     ready: `InboxHub ${v} is ready. Click to restart and update.`,
     installing: `Installing InboxHub ${v}…`,
     failed: `The update didn’t finish: ${String(error || 'unknown problem').replace(/\.$/, '')}. Click to try again.`,
@@ -1346,7 +1347,8 @@ function renderUpdate(state) {
 
 updateBtn.onclick = () => {
   const { phase } = updateState;
-  if (phase === 'available' || phase === 'failed') window.api.startUpdate();
+  if (phase === 'available' || phase === 'failed' || phase === 'paused') window.api.startUpdate();
+  else if (phase === 'downloading' && !updateState.preparing) window.api.pauseUpdate();
   else if (phase === 'ready') window.api.restartToUpdate();
 };
 updateBtn.oncontextmenu = (e) => {
@@ -1355,7 +1357,9 @@ updateBtn.oncontextmenu = (e) => {
   if (phase === 'idle') return;
   const items = [menuButton(`What’s new in ${version}`, () => window.api.updateNotes())];
   if (phase === 'ready') items.push(menuButton('Restart to update', () => window.api.restartToUpdate()));
-  if (phase === 'available' || phase === 'failed' || phase === 'ready') {
+  if (phase === 'downloading' && !updateState.preparing) items.push(menuButton('Pause download', () => window.api.pauseUpdate()));
+  if (phase === 'paused') items.push(menuButton('Resume download', () => window.api.startUpdate()));
+  if (phase === 'available' || phase === 'failed' || phase === 'paused' || phase === 'ready') {
     items.push(document.createElement('hr'), menuButton('Skip this version', () => window.api.skipUpdate()));
   }
   showMenu(e, items);

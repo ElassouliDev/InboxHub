@@ -338,12 +338,24 @@ dialog.help:not([open]) { display: none; }
 
 .update-pill[data-phase="available"] .i-down,
 .update-pill[data-phase="downloading"] .i-ring,
+.update-pill[data-phase="paused"] .i-ring,
 .update-pill[data-phase="ready"] .i-restart,
 .update-pill[data-phase="installing"] .i-restart,
 .update-pill[data-phase="failed"] .i-retry { display: block; }
 
-/* downloading: quiet, the ring does the talking */
-.update-pill[data-phase="downloading"] { background: var(--hover); color: var(--text); cursor: default; }
+/* downloading: quiet, the ring does the talking. Hover shows pause in the
+   ring; paused shows play and a dimmed ring. */
+.update-pill[data-phase="downloading"], .update-pill[data-phase="paused"] { background: var(--hover); color: var(--text); }
+.update-pill[data-preparing="true"] { cursor: default; }
+.ring-pause, .ring-play { opacity: 0; transition: opacity 150ms ease; }
+.update-pill[data-phase="paused"] .ring-play { opacity: 1; }
+.update-pill[data-phase="paused"] .ring-fill { stroke: var(--muted); }
+.update-pill[data-phase="paused"] .update-label { color: var(--muted); }
+.update-pill[data-phase="downloading"][data-preparing="false"]:focus-visible .ring-pause { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .update-pill[data-phase="downloading"][data-preparing="false"]:hover .ring-pause { opacity: 1; }
+  .update-pill[data-phase="downloading"]:hover, .update-pill[data-phase="paused"]:hover { background: color-mix(in srgb, var(--hover) 80%, var(--text)); }
+}
 .ring-track, .ring-fill { fill: none; stroke-width: 2.4; }
 .ring-track { stroke: currentColor; opacity: .18; }
 .ring-fill { stroke: var(--accent); stroke-linecap: round; transform: rotate(-90deg); transform-origin: center;

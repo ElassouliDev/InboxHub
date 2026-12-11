@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('api', {
   updateState: () => ipcRenderer.invoke('update:state'),
   startUpdate: () => ipcRenderer.send('update:start'),
   restartToUpdate: () => ipcRenderer.send('update:restart'),
+  pauseUpdate: () => ipcRenderer.send('update:pause'),
   skipUpdate: () => ipcRenderer.send('update:skip'),
   updateNotes: () => ipcRenderer.send('update:notes'),
   copyText: (text) => ipcRenderer.send('clipboard:write', text),
