@@ -135,8 +135,12 @@ const exited = (child) =>
 async function quitBrowser(child) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   if (process.platform === 'win32') {
-    // taskkill without /F closes the windows like the user would.
-    spawn('taskkill', ['/PID', String(child.pid), '/T'], { stdio: 'ignore' }).on('error', () => {});
+    // taskkill without /F closes the windows like the user would. No /T: with
+    // it, taskkill refuses Chrome (its helper processes "can only be terminated
+    // forcefully"), so Chrome was force-killed 15 s later before saving its
+    // cookies, and the sign-in failed. The browser process owns the windows;
+    // its helpers exit with it.
+    spawn('taskkill', ['/PID', String(child.pid)], { stdio: 'ignore' }).on('error', () => {});
   } else {
     child.kill('SIGTERM');
   }
