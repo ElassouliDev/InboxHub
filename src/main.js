@@ -425,6 +425,19 @@ function winMediaAccess(mediaTypes) {
   }
 }
 
+// First launch on Windows: check the microphone once, so a blocked one is
+// fixed before the first voice message. "unknown" (older Windows) is left alone.
+function checkMicrophoneOnFirstLaunch() {
+  if (!IS_WIN || settings.micCheckedOnce) return;
+  settings.micCheckedOnce = true;
+  saveSettings();
+  let status = 'granted';
+  try {
+    status = systemPreferences.getMediaAccessStatus('microphone');
+  } catch {}
+  if (status === 'denied' || status === 'restricted') offerMediaFix('microphone');
+}
+
 async function offerWinMediaFix(kind, { silent = false } = {}) {
   const use = kind === 'camera' ? 'video calls and video messages' : 'voice messages and calls';
   const name = kind === 'camera' ? 'Camera' : 'Microphone';
@@ -556,6 +569,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'index.html'));
   win.once('ready-to-show', () => {
     if (!startHidden) win.show();
+    setTimeout(checkMicrophoneOnFirstLaunch, 1500);
   });
 
   // Closing the window only hides it. Chats keep running in the background
