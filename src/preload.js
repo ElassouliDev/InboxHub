@@ -21,10 +21,14 @@ contextBridge.exposeInMainWorld('api', {
   openLink: (url) => ipcRenderer.send('link:open', url),
   setMuteAll: (muted) => ipcRenderer.send('mute-all:set', muted),
   attention: () => ipcRenderer.send('attention'),
+  notify: (info) => ipcRenderer.send('notify:show', info),
+  closeNotification: (accountId, id) => ipcRenderer.send('notify:close', { accountId, id }),
+  shareApp: () => ipcRenderer.send('app:share'),
+  micSilent: () => ipcRenderer.send('media:silent'),
   on: (channel, fn) => {
     const allowed = [
       'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-state', 'update-note',
-      'mute-all', 'shake-on-message',
+      'mute-all', 'shake-on-message', 'notify-click', 'notify-reply',
     ];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },

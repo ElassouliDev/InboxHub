@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, Notification, clipboard, systemPreferences } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, Notification, clipboard, systemPreferences, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -33,6 +33,8 @@ const DEVELOPER = {
   issues: 'https://github.com/ElassouliDev/InboxHub/issues',
 };
 const RELEASES_PAGE = 'https://github.com/ElassouliDev/InboxHub/releases/latest';
+// "Share InboxHub…": the download page, sent from one of your own accounts.
+const SHARE_PAGE = 'https://github.com/ElassouliDev/InboxHub/releases/latest';
 const SUPPORT_MAIL = `mailto:${DEVELOPER.email}?subject=${encodeURIComponent(`${APP_NAME} help`)}`;
 app.setAboutPanelOptions({
   applicationName: APP_NAME,
@@ -403,10 +405,50 @@ function resetMediaAccessAndRestart() {
   app.exit(0);
 }
 
-async function offerMediaFix(kind) {
+// Windows never asks: desktop apps get the microphone and camera only while
+// Settings > Privacy & security > Microphone (Camera) allows it, including
+// "Let desktop apps access your microphone". Blocked, a page still gets a
+// microphone, but it records silence. So check, and say where to fix it.
+const WIN_MEDIA_SETTINGS = { microphone: 'ms-settings:privacy-microphone', camera: 'ms-settings:privacy-webcam' };
+
+function winMediaAccess(mediaTypes) {
+  const kinds = [...new Set(mediaTypes.map((t) => MEDIA_KINDS[t]).filter(Boolean))];
+  for (const kind of kinds) {
+    let status = 'granted';
+    try {
+      status = systemPreferences.getMediaAccessStatus(kind);
+    } catch {}
+    if (status === 'denied' || status === 'restricted') {
+      offerMediaFix(kind);
+      return;
+    }
+  }
+}
+
+async function offerWinMediaFix(kind, { silent = false } = {}) {
+  const use = kind === 'camera' ? 'video calls and video messages' : 'voice messages and calls';
+  const name = kind === 'camera' ? 'Camera' : 'Microphone';
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    message: silent ? `${APP_NAME} hears nothing from the microphone` : `Windows is blocking the ${kind} for ${APP_NAME}`,
+    detail:
+      `${APP_NAME} needs the ${kind} for ${use}.` +
+      (silent ? ' Voice messages and calls are recording silence.' : '') +
+      `\n\nOpen Settings \u2192 Privacy & security \u2192 ${name} and turn on \u201c${name} access\u201d and ` +
+      `\u201cLet desktop apps access your ${kind}\u201d. Then try again.` +
+      (silent ? '\n\nIf those are already on, check that the microphone isn\u2019t muted and is the one Windows uses (Settings \u2192 System \u2192 Sound).' : ''),
+    buttons: [`Open ${name} Settings`, 'Not Now'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) shell.openExternal(WIN_MEDIA_SETTINGS[kind]);
+}
+
+async function offerMediaFix(kind, options) {
   if (mediaFixOpen) return;
   mediaFixOpen = true;
   try {
+    if (IS_WIN) return await offerWinMediaFix(kind, options);
     const use = kind === 'camera' ? 'video calls and video messages' : 'voice messages and calls';
     const { response } = await dialog.showMessageBox(win, {
       type: 'warning',
@@ -424,6 +466,22 @@ async function offerMediaFix(kind) {
   } finally {
     mediaFixOpen = false;
   }
+}
+
+// Help > Fix Microphone and Camera Access… on Windows.
+async function openWinMediaSettings() {
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    message: 'Fix microphone and camera access?',
+    detail:
+      `If voice messages record silence, or calls and video don\u2019t work, Windows may be blocking ${APP_NAME}. ` +
+      'In Settings, turn on access and \u201cLet desktop apps access\u2026\u201d for the microphone and the camera.',
+    buttons: ['Open Microphone Settings', 'Open Camera Settings', 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+  });
+  if (response === 0) shell.openExternal(WIN_MEDIA_SETTINGS.microphone);
+  else if (response === 1) shell.openExternal(WIN_MEDIA_SETTINGS.camera);
 }
 
 async function confirmMediaReset() {
@@ -453,6 +511,7 @@ function configurePartition(partition, service) {
       macMediaAccess((details && details.mediaTypes) || []).then(cb, () => cb(false));
       return;
     }
+    if (permission === 'media' && IS_WIN) winMediaAccess((details && details.mediaTypes) || []);
     cb(true);
   });
   ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
@@ -516,6 +575,11 @@ function createWindow() {
     }
   });
   win.on('focus', () => win.flashFrame(false));
+  // Windows is shutting down or signing out: save the sign-in cookies first.
+  win.on('session-end', () => {
+    shuttingDown = true;
+    flushCookies();
+  });
 }
 
 function showWindow({ steal = false } = {}) {
@@ -529,6 +593,24 @@ function showWindow({ steal = false } = {}) {
 function send(channel, ...args) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
 }
+
+// ---------- share the app ----------
+// Opens the share picker with a short invitation and the download page: send
+// it from WhatsApp, Telegram, Gmail or any account, or copy it.
+function shareApp() {
+  showWindow({ steal: true });
+  send('share', {
+    service: '',
+    text: `I use ${APP_NAME} to keep WhatsApp, Telegram, Gmail, Slack, Teams and more in one window. It\u2019s free for Windows and Mac:`,
+    url: SHARE_PAGE,
+    phone: '',
+    chat: '',
+    to: '',
+    subject: `Try ${APP_NAME}`,
+    link: '',
+  });
+}
+const shareAppItem = () => ({ label: `Share ${APP_NAME}\u2026`, click: shareApp });
 
 // ---------- updates ----------
 // Looks for a newer version on GitHub Releases: at start-up, then every few
@@ -569,6 +651,20 @@ function macCanReplaceItself() {
 const canSelfInstall = () => app.isPackaged && (IS_WIN || (IS_MAC && macCanReplaceItself()));
 
 const autoUpdateCheck = () => settings.autoUpdateCheck !== false;
+// "Install Updates Automatically" (off until you turn it on): a new version
+// downloads in the background as soon as it is found, and installs when you
+// quit or restart InboxHub. Only where the app can update itself.
+const autoInstallUpdates = () => settings.autoInstallUpdates === true;
+
+function setAutoInstallUpdates(enabled) {
+  settings.autoInstallUpdates = Boolean(enabled);
+  saveSettings();
+  scheduleUpdateChecks();
+  buildMenu();
+  updateTray();
+  if (enabled && (upd.phase === 'available' || upd.phase === 'paused')) startUpdate();
+  else if (enabled && upd.phase === 'idle') checkForUpdates({ manual: false });
+}
 
 function setAutoUpdateCheck(enabled) {
   settings.autoUpdateCheck = enabled;
@@ -581,10 +677,11 @@ function setAutoUpdateCheck(enabled) {
 function scheduleUpdateChecks() {
   clearTimeout(updateTimer);
   updateTimer = null;
-  if (!autoUpdateCheck()) return;
+  const checking = () => autoUpdateCheck() || autoInstallUpdates();
+  if (!checking()) return;
   const run = () => {
     checkForUpdates({ manual: false }).finally(() => {
-      if (autoUpdateCheck()) updateTimer = setTimeout(run, UPDATE_CHECK.everyMs);
+      if (checking()) updateTimer = setTimeout(run, UPDATE_CHECK.everyMs);
     });
   };
   updateTimer = setTimeout(run, UPDATE_CHECK.firstDelayMs);
@@ -698,7 +795,8 @@ async function startUpdate() {
     const ready = IS_MAC ? await stageMacUpdate(file, update.version) : file;
     setUpdate({ phase: 'ready', percent: 100, file: ready, preparing: false });
     if ((!win || !win.isVisible()) && Notification.isSupported()) {
-      const note = new Notification({ title: `${APP_NAME} ${update.version} is ready`, body: 'Click to restart and update.' });
+      const body = autoInstallUpdates() ? `It installs when you quit ${APP_NAME}. Click to restart and update now.` : 'Click to restart and update.';
+      const note = new Notification({ title: `${APP_NAME} ${update.version} is ready`, body });
       note.on('click', () => restartToUpdate());
       note.show();
     }
@@ -719,12 +817,19 @@ function pauseUpdate() {
 
 // Quits, installs the downloaded update and opens InboxHub again.
 function restartToUpdate() {
-  if (upd.phase !== 'ready' || !upd.file) return;
+  if (!installDownloadedUpdate({ relaunch: true })) return;
+  setTimeout(() => app.quit(), 300);
+}
+
+// Starts installing the downloaded update once InboxHub has quit. relaunch:
+// open InboxHub again afterwards (Restart); without it (Quit) it stays closed.
+function installDownloadedUpdate({ relaunch }) {
+  if (upd.phase !== 'ready' || !upd.file) return false;
   setUpdate({ phase: 'installing' });
   if (IS_WIN) {
     // /S: no installer windows. --updated: an update, not a fresh install.
     // --force-run: start InboxHub again when it's done.
-    spawn(upd.file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+    spawn(upd.file, ['/S', '--updated', ...(relaunch ? ['--force-run'] : [])], { detached: true, stdio: 'ignore' }).unref();
   } else {
     // Waits for InboxHub to quit, swaps the apps (putting the old one back if
     // that fails) and opens the new one.
@@ -734,11 +839,11 @@ function restartToUpdate() {
       'rm -rf "$old"',
       'if mv "$app" "$old"; then if mv "$new" "$app"; then rm -rf "$old"; else mv "$old" "$app"; fi; fi',
       'xattr -dr com.apple.quarantine "$app" 2>/dev/null',
-      'open "$app"',
+      ...(relaunch ? ['open "$app"'] : []),
     ].join('\n');
     spawn('/bin/sh', ['-c', script, 'inboxhub-update', String(process.pid), MAC_APP, upd.file, MAC_OLD], { detached: true, stdio: 'ignore' }).unref();
   }
-  setTimeout(() => app.quit(), 300);
+  return true;
 }
 
 function skipUpdate() {
@@ -773,6 +878,12 @@ async function checkForUpdates({ manual }) {
     if (!manual && update.version === settings.skippedVersion) return;
     const isNew = !upd.update || upd.update.version !== update.version;
     if (isNew || upd.phase === 'failed' || upd.phase === 'idle') setUpdate({ phase: 'available', update, percent: 0, error: '', file: '' });
+    if (autoInstallUpdates() && canSelfInstall() && update.version !== settings.skippedVersion) {
+      // Downloads quietly; installs when you quit or restart.
+      startUpdate();
+      if (manual) updateNote(`${APP_NAME} ${update.version} is downloading. It installs the next time you quit or restart ${APP_NAME}.`);
+      return;
+    }
     if (manual) {
       updateNote(`${APP_NAME} ${update.version} is available. Click Update at the bottom of the sidebar.`);
     } else if ((!win || !win.isVisible()) && notifiedVersion !== update.version && Notification.isSupported()) {
@@ -814,6 +925,9 @@ function updateActionItem() {
 const updateMenuItems = () => [
   updateActionItem(),
   { label: 'Check for Updates Automatically', type: 'checkbox', checked: autoUpdateCheck(), click: (item) => setAutoUpdateCheck(item.checked) },
+  ...(canSelfInstall()
+    ? [{ label: 'Install Updates Automatically', type: 'checkbox', checked: autoInstallUpdates(), click: (item) => setAutoInstallUpdates(item.checked) }]
+    : []),
 ];
 
 // ---------- menus ----------
@@ -862,6 +976,7 @@ function buildMenu() {
           label: APP_NAME,
           submenu: [
             { role: 'about' },
+            shareAppItem(),
             ...updateMenuItems(),
             { type: 'separator' },
             { role: 'services' },
@@ -909,7 +1024,11 @@ function buildMenu() {
         { label: `Email ${DEVELOPER.name}\u2026`, click: () => shell.openExternal(SUPPORT_MAIL) },
         { label: `${DEVELOPER.name} on LinkedIn`, click: () => shell.openExternal(DEVELOPER.linkedin) },
         { label: 'Report a Problem on GitHub', click: () => shell.openExternal(DEVELOPER.issues) },
-        ...(IS_MAC ? [{ type: 'separator' }, { label: 'Fix Microphone and Camera Access\u2026', click: () => confirmMediaReset() }] : []),
+        { type: 'separator' },
+        shareAppItem(),
+        ...(IS_MAC || IS_WIN
+          ? [{ type: 'separator' }, { label: 'Fix Microphone and Camera Access\u2026', click: () => (IS_WIN ? openWinMediaSettings() : confirmMediaReset()) }]
+          : []),
         ...(IS_MAC ? [] : [{ type: 'separator' }, ...updateMenuItems(), { type: 'separator' }, { label: `About ${APP_NAME}`, click: () => { showWindow(); send('show-help'); } }]),
       ],
     },
@@ -958,6 +1077,10 @@ function updateTray() {
     { label: 'Theme', submenu: themeMenuItems() },
     { label: 'Open at login', type: 'checkbox', checked: isOpenAtLogin(), click: (item) => setOpenAtLogin(item.checked) },
     updateActionItem(),
+    ...(canSelfInstall()
+      ? [{ label: 'Install Updates Automatically', type: 'checkbox', checked: autoInstallUpdates(), click: (item) => setAutoInstallUpdates(item.checked) }]
+      : []),
+    shareAppItem(),
     { type: 'separator' },
     { label: `Quit ${APP_NAME}`, click: () => app.quit() },
   ]);
@@ -1010,6 +1133,24 @@ function offerShare(contents, url) {
   return true;
 }
 
+// "Download the app" links in the services' pages (app stores, desktop
+// downloads): InboxHub already is the desktop app, so a click does nothing.
+const DOWNLOAD_PAGES = [
+  /^ms-windows-store:/i,
+  /^https?:\/\/(get|apps)\.microsoft\.com\//i,
+  /^https?:\/\/(www\.)?microsoft\.com\/([a-z-]+\/)?(store\/|microsoft-teams\/download-app)/i,
+  /^https?:\/\/(apps|itunes)\.apple\.com\//i,
+  /^https?:\/\/play\.google\.com\/store\/apps/i,
+  /^https?:\/\/(www\.)?whatsapp\.com\/download/i,
+  /^https?:\/\/(desktop\.telegram\.org|(www\.)?telegram\.org\/(apps|dl))/i,
+  /^https?:\/\/(www\.)?slack\.com\/(intl\/[a-z-]+\/)?downloads?\b/i,
+  /^https?:\/\/(www\.)?discord\.com\/(api\/)?download/i,
+  /^https?:\/\/dl\.discordapp\.net\//i,
+  /^https?:\/\/aka\.ms\/getteams/i,
+  /^https?:\/\/(www\.)?messenger\.com\/desktop/i,
+];
+const isDownloadPage = (url) => DOWNLOAD_PAGES.some((re) => re.test(String(url || '')));
+
 app.on('web-contents-created', (_e, contents) => {
   watchForGoogleRefusal(contents);
   if (contents.getType() === 'window') {
@@ -1047,6 +1188,7 @@ app.on('web-contents-created', (_e, contents) => {
   // Links that open a new window go to the default browser, except sign-in
   // popups and the service's own windows (calls, pop-outs).
   contents.setWindowOpenHandler(({ url }) => {
+    if (isDownloadPage(url)) return { action: 'deny' };
     if (offerShare(contents, url)) return { action: 'deny' };
     if (isSignInPopup(url)) {
       return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true } };
@@ -1064,6 +1206,10 @@ app.on('web-contents-created', (_e, contents) => {
     if (isMainFrame && offerShare(contents, url)) ev.preventDefault();
   });
   contents.on('will-navigate', (ev, url) => {
+    if (isDownloadPage(url)) {
+      ev.preventDefault();
+      return;
+    }
     if (offerShare(contents, url)) {
       ev.preventDefault();
       return;
@@ -1119,6 +1265,10 @@ ipcMain.on('badge:set', (_e, next) => {
 });
 
 ipcMain.on('window:focus', () => showWindow());
+// A page's microphone recorded only silence (Windows blocks it without saying so).
+ipcMain.on('media:silent', () => {
+  if (IS_WIN) offerMediaFix('microphone', { silent: true });
+});
 
 ipcMain.on('mute-all:set', (_e, muted) => setMuteAll(muted));
 
@@ -1130,6 +1280,89 @@ ipcMain.on('attention', () => {
   if (win.isVisible() && win.isFocused()) return;
   if (IS_MAC) app.dock.bounce('informational');
   else win.flashFrame(true);
+});
+
+// ---------- message notifications with Reply ----------
+// Chats (WhatsApp, Telegram, Messenger, Slack, Teams, Discord) hand their
+// message notifications to the app, which shows them with a Reply box, on
+// Windows and on the Mac. Replying sends the text in that chat without opening
+// the window; clicking opens the chat. The notifications are kept here until
+// they close, or their events would be lost when they are garbage-collected.
+const shownNotes = new Map(); // `${accountId}:${id}` -> Notification
+const NOTE_ICON_MS = 2500;
+
+// The page's picture, fetched with the account's own sign-in (no CORS here).
+async function notificationIcon(accountId, icon) {
+  if (!icon) return null;
+  if (icon.startsWith('data:image/png;base64,')) {
+    const img = nativeImage.createFromDataURL(icon);
+    return img.isEmpty() ? null : img;
+  }
+  if (!/^https:/.test(icon)) return null;
+  try {
+    const ses = session.fromPartition(`persist:${accountId}`);
+    const res = await ses.fetch(icon, { signal: AbortSignal.timeout(NOTE_ICON_MS) });
+    if (!res.ok) return null;
+    const img = nativeImage.createFromBuffer(Buffer.from(await res.arrayBuffer()));
+    return img.isEmpty() ? null : img.resize({ width: 96, height: 96 });
+  } catch {
+    return null;
+  }
+}
+
+async function showMessageNotification(info) {
+  if (!Notification.isSupported() || !info || typeof info.accountId !== 'string') return;
+  const key = `${info.accountId}:${info.id | 0}`;
+  const icon = (await notificationIcon(info.accountId, String(info.icon || ''))) || path.join(__dirname, 'assets', 'icon.png');
+  const where = [info.account, info.service].filter(Boolean).join(' \u00b7 ');
+  const note = new Notification({
+    // Same tag: the new notification takes the old one's place, as in the browser.
+    id: info.tag ? `${info.accountId}:${String(info.tag).slice(0, 120)}` : undefined,
+    title: String(info.title || where || APP_NAME),
+    subtitle: IS_MAC ? where : undefined,
+    body: String(info.body || ''),
+    icon,
+    silent: Boolean(info.silent),
+    hasReply: true,
+    replyPlaceholder: where ? `Reply from ${where}` : 'Reply',
+    groupId: IS_WIN ? info.accountId : undefined,
+    groupTitle: IS_WIN && where ? where : undefined,
+  });
+  const forget = () => {
+    if (shownNotes.get(key) === note) shownNotes.delete(key);
+  };
+  note.on('click', () => {
+    showWindow({ steal: true });
+    send('notify-click', { accountId: info.accountId, id: info.id | 0 });
+  });
+  note.on('reply', (details, legacy) => {
+    const text = String((details && details.reply) || legacy || '').trim();
+    if (text) send('notify-reply', { accountId: info.accountId, id: info.id | 0, text });
+    forget();
+  });
+  // Timed out means moved to the notification center, where Reply still works.
+  note.on('close', (details) => {
+    if (!details || details.reason !== 'timedOut') forget();
+  });
+  note.on('failed', forget);
+  shownNotes.get(key)?.close();
+  shownNotes.set(key, note);
+  // Old ones still in the notification center keep working until there are many.
+  if (shownNotes.size > 200) shownNotes.delete(shownNotes.keys().next().value);
+  note.show();
+}
+
+ipcMain.on('notify:show', (_e, info) => {
+  if (allMuted()) return;
+  showMessageNotification(info).catch((err) => console.error('Notification failed:', err));
+});
+// The chat closed its notification (read on another device, for example).
+ipcMain.on('notify:close', (_e, { accountId, id } = {}) => {
+  const key = `${accountId}:${id | 0}`;
+  const note = shownNotes.get(key);
+  if (!note) return;
+  shownNotes.delete(key);
+  note.close();
 });
 
 // "Sign in to Google with browser" from an account's menu.
@@ -1145,6 +1378,7 @@ ipcMain.on('update:pause', () => pauseUpdate());
 ipcMain.on('update:skip', () => skipUpdate());
 ipcMain.on('update:notes', () => upd.update && shell.openExternal(upd.update.page));
 // The share picker: copy the message, or open the link the usual way.
+ipcMain.on('app:share', () => shareApp());
 ipcMain.on('clipboard:write', (_e, text) => clipboard.writeText(String(text || '')));
 ipcMain.on('link:open', (_e, url) => {
   if (/^(https?|mailto|whatsapp|tg|fb-messenger):/i.test(String(url || ''))) shell.openExternal(url);
@@ -1236,8 +1470,31 @@ ipcMain.on('call:action', (_e, action) => {
 
 // ---------- app lifecycle ----------
 app.on('second-instance', () => showWindow());
-app.on('before-quit', () => {
+// Google renews its sign-in cookies every few minutes, and the cookie store
+// writes them to disk only every 30 seconds or so. If the app is closed in
+// between (Windows shutting down, an update, Quit) the old cookie stays on
+// disk, Google no longer accepts it, and Gmail asks you to sign in again. So
+// the cookies are saved often, and always before the app quits.
+const COOKIE_FLUSH_MS = 60 * 1000;
+const flushCookies = () =>
+  Promise.race([
+    Promise.all([...serviceBySession.keys()].map((ses) => ses.cookies.flushStore().catch(() => {}))),
+    new Promise((r) => setTimeout(r, 3000)),
+  ]);
+let cookiesSaved = false;
+// The computer is shutting down: no time to install an update then.
+let shuttingDown = false;
+
+app.on('before-quit', (e) => {
   quitting = true;
+  if (cookiesSaved) return;
+  e.preventDefault();
+  flushCookies().finally(() => {
+    cookiesSaved = true;
+    // A downloaded update installs now, when "Install Updates Automatically" is on.
+    if (autoInstallUpdates() && !shuttingDown) installDownloadedUpdate({ relaunch: false });
+    app.quit();
+  });
 });
 
 app.whenReady().then(() => {
@@ -1249,6 +1506,13 @@ app.whenReady().then(() => {
   createTray();
   cleanUpOldUpdate();
   scheduleUpdateChecks();
+  setInterval(flushCookies, COOKIE_FLUSH_MS);
+  // Shutting down or signing out of Windows/macOS closes the app without "before-quit".
+  powerMonitor.on('shutdown', () => {
+    shuttingDown = true;
+    flushCookies();
+  });
+  powerMonitor.on('suspend', () => { flushCookies(); });
 });
 
 app.on('activate', () => {

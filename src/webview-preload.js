@@ -4,6 +4,8 @@
 //  - reports the unread count services publish through navigator.setAppBadge()
 //  - silences notifications and sounds while the account is muted
 //  - reports each message notification it lets through, so the app can shake
+//  - hands chat message notifications to the app, which shows them with a
+//    Reply box, and types and sends the replies in the chat
 const { ipcRenderer, webFrame } = require('electron');
 
 webFrame.executeJavaScript(`
@@ -46,6 +48,141 @@ webFrame.executeJavaScript(`
       return n;
     };
 
+    // Chats you can answer from the notification itself: InboxHub shows these
+    // message notifications with a Reply box. The page keeps a stand-in, so a
+    // click or a reply on the notification reaches the page as a click on its
+    // own notification (which opens that chat), and the reply is then typed and
+    // sent there.
+    const REPLY_HOSTS = /(^|\\.)(web\\.whatsapp\\.com|web\\.telegram\\.org|messenger\\.com|discord\\.com|slack\\.com|teams\\.microsoft\\.com|teams\\.cloud\\.microsoft|teams\\.live\\.com)$/;
+    const canReply = REPLY_HOSTS.test(location.hostname);
+    const pending = new Map(); // id -> stand-in the page holds
+    let notifySeq = 0;
+
+    // The notification's picture as a data: address the app can show. Pages
+    // use blob: and data: pictures, or their own servers' (left to the app).
+    const iconFor = (src) =>
+      new Promise((resolve) => {
+        if (!src) return resolve('');
+        let url;
+        try { url = new URL(String(src), location.href); } catch { return resolve(''); }
+        if (url.protocol !== 'blob:' && url.protocol !== 'data:') return resolve(url.protocol === 'https:' ? url.href : '');
+        const img = new Image();
+        const timer = setTimeout(() => resolve(''), 1500);
+        img.onload = () => {
+          clearTimeout(timer);
+          try {
+            const c = document.createElement('canvas');
+            c.width = c.height = 96;
+            c.getContext('2d').drawImage(img, 0, 0, 96, 96);
+            resolve(c.toDataURL('image/png'));
+          } catch { resolve(''); }
+        };
+        img.onerror = () => { clearTimeout(timer); resolve(''); };
+        img.src = url.href;
+      });
+
+    const showInApp = (title, opts) => {
+      const n = standIn(title, opts);
+      const id = ++notifySeq;
+      pending.set(id, n);
+      if (pending.size > 100) pending.delete(pending.keys().next().value);
+      n.close = () => {
+        if (pending.delete(id)) post({ type: 'notify-close', id });
+      };
+      const o = opts || {};
+      iconFor(o.icon || o.image).then((icon) => {
+        post({ type: 'notify', id, title: String(title || ''), body: String(o.body || ''), tag: String(o.tag || ''), icon, silent: Boolean(o.silent) });
+        setTimeout(() => {
+          const ev = new Event('show');
+          n.dispatchEvent(ev);
+          if (typeof n.onshow === 'function') n.onshow(ev);
+        });
+      });
+      return n;
+    };
+
+    // The notification was clicked (or replied to): the page's own click handler opens the chat.
+    const clickNotification = (id) => {
+      const n = pending.get(id);
+      if (!n) return false;
+      const ev = new Event('click', { cancelable: true });
+      n.dispatchEvent(ev);
+      if (typeof n.onclick === 'function') n.onclick(ev);
+      return true;
+    };
+
+    // Where each chat's message box and Send button are.
+    const COMPOSER = [
+      '#main footer [contenteditable="true"]', // WhatsApp
+      '#editable-message-text', '.input-message-input[contenteditable="true"]', // Telegram
+      '[data-qa="message_input"] [contenteditable="true"]', '.ql-editor[contenteditable="true"]', // Slack
+      '[data-tid="ckeditor"][contenteditable="true"]', // Teams
+      '[role="main"] [contenteditable="true"][role="textbox"]', // Messenger, Discord
+      '[contenteditable="true"][role="textbox"][data-slate-editor="true"]', // Discord
+      '[contenteditable="true"][role="textbox"]',
+    ];
+    const SEND = [
+      'button[aria-label="Send"]', '[data-icon="send"]', '[data-icon="wds-ic-send-filled"]', // WhatsApp
+      'button.btn-send', 'button.send', '.btn-send:not(.hide)', // Telegram
+      '[data-qa="texty_send_button"]', // Slack
+      '[data-tid="newMessageCommands-send"]', // Teams
+      '[aria-label="Press enter to send"]', '[aria-label="Press Enter to send"]', // Messenger
+    ];
+
+    // The first kind on the list that is on screen; of several, the last one
+    // (the chat's own box comes after search boxes and side panels).
+    const firstShown = (selectors) => {
+      for (const sel of selectors) {
+        const shown = [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length > 0);
+        if (shown.length) return shown[shown.length - 1];
+      }
+      return null;
+    };
+    const findComposer = () => firstShown(COMPOSER);
+    const textOf = (el) => (el ? (el.value !== undefined && el.tagName === 'TEXTAREA' ? el.value : el.innerText) : '').trim();
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    async function reply(id, text) {
+      if (!clickNotification(id)) return { ok: false, reason: 'gone' };
+      // Wait for the chat to open and its message box to appear.
+      let box = null;
+      const start = Date.now();
+      while (Date.now() - start < 6000) {
+        await sleep(300);
+        box = findComposer();
+        if (box && Date.now() - start > 900) break; // give the chat a moment to switch
+      }
+      if (!box) return { ok: false, reason: 'no-box' };
+      box.focus();
+      if (!document.execCommand('insertText', false, text) || !textOf(box)) return { ok: false, reason: 'no-type' };
+      await sleep(150);
+      const sendBtn = firstShown(SEND);
+      if (sendBtn) {
+        (sendBtn.closest('button, [role="button"]') || sendBtn).click();
+      } else {
+        const key = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+        box.dispatchEvent(new KeyboardEvent('keydown', key));
+        box.dispatchEvent(new KeyboardEvent('keypress', key));
+        box.dispatchEvent(new KeyboardEvent('keyup', key));
+      }
+      await sleep(700);
+      const box2 = findComposer();
+      return textOf(box2).includes(text.trim()) ? { ok: false, reason: 'not-sent' } : { ok: true };
+    }
+
+    window.addEventListener('message', (e) => {
+      const m = e.data && e.data.__chatMgrHost;
+      if (!m) return;
+      if (m.notifyClick) clickNotification(m.notifyClick);
+      if (m.notifyReply) {
+        const { id, text } = m.notifyReply;
+        reply(id, String(text || '')).then(
+          (r) => post({ type: 'notify-reply-result', id, ...r }),
+          () => post({ type: 'notify-reply-result', id, ok: false, reason: 'error' }),
+        );
+      }
+    });
+
     const Native = window.Notification;
     if (Native) {
       class Wrapped extends Native {
@@ -53,6 +190,10 @@ webFrame.executeJavaScript(`
           const call = isCall(title, opts);
           const callId = call ? reportCall(title, opts) : 0;
           if (!call && muted) return standIn(title, opts);
+          if (!call && canReply) {
+            post({ type: 'message' });
+            return showInApp(title, opts);
+          }
           super(title, opts);
           this.addEventListener('click', () => post({ type: 'notification-click' }));
           if (!call) post({ type: 'message' });
@@ -123,6 +264,116 @@ webFrame.executeJavaScript(`
       post({ type: 'badge', count: 0 });
       return Promise.resolve();
     };
+
+    // Windows hands out a silent microphone when its privacy settings block
+    // desktop apps. If a recording stays completely silent for its first few
+    // seconds, tell the app, which explains where to turn the microphone on.
+    // Checked once per page, on a copy of the track.
+    const md = navigator.mediaDevices;
+    if (md && md.getUserMedia && /Windows/.test(navigator.userAgent)) {
+      const getUserMedia = md.getUserMedia.bind(md);
+      let micChecked = false;
+      const checkSilence = (stream) => {
+        const track = stream.getAudioTracks()[0];
+        if (micChecked || !track || !window.AudioContext) return;
+        micChecked = true;
+        let ctx;
+        try {
+          const copy = track.clone();
+          ctx = new AudioContext();
+          const analyser = ctx.createAnalyser();
+          ctx.createMediaStreamSource(new MediaStream([copy])).connect(analyser);
+          const data = new Uint8Array(analyser.fftSize);
+          let heard = false;
+          const timer = setInterval(() => {
+            analyser.getByteTimeDomainData(data);
+            if (data.some((v) => v !== 128)) heard = true;
+          }, 100);
+          setTimeout(() => {
+            clearInterval(timer);
+            const stillOn = track.readyState === 'live' && track.enabled && !track.muted;
+            copy.stop();
+            ctx.close().catch(() => {});
+            if (!heard && stillOn) post({ type: 'mic-silent' });
+          }, 2500);
+        } catch {
+          try { ctx && ctx.close(); } catch {}
+        }
+      };
+      md.getUserMedia = (constraints) =>
+        getUserMedia(constraints).then((stream) => {
+          try { checkSilence(stream); } catch {}
+          return stream;
+        });
+    }
+
+    // "Download the app" prompts: InboxHub already is the desktop app. Links
+    // to app stores and download pages are hidden, along with the small panel
+    // around them ("Download WhatsApp for Windows", "Get the app"). Links in
+    // chat messages are left alone.
+    const DOWNLOAD_LINK = [
+      'get.microsoft.com', 'apps.microsoft.com', 'microsoft.com/store', 'ms-windows-store:', 'apps.apple.com', 'itunes.apple.com',
+      'play.google.com/store/apps', 'whatsapp.com/download', 'desktop.telegram.org', 'telegram.org/apps', 'telegram.org/dl',
+      'slack.com/download', 'discord.com/download', 'discord.com/api/download', 'dl.discordapp.net', 'aka.ms/getteams',
+      'microsoft-teams/download-app', 'messenger.com/desktop',
+    ];
+    const DOWNLOAD_WORDS = /download|get the app|desktop app|install|تنزيل|تحميل|ثبّت|تثبيت/i;
+    const IN_MESSAGES = [
+      '[role="row"]', '[role="listitem"]', '[role="article"]', '.message-list-item', '.Message', '.bubble', '.bubbles',
+      '[data-qa="message_container"]', '[id^="chat-messages"]', '[data-tid="chat-pane-message"]', '[data-id^="true_"]', '[data-id^="false_"]',
+    ].join(', ');
+    const BANNER_CSS = [
+      '[aria-label="Download Apps"]', // Discord's sidebar button
+      ...DOWNLOAD_LINK.map((p) => 'a[href*="' + p + '"]'),
+    ].join(',\\n');
+    const isDownloadLink = (a) => {
+      const href = (a.getAttribute('href') || '').toLowerCase();
+      return DOWNLOAD_LINK.some((p) => href.includes(p));
+    };
+    const hide = (el) => el.style.setProperty('display', 'none', 'important');
+
+    // The panel around a download link: the largest few levels up that only
+    // talk about getting the app (short text, no other links, no input boxes).
+    const bannerOf = (a) => {
+      let best = a;
+      let el = a.parentElement;
+      for (let up = 0; el && el !== document.body && up < 5; up++, el = el.parentElement) {
+        const text = (el.innerText || '').trim();
+        if (text.length > 220 || !DOWNLOAD_WORDS.test(text)) break;
+        if (el.querySelector('input, textarea, [contenteditable="true"], video, canvas')) break;
+        const links = [...el.querySelectorAll('a[href]')].filter((l) => !isDownloadLink(l));
+        if (links.length) break;
+        best = el;
+      }
+      return best;
+    };
+
+    const hideDownloadPrompts = () => {
+      for (const a of document.querySelectorAll('a[href]')) {
+        if (a.__chatMgrHidden || !isDownloadLink(a) || a.closest(IN_MESSAGES)) continue;
+        a.__chatMgrHidden = true;
+        hide(bannerOf(a));
+      }
+    };
+    let hideQueued = false;
+    const queueHide = () => {
+      if (hideQueued) return;
+      hideQueued = true;
+      setTimeout(() => {
+        hideQueued = false;
+        hideDownloadPrompts();
+      }, 400);
+    };
+    const startHiding = () => {
+      const style = document.createElement('style');
+      // Links in messages keep showing: the rule only hides them outside chats.
+      style.textContent = BANNER_CSS.split(',\\n').map((sel) => sel + ':not(' + IN_MESSAGES + ' *)').join(',\\n') + ' { display: none !important; }';
+      (document.head || document.documentElement).appendChild(style);
+      hideDownloadPrompts();
+      new MutationObserver(queueHide).observe(document.documentElement, { childList: true, subtree: true });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startHiding, { once: true });
+    else startHiding();
   })();
 `);
 
@@ -134,6 +385,14 @@ window.addEventListener('message', (e) => {
   if (msg.type === 'badge') ipcRenderer.sendToHost('badge', Math.max(0, msg.count | 0));
   if (msg.type === 'call') ipcRenderer.sendToHost('call', { id: msg.id, title: msg.title, body: msg.body });
   if (msg.type === 'call-ended') ipcRenderer.sendToHost('call-ended', { id: msg.id });
+  const s = (v, n) => String(v || '').slice(0, n);
+  if (msg.type === 'notify') {
+    const icon = /^(data:image\/png;base64,|https:)/.test(msg.icon || '') ? s(msg.icon, 2000000) : '';
+    ipcRenderer.sendToHost('notify', { id: msg.id | 0, title: s(msg.title, 300), body: s(msg.body, 2000), tag: s(msg.tag, 200), icon, silent: Boolean(msg.silent) });
+  }
+  if (msg.type === 'mic-silent') ipcRenderer.sendToHost('mic-silent');
+  if (msg.type === 'notify-close') ipcRenderer.sendToHost('notify-close', { id: msg.id | 0 });
+  if (msg.type === 'notify-reply-result') ipcRenderer.sendToHost('notify-reply-result', { id: msg.id | 0, ok: Boolean(msg.ok), reason: s(msg.reason, 40) });
   if (msg.type === 'share') {
     const s = (v) => String(v || '').slice(0, 4000);
     ipcRenderer.sendToHost('share', { title: s(msg.title), text: s(msg.text), url: s(msg.url) });
@@ -142,6 +401,14 @@ window.addEventListener('message', (e) => {
 
 ipcRenderer.on('chat-mgr:muted', (_e, muted) => {
   window.postMessage({ __chatMgrHost: { muted: Boolean(muted) } }, '*');
+});
+
+// Clicks and replies on the notifications InboxHub showed for this page.
+ipcRenderer.on('chat-mgr:notify-click', (_e, id) => {
+  window.postMessage({ __chatMgrHost: { notifyClick: id | 0 } }, '*');
+});
+ipcRenderer.on('chat-mgr:notify-reply', (_e, { id, text }) => {
+  window.postMessage({ __chatMgrHost: { notifyReply: { id: id | 0, text: String(text || '').slice(0, 4000) } } }, '*');
 });
 
 // Answer or Decline from the call popup: press the service's own button.
