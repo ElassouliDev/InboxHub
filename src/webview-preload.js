@@ -334,25 +334,38 @@ webFrame.executeJavaScript(`
 
     // The panel around a download link: the largest few levels up that only
     // talk about getting the app (short text, no other links, no input boxes).
-    const bannerOf = (a) => {
+    const bannerOf = (a, words = DOWNLOAD_WORDS) => {
       let best = a;
       let el = a.parentElement;
-      for (let up = 0; el && el !== document.body && up < 5; up++, el = el.parentElement) {
+      for (let up = 0; el && el !== document.body && up < 6; up++, el = el.parentElement) {
         const text = (el.innerText || '').trim();
-        if (text.length > 220 || !DOWNLOAD_WORDS.test(text)) break;
+        if (text.length > 220) break;
         if (el.querySelector('input, textarea, [contenteditable="true"], video, canvas')) break;
         const links = [...el.querySelectorAll('a[href]')].filter((l) => !isDownloadLink(l));
         if (links.length) break;
-        best = el;
+        if (words.test(text)) best = el;
       }
       return best;
     };
+
+    // Prompts with a plain "Download" button (WhatsApp's "Download WhatsApp
+    // for Windows" panel): only when the panel around it names the app, so a
+    // file's Download button never counts.
+    const DOWNLOAD_BUTTON = /^(download|get( the)? app|get it|install( now)?|تنزيل|تحميل|ثبّت|تثبيت)$/i;
+    const APP_PROMPT = /download (whatsapp|telegram|slack|teams|discord|messenger|the( desktop)? app)|get the (desktop )?app|desktop app|تنزيل (واتساب|تيليجرام)/i;
 
     const hideDownloadPrompts = () => {
       for (const a of document.querySelectorAll('a[href]')) {
         if (a.__chatMgrHidden || !isDownloadLink(a) || a.closest(IN_MESSAGES)) continue;
         a.__chatMgrHidden = true;
         hide(bannerOf(a));
+      }
+      for (const b of document.querySelectorAll('button, [role="button"]')) {
+        if (b.__chatMgrHidden || !DOWNLOAD_BUTTON.test((b.innerText || '').trim()) || b.closest(IN_MESSAGES)) continue;
+        const banner = bannerOf(b, APP_PROMPT);
+        if (banner === b) continue; // nothing around it names the app
+        b.__chatMgrHidden = true;
+        hide(banner);
       }
     };
     let hideQueued = false;
