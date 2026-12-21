@@ -50,6 +50,13 @@ const GOOGLE_COOKIE_DOMAIN = /(^|\.)(google\.com|youtube\.com)$/;
 
 const SAME_SITE = { Strict: 'strict', Lax: 'lax', None: 'no_restriction' };
 
+// Chrome ties Google's sign-in cookies to a key kept in its own profile
+// (Device Bound Session Credentials) and renews them with that key every few
+// minutes. The profile, and so the key, is deleted after the sign-in, and
+// InboxHub can't renew them, so Google signed the account out again after a
+// while. With this off, Google hands out its ordinary long-lived cookies.
+const NO_BOUND_SESSIONS = '--disable-features=DeviceBoundSessions,EnableBoundSessionCredentials';
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Reads only cookie names from the profile's cookie file, which is fine while
@@ -155,7 +162,7 @@ async function quitBrowser(child) {
 // Starts the browser invisibly on the profile and returns all its cookies, decrypted.
 function readCookies(exe, profile) {
   return new Promise((resolve) => {
-    const child = spawn(exe, ['--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-pipe', '--no-first-run', 'about:blank'], {
+    const child = spawn(exe, ['--headless=new', `--user-data-dir=${profile}`, NO_BOUND_SESSIONS, '--remote-debugging-pipe', '--no-first-run', 'about:blank'], {
       stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
     });
     const toBrowser = child.stdio[3];
@@ -254,8 +261,8 @@ async function signInWithBrowser(ses, { workDir, startUrl = SIGN_IN_URL, timeout
     for (let attempt = 0; attempt < 2; attempt++) {
       const quick = attempt === 0;
       const netLog = path.join(profile, `net-log-${attempt}.json`);
-      const args = [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--new-window', startUrl];
-      if (quick) args.splice(3, 0, `--log-net-log=${netLog}`);
+      const args = [`--user-data-dir=${profile}`, NO_BOUND_SESSIONS, '--no-first-run', '--no-default-browser-check', '--new-window', startUrl];
+      if (quick) args.splice(4, 0, `--log-net-log=${netLog}`);
       const child = spawn(browser.exe, args, { stdio: 'ignore' });
       const sawSignIn = quick ? netLogWatcher(netLog) : () => false;
       let failed = false;

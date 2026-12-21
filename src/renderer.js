@@ -760,6 +760,27 @@ function createView(acc) {
       // A "Share" button on the page (Web Share API).
       const { title, text, url } = e.args[0] || {};
       openSharePicker({ service: '', text: text || (url ? '' : title), url, phone: '', chat: '', to: '', subject: title, link: '' });
+    } else if (e.channel === 'notify') {
+      // A chat message: the app shows it with a Reply box (see webview-preload.js).
+      const n = e.args[0] || {};
+      window.api.notify({
+        accountId: acc.id, id: n.id, title: n.title, body: n.body, tag: n.tag, icon: n.icon, silent: n.silent,
+        account: acc.name, service: serviceName(acc),
+      });
+    } else if (e.channel === 'mic-silent') {
+      window.api.micSilent();
+    } else if (e.channel === 'notify-close') {
+      window.api.closeNotification(acc.id, (e.args[0] || {}).id);
+    } else if (e.channel === 'notify-reply-result') {
+      const r = e.args[0] || {};
+      if (!r.ok) {
+        // The reply couldn't be sent from the notification: show the chat so you can finish it.
+        activate(acc.id);
+        window.api.focusWindow();
+        toast(r.reason === 'not-sent' ? 'Your reply is typed in. Press Enter to send it.'
+          : r.reason === 'gone' ? 'That notification is no longer open in the chat. Reply here instead.'
+          : 'Couldn\u2019t send the reply from the notification. Reply here instead.');
+      }
     } else if (e.channel === 'call-ended') {
       window.api.callEnded(acc.id);
     } else if (e.channel === 'call-action-result' && !e.args[0]?.pressed) {
@@ -1388,6 +1409,11 @@ function showHelp() {
 }
 document.getElementById('help').onclick = showHelp;
 document.getElementById('help-close').onclick = () => helpDlg.close();
+document.getElementById('help-share').onclick = (e) => {
+  e.preventDefault();
+  helpDlg.close();
+  window.api.shareApp();
+};
 // The answer shows at the bottom of the window, so the help window makes way.
 document.getElementById('help-updates').onclick = () => {
   helpDlg.close();
@@ -1473,6 +1499,15 @@ window.api.on('call-action', ({ accountId, action }) => {
   if (action === 'answer' || action === 'decline') {
     try { views[accountId].send('chat-mgr:call-action', action); } catch {}
   }
+});
+// Clicks and replies on the notifications the app showed for a chat.
+window.api.on('notify-click', ({ accountId, id }) => {
+  if (!views[accountId]) return;
+  activate(accountId);
+  try { views[accountId].send('chat-mgr:notify-click', id); } catch {}
+});
+window.api.on('notify-reply', ({ accountId, id, text }) => {
+  try { views[accountId]?.send('chat-mgr:notify-reply', { id, text }); } catch {}
 });
 window.api.on('reload-current', () => activeId && views[activeId]?.reload());
 
