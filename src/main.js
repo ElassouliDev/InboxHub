@@ -1165,7 +1165,15 @@ const DOWNLOAD_PAGES = [
 ];
 const isDownloadPage = (url) => DOWNLOAD_PAGES.some((re) => re.test(String(url || '')));
 
+// Calls while a VPN is on. Once a page may use the microphone, WebRTC offers
+// every network adapter, so a call's audio could leave through Wi-Fi, around the
+// VPN, while the chat itself goes through it, and the call fails to connect.
+// This policy keeps calls on the route the system uses for everything else. It
+// follows the VPN being turned on or off, and is the normal route without one.
+const CALL_NETWORK_POLICY = 'default_public_and_private_interfaces';
+
 app.on('web-contents-created', (_e, contents) => {
+  contents.setWebRTCIPHandlingPolicy(CALL_NETWORK_POLICY);
   watchForGoogleRefusal(contents);
   if (contents.getType() === 'window') {
     // Keep background accounts fully awake so their messages and calls arrive on time.
