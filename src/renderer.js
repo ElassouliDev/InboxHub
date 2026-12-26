@@ -385,6 +385,7 @@ function renderTabs() {
       id: a.id, name: a.name, label: serviceName(a), group: a.group || '', unread: unread[a.id] || 0, muted: isMuted(a),
     })),
   });
+  renderInboxSoon(); // it shows the accounts' names and colours too
 }
 
 // ---------- drag to reorder ----------
@@ -527,6 +528,7 @@ function setUnread(id, source, n) {
   const prev = unread[id] || 0;
   if (prev === next) return;
   unread[id] = next;
+  inboxUnreadChanged(id, prev, next);
   renderTabs();
   // More unread than before (or a first unread dot) means a new message.
   if (next > Math.max(prev, 0) || (next < 0 && prev === 0)) messageArrived(id);
@@ -734,6 +736,9 @@ function createView(acc) {
   wv.src = svc.url;
   quietUntil[acc.id] = Date.now() + LOAD_QUIET_MS;
   wv.addEventListener('did-navigate', () => { quietUntil[acc.id] = Date.now() + LOAD_QUIET_MS; });
+  // The page that held the notifications is gone.
+  wv.addEventListener('did-navigate', () => inboxPageGone(acc.id));
+  wv.addEventListener('render-process-gone', () => inboxPageGone(acc.id));
   wv.addEventListener('dom-ready', () => sendMuteState(acc));
   watchLoading(acc, wv);
   if (svc.signIn) {
@@ -760,10 +765,15 @@ function createView(acc) {
   }
   wv.addEventListener('ipc-message', (e) => {
     if (e.channel === 'notification-click') {
+      inboxOpened(acc.id, e.args[0]);
       window.api.focusWindow();
       activate(acc.id);
     } else if (e.channel === 'message') {
       messageArrived(acc.id, { fromNotification: true });
+    } else if (e.channel === 'inbox') {
+      inboxAdd(acc, e.args[0]);
+    } else if (e.channel === 'notify-gone') {
+      inboxNoteGone(acc, e.args[0]);
     } else if (e.channel === 'badge' && svc.unread.includes('badge')) {
       setUnread(acc.id, 'badge', e.args[0] || 0);
     } else if (e.channel === 'call') {
@@ -780,20 +790,26 @@ function createView(acc) {
       if (isQuiet(acc)) return;
       const n = e.args[0] || {};
       window.api.notify({
-        accountId: acc.id, id: n.id, title: n.title, body: n.body, tag: n.tag, icon: n.icon, silent: n.silent,
+        accountId: acc.id, id: n.id, load: n.load, title: n.title, body: n.body, tag: n.tag, icon: n.icon, silent: n.silent,
         account: acc.name, service: serviceName(acc),
       });
     } else if (e.channel === 'mic-silent') {
       window.api.micSilent();
     } else if (e.channel === 'notify-close') {
-      window.api.closeNotification(acc.id, (e.args[0] || {}).id);
+      const { id, load } = e.args[0] || {};
+      window.api.closeNotification(acc.id, id, load);
+      inboxNoteGone(acc, e.args[0], { closed: true });
     } else if (e.channel === 'notify-reply-result') {
       const r = e.args[0] || {};
-      if (!r.ok) {
+      if (inboxReplyResult(acc.id, r)) return; // the reply came from the Inbox, which shows how it went
+      if (r.ok) {
+        inboxOpened(acc.id, r);
+      } else {
         // The reply couldn't be sent from the notification: show the chat so you can finish it.
         activate(acc.id);
         window.api.focusWindow();
         toast(r.reason === 'not-sent' ? 'Your reply is typed in. Press Enter to send it.'
+          : r.reason === 'unsure' ? 'InboxHub couldn\u2019t check that your reply was sent. Look in the chat before sending it again.'
           : r.reason === 'gone' ? 'That notification is no longer open in the chat. Reply here instead.'
           : 'Couldn\u2019t send the reply from the notification. Reply here instead.');
       }
@@ -813,6 +829,7 @@ function activate(id) {
   if (!views[id]) return;
   closeAddPage();
   Settings.close();
+  closeInbox();
   activeId = id;
   // Showing an account unfolds its group.
   const acc = accounts.find((a) => a.id === id);
@@ -851,8 +868,8 @@ let nameEdited = false;
 function isAddPageOpen() {
   return !document.getElementById('add-page').hidden;
 }
-// The Add or the Settings page covers the accounts.
-const isPageOpen = () => isAddPageOpen() || Settings.isOpen();
+// A page of the app itself (Add account, Settings, Inbox) covers the accounts.
+const isPageOpen = () => isAddPageOpen() || Settings.isOpen() || isInboxOpen();
 
 function serviceGroups() {
   const listed = new Set(SERVICE_GROUPS.flatMap(([, keys]) => keys));
@@ -970,6 +987,7 @@ function renderServiceCards() {
 
 function openAddPage(group = null) {
   Settings.close();
+  closeInbox();
   addGroup = typeof group === 'string' ? group : null;
   addPage.querySelector('h1').textContent = addGroup ? `Add an account to \u201c${addGroup}\u201d` : 'Add an account';
   addService = null;
@@ -1058,6 +1076,7 @@ async function removeAccount(id) {
   delete quietUntil[id];
   delete lastShake[id];
   delete toldQuiet[id];
+  inboxRemoveAccount(id);
   accounts = accounts.filter((a) => a.id !== id);
   await window.api.wipe(id);
   await persist();
@@ -1523,13 +1542,15 @@ window.api.on('call-action', ({ accountId, action }) => {
   }
 });
 // Clicks and replies on the notifications the app showed for a chat.
-window.api.on('notify-click', ({ accountId, id }) => {
+// `load` says which load of the page showed it (see webview-preload.js).
+window.api.on('notify-click', ({ accountId, id, load }) => {
   if (!views[accountId]) return;
+  inboxOpened(accountId, { id, load });
   activate(accountId);
-  try { views[accountId].send('chat-mgr:notify-click', id); } catch {}
+  try { views[accountId].send('chat-mgr:notify-click', { id, load }); } catch {}
 });
-window.api.on('notify-reply', ({ accountId, id, text }) => {
-  try { views[accountId]?.send('chat-mgr:notify-reply', { id, text }); } catch {}
+window.api.on('notify-reply', ({ accountId, id, load, text }) => {
+  try { views[accountId]?.send('chat-mgr:notify-reply', { id, load, text }); } catch {}
 });
 window.api.on('reload-current', () => activeId && views[activeId]?.reload());
 

@@ -48,6 +48,14 @@ async function run() {
   await sleep(200);
   r.closed = await page();
 
+  // The Inbox and Settings replace each other too.
+  const openPages = () => js(`[...document.querySelectorAll('#views > section')].filter((s) => !s.hidden).map((s) => s.id)`);
+  await press('Settings');
+  await press('Inbox');
+  r.inboxOverSettings = await openPages();
+  await press('Settings');
+  r.settingsOverInbox = await openPages();
+
   // Page -> menu and sidebar, menu -> page.
   await press('Settings');
   await click(row('Mute all notifications'));

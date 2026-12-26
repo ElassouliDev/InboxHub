@@ -29,6 +29,8 @@ test('settings, work hours and backup', { timeout: 90000 }, async (t) => {
     assert.deepEqual(r.addOpened, { settings: false, add: true, view: 0 });
     assert.deepEqual(r.settingsAgain, { settings: true, add: false, view: 0 });
     assert.deepEqual(r.closed, { settings: false, add: false, view: 1 });
+    assert.deepEqual(r.inboxOverSettings, ['inbox-page']);
+    assert.deepEqual(r.settingsOverInbox, ['settings-page']);
   });
 
   await t.test('the page, the menus and the sidebar stay in step', () => {

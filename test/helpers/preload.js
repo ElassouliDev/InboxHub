@@ -19,7 +19,8 @@ function loadPreload() {
   return { callDetector: context.callDetector, pageScript };
 }
 
-// A bare page with the script in it. types() lists what it told the app.
+// A bare page with the script in it. types() lists what it told the app, apart
+// from the messages' text, which is in posted().
 function openPage(hostname) {
   const { pageScript } = loadPreload();
   const posted = [];
@@ -48,7 +49,8 @@ function openPage(hostname) {
   return {
     window,
     shown,
-    types: () => posted.map((m) => m.type).filter((t) => t !== 'notify'),
+    types: () => posted.map((m) => m.type).filter((t) => t !== 'notify' && t !== 'inbox'),
+    posted: (type) => posted.filter((m) => m.type === type),
     hostSays: (msg, { from = window } = {}) => listeners.forEach((fn) => fn({ source: from, data: { __chatMgrHost: msg } })),
   };
 }

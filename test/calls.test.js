@@ -123,7 +123,7 @@ test('works without options', () => {
 });
 
 // The script as it runs in the page, where a mistake in copying it would show.
-test('page notifications: muted messages are dropped, muted calls ring', () => {
+test('page notifications: muted messages are not shown, muted calls ring', () => {
   const page = openPage('web.telegram.org');
   page.hostSays({ muted: true });
   new page.window.Notification('Ann', { body: 'Missed voice call. Video call later?' });

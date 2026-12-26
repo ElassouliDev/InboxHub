@@ -1091,6 +1091,9 @@ function buildMenu() {
     {
       label: 'View',
       submenu: [
+        // Not Ctrl+Shift+I: that opens the developer tools on Windows and Linux.
+        { label: 'Inbox', accelerator: 'CmdOrCtrl+Shift+J', click: () => { showWindow(); send('show-inbox'); } },
+        { type: 'separator' },
         { label: 'Theme', submenu: themeMenuItems() },
         { type: 'separator' },
         { role: 'toggleDevTools' }, { role: 'togglefullscreen' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
@@ -1412,7 +1415,9 @@ ipcMain.on('attention', () => {
 // Windows and on the Mac. Replying sends the text in that chat without opening
 // the window; clicking opens the chat. The notifications are kept here until
 // they close, or their events would be lost when they are garbage-collected.
-const shownNotes = new Map(); // `${accountId}:${id}` -> Notification
+const shownNotes = new Map(); // noteKey -> Notification
+// Pages number their notifications from 1 on every load; `load` tells the loads apart.
+const noteKey = ({ accountId, id, load }) => `${accountId}:${String(load || '').slice(0, 64)}:${id | 0}`;
 const NOTE_ICON_MS = 2500;
 
 // The page's picture, fetched with the account's own sign-in (no CORS here).
@@ -1436,7 +1441,8 @@ async function notificationIcon(accountId, icon) {
 
 async function showMessageNotification(info) {
   if (!Notification.isSupported() || !info || typeof info.accountId !== 'string') return;
-  const key = `${info.accountId}:${info.id | 0}`;
+  const key = noteKey(info);
+  const load = String(info.load || '').slice(0, 64);
   const icon = (await notificationIcon(info.accountId, String(info.icon || ''))) || path.join(__dirname, 'assets', 'icon.png');
   const where = [info.account, info.service].filter(Boolean).join(' \u00b7 ');
   const note = new Notification({
@@ -1457,11 +1463,11 @@ async function showMessageNotification(info) {
   };
   note.on('click', () => {
     showWindow({ steal: true });
-    send('notify-click', { accountId: info.accountId, id: info.id | 0 });
+    send('notify-click', { accountId: info.accountId, id: info.id | 0, load });
   });
   note.on('reply', (details, legacy) => {
     const text = String((details && details.reply) || legacy || '').trim();
-    if (text) send('notify-reply', { accountId: info.accountId, id: info.id | 0, text });
+    if (text) send('notify-reply', { accountId: info.accountId, id: info.id | 0, load, text });
     forget();
   });
   // Timed out means moved to the notification center, where Reply still works.
@@ -1481,12 +1487,21 @@ ipcMain.on('notify:show', (_e, info) => {
   showMessageNotification(info).catch((err) => console.error('Notification failed:', err));
 });
 // The chat closed its notification (read on another device, for example).
-ipcMain.on('notify:close', (_e, { accountId, id } = {}) => {
-  const key = `${accountId}:${id | 0}`;
+ipcMain.on('notify:close', (_e, info) => {
+  const key = noteKey(info || {});
   const note = shownNotes.get(key);
   if (!note) return;
   shownNotes.delete(key);
   note.close();
+});
+
+// A sender's picture for the Inbox. The window can't load pictures from the web
+// itself, so it gets this one as a small PNG.
+ipcMain.handle('inbox:icon', async (_e, accountId, icon) => {
+  if (typeof icon !== 'string' || icon.length > 4000 || !icon.startsWith('https:')) return '';
+  if (!status.accounts.some((a) => a.id === accountId)) return '';
+  const img = await notificationIcon(accountId, icon);
+  return img ? img.toDataURL() : '';
 });
 
 // "Sign in to Google with browser" from an account's menu.

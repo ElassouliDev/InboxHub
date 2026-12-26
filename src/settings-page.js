@@ -60,6 +60,7 @@ const Settings = (() => {
     if (isOpen()) return;
     closeMenu();
     closeAddPage();
+    closeInbox();
     build();
     page.hidden = false;
     button.classList.add('on');
