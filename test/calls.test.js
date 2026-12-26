@@ -144,3 +144,11 @@ test('service worker notifications follow the same rule', async () => {
   await worker.showNotification('Ann', { body: 'Incoming voice call' });
   assert.deepEqual(page.types(), ['message', 'call']);
 });
+
+test('the page ignores what other windows post to it', () => {
+  const page = openPage('web.whatsapp.com');
+  new page.window.Notification('Ann', { body: 'hello' });
+  page.hostSays({ muted: true }, { from: {} });
+  new page.window.Notification('Ann', { body: 'still here' });
+  assert.deepEqual(page.types(), ['message', 'message']);
+});

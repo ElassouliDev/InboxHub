@@ -83,8 +83,12 @@ webFrame.executeJavaScript(`
 
     let muted = false;
     let ringingUntil = 0;
+    // Any site shown in a frame here, or in a window this page opened, can post
+    // messages too. Only the page's own window (where InboxHub posts) counts, or
+    // such a site could make this page send a reply.
+    const fromHost = (e) => (e.source === window && e.data && e.data.__chatMgrHost) || null;
     window.addEventListener('message', (e) => {
-      const m = e.data && e.data.__chatMgrHost;
+      const m = fromHost(e);
       if (m && typeof m.muted === 'boolean') muted = m.muted;
     });
 
@@ -231,7 +235,7 @@ webFrame.executeJavaScript(`
     }
 
     window.addEventListener('message', (e) => {
-      const m = e.data && e.data.__chatMgrHost;
+      const m = fromHost(e);
       if (!m) return;
       if (m.notifyClick) clickNotification(m.notifyClick);
       if (m.notifyReply) {
@@ -451,6 +455,7 @@ webFrame.executeJavaScript(`
 `);
 
 window.addEventListener('message', (e) => {
+  if (e.source !== window) return; // from a frame or another window, not from the script above
   const msg = e.data && e.data.__chatMgr;
   if (!msg) return;
   if (msg.type === 'notification-click') ipcRenderer.sendToHost('notification-click');
