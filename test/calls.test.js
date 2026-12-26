@@ -152,3 +152,19 @@ test('the page ignores what other windows post to it', () => {
   new page.window.Notification('Ann', { body: 'still here' });
   assert.deepEqual(page.types(), ['message', 'message']);
 });
+
+// The labels of the service's own buttons that Answer and Decline press.
+test('Answer and Decline find the call buttons in English and Arabic', () => {
+  const { callButtonMatch } = loadPreload();
+  const press = {
+    answer: ['Accept', 'Answer', 'accept video call', 'Join', ' Pick up ', 'قبول', 'قبول المكالمة', 'رد', 'ردّ', 'الرد', 'الرد على المكالمة', 'رد على المكالمة', 'رد على مكالمة الفيديو', 'انضمام'],
+    decline: ['Decline', 'Reject call', 'Hang up', 'رفض', 'رفض المكالمة', 'تجاهل', 'إنهاء', 'إنهاء المكالمة'],
+  };
+  const leave = {
+    answer: ['Joined', 'Answers', 'Accepted', 'ردود', 'ردٌود', 'ردود الفعل', 'رد على الرسالة', 'رد على سارة', 'قبولات', 'الردود', 'رفض', 'أضف رد', '', undefined],
+    decline: ['Ignored', 'Rejected', 'رفضت', 'تجاهلت', 'إنهاءات', 'Accept', 'قبول'],
+  };
+  for (const [action, labels] of Object.entries(press)) for (const l of labels) assert.equal(callButtonMatch(action, l), true, `${action}: ${l}`);
+  for (const [action, labels] of Object.entries(leave)) for (const l of labels) assert.equal(callButtonMatch(action, l), false, `${action}: ${l}`);
+  assert.equal(callButtonMatch('open', 'Open'), false);
+});
