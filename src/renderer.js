@@ -302,6 +302,7 @@ function foldedSummary(name, members) {
 }
 
 function renderTabs() {
+  const scrolled = tabsEl.scrollTop;
   tabsEl.replaceChildren();
   const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+';
   let groupEl = null;
@@ -375,6 +376,8 @@ function renderTabs() {
     (groupEl || tabsEl).appendChild(b);
   });
 
+  tabsEl.scrollTop = scrolled;
+  Sidebar.update();
   Titlebar.showAccount(isPageOpen() ? null : accounts.find((a) => a.id === activeId));
 
   // Muted accounts don't add to the Dock/taskbar/tray count. Unread dots
@@ -857,6 +860,7 @@ function activate(id, { delayWake = false } = {}) {
   Object.entries(views).forEach(([vid, wv]) => wv.classList.toggle('active', vid === id));
   Object.entries(loadProblem).forEach(([pid, p]) => p.el?.classList.toggle('active', pid === id));
   renderTabs();
+  Sidebar.show(id);
   try { views[id].focus(); } catch {}
 }
 

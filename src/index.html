@@ -34,7 +34,11 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 13.5 6.4 5.6A1.5 1.5 0 0 1 7.8 4.5h8.4a1.5 1.5 0 0 1 1.4 1.1L20 13.5M4 13.5V18a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 18v-4.5M4 13.5h4.2l1.3 2.5h5l1.3-2.5H20"/></svg>
       <span id="inbox-badge" class="inbox-badge" aria-hidden="true"></span>
     </button>
-    <div id="tabs"></div>
+    <div id="tabs-box">
+      <button id="tabs-up" class="tabs-more" type="button" tabindex="-1" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="m6 15 6-6 6 6"/></svg></button>
+      <div id="tabs"></div>
+      <button id="tabs-down" class="tabs-more" type="button" tabindex="-1" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></svg></button>
+    </div>
     <button id="add" class="side-btn" title="Add account (Ctrl/Cmd+N)">+</button>
     <button id="update" class="update-pill" type="button" hidden>
       <span class="update-face">
@@ -311,6 +315,7 @@
   <script src="saved-replies.js"></script>
   <script src="custom-sites-ui.js"></script>
   <script src="switcher.js"></script>
+  <script src="sidebar.js"></script>
   <script src="renderer.js"></script>
   <script src="language-switch.js"></script>
 </body>
