@@ -112,7 +112,7 @@ Settings.addSection({
       theme: 'theme', muteAll: 'notifications', shakeOnMessage: 'notifications',
       autoUpdateCheck: 'updates', autoInstallUpdates: 'updates', workHours: 'work hours', savedReplies: 'saved replies',
     };
-    const intro = el('p', 'set-intro', 'Save your list of accounts (names, services, colours, groups, order and mutes) and your settings to a file. Restore it here or on another computer.');
+    const intro = el('p', 'set-intro', 'Save your list of accounts (names, services, website addresses, colours, groups, order and mutes) and your settings, with your saved replies, to a file. Restore it here or on another computer.');
     const warning = el('p', 'set-intro');
     warning.append(el('strong', '', 'Sign-ins are not in the file. '), 'After restoring on another computer, you need to sign in to each account again. Messages and passwords aren\u2019t in it either.');
     const exportBtn = Settings.action('Export a backup\u2026', async () => {

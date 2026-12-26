@@ -29,7 +29,8 @@ async function runPart(t, part) {
 test('a website asks before it may use anything', { timeout: 90000, skip: process.platform !== 'linux' && 'macOS and Windows have questions of their own' }, async (t) => {
   const r = await runPart(t, 'sites');
   assert.equal(r.tab, 'Shop · example.co.uk');
-  assert.deepEqual(r.pretended, [0, 1]);
+  assert.deepEqual(r.pretended, [0, 1, 0]);
+  assert.deepEqual(r.allowed, ['Bank']);
 
   assert.deepEqual([r.before, r.after], ['default', 'granted']);
   assert.deepEqual(r.notify, ['granted', 'Let www.example.co.uk show notifications?']);
@@ -71,6 +72,7 @@ test('a website asks before it may use anything', { timeout: 90000, skip: proces
   assert.equal(r.known.ok, true);
   assert.match(r.known.note, /already has WhatsApp/);
   assert.deepEqual(r.suggested, ['whatsapp', true, 'WhatsApp']);
+  assert.equal(r.count, 3);
   assert.deepEqual(r.added, { name: 'shop.example', color: '#607D8B', service: 'custom', url: 'https://shop.example:8443/chat', mutedUntil: 0 });
   assert.deepEqual(r.left, ['site']);
 });
@@ -90,5 +92,9 @@ test('saved replies go in the box and are never sent', { timeout: 90000, skip: p
   assert.equal(r.frame, TEXT);
   assert.deepEqual(r.menu, ['Greeting', 'Rates', '', 'Edit Saved Replies…']);
   assert.equal(r.fromMenu, 'My rate is $60.');
+  assert.equal(r.closed, true);
+  assert.deepEqual(r.elsewhere, { chat: '', site: '', copied: TEXT });
+  assert.deepEqual(r.popup, { popup: 'My rate is $60.', chat: '' });
+  assert.deepEqual(r.closeWindow, { popup: true, main: true });
   assert.deepEqual(r.inbox, { value: TEXT.replace(/\n+/g, ' '), draft: TEXT.replace(/\n+/g, ' '), focused: 'INPUT', reply: null });
 });

@@ -188,7 +188,8 @@ test('every message is reported once, calls never', async () => {
   assert.deepEqual(page.posted('inbox').map((m) => [m.title, m.body, m.muted, m.canReply, m.id > 0]), [
     ['Ann', 'Invoice', false, false, true], ['Bob', 'Hello', false, false, false], ['Cat', 'Quiet', true, false, true],
   ]);
-  assert.deepEqual(page.shown.map((n) => n.title), ['Ann', 'Bob', 'Incoming call']); // shown as before
+  assert.deepEqual(page.shown.map((n) => n.title), ['Ann', 'Incoming call']); // shown as before
+  assert.deepEqual(page.posted('notify').map((n) => n.title), ['Bob']); // a service worker's is shown by the app
   assert.deepEqual(page.types(), ['message', 'message', 'call']);
 });
 

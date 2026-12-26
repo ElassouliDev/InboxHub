@@ -46,10 +46,14 @@ global.setInterval = (fn, ms, ...rest) => {
 };
 let idleSeconds = 0;
 const boxes = [];
-dialog.showMessageBox = (_w, options) => new Promise((resolve) => {
+dialog.showMessageBox = (...args) => new Promise((resolve) => {
+  const options = args.at(-1);
   boxes.push(options.message);
   options.signal.addEventListener('abort', () => resolve({ response: options.cancelId }));
 });
+const buttons = []; // the colours behind the window buttons
+const { setTitleBarOverlay } = BrowserWindow.prototype;
+BrowserWindow.prototype.setTitleBarOverlay = function (options) { buttons.push(options.color); return setTitleBarOverlay.call(this, options); };
 let trayMenu = null;
 let trayTip = '';
 Tray.prototype.setContextMenu = (menu) => { trayMenu = menu; };
@@ -102,13 +106,12 @@ const STEPS = {
     await sleep(500);
     r.set = await note();
     await button('Change PIN');
+    // Checking a PIN takes a while on a busy computer.
     await submit('9999', '5678', '5678');
-    await sleep(500);
-    r.changeWrong = await note();
+    r.changeWrong = await until('the answer', async () => /current PIN/.test(await note()) && note());
     r.removeWrong = await inWindow(`api.removePin('0000')`);
     await submit('1234', '2468', '2468');
-    await sleep(500);
-    r.changed = await note();
+    r.changed = await until('the change', async () => /was changed/.test(await note()) && note());
     r.settingsView = await inWindow('api.getSettings()');
     r.storedKeys = Object.keys(saved('settings.json').appLock);
     await inWindow(`api.setSetting('lockAtStart', false); Settings.leave()`);
@@ -288,6 +291,86 @@ const STEPS = {
     return r;
   },
 
+  // Calls, notifications and message boxes of the pages (unlocked, then locked).
+  async pages() {
+    const r = {};
+    const win = await until('the window', mainWindow);
+    const inWindow = (code) => win.webContents.executeJavaScript(code, true);
+    const work = await until('the first account', () => page('acc-1'));
+    const mail = await until('the second account', () => page('acc-2'));
+    const inPage = (code, c = work) => c.executeJavaScript(code, true);
+    await until('the sidebar', () => inWindow(`Boolean(document.querySelector('#tabs .tab.active'))`));
+    await sleep(500);
+
+    // Two accounts ring; and one call whose notification is shown again.
+    const ring = (name, who, c) => inPage(`window.${name} = note('${who}', 'Incoming voice call'); 0`, c);
+    const hangUp = (name, c) => inPage(`${name}.close(); 0`, c);
+    const popup = async () => {
+      await sleep(300);
+      const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('/call.html'));
+      return w && w.isVisible() ? (await w.webContents.executeJavaScript('document.body.innerText')).match(/Ann|Bob/)[0] : null;
+    };
+    await ring('ann', 'Ann');
+    await until('the call popup', popup);
+    await ring('bob', 'Bob', mail);
+    r.calls = [await popup()];
+    await hangUp('bob', mail);
+    r.calls.push(await popup());
+    await ring('again', 'Ann');
+    await hangUp('ann');
+    r.calls.push(await popup());
+    await ring('bob', 'Bob', mail);
+    await hangUp('again');
+    r.calls.push(await popup());
+    await hangUp('bob', mail);
+    r.calls.push(await popup());
+
+    // A service worker's notification, asked for by the page.
+    let from = notes.length;
+    await inPage(`ServiceWorkerRegistration.prototype.showNotification.call({}, 'Ann', { body: 'from the worker' }); 0`);
+    await sleep(500);
+    r.worker = notes.slice(from).map((n) => [n.options.body, n.options.hasReply]);
+
+    // Message boxes that are open when the lock comes on: in a page, a frame and a window.
+    await inWindow(`api.setPin('', '2468')`);
+    await inPage(`window.open('https://web.whatsapp.com/pop', '', 'width=300,height=300'); 0`);
+    const chatWindow = await until('the window', () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/pop') && !w.webContents.isLoading()));
+    await inPage(`new Promise((done) => { const f = document.createElement('iframe'); f.src = 'https://elsewhere.example/'; f.onload = () => done(0); document.body.append(f); })`, mail);
+    const asking = (...frames) => frames.map((f) => f.executeJavaScript(`confirm('Secret')`, true));
+    const inFrame = mail.mainFrame.frames[0];
+    const inWindowOfItsOwn = chatWindow.webContents.mainFrame; // while it asks, the page that opened it stands still too
+    const open = asking(inFrame, inWindowOfItsOwn);
+    await until('the boxes', () => boxes.length === 2);
+    buttons.length = 0;
+    const unlocked = win.isDestroyed() ? '' : electron.nativeTheme.shouldUseDarkColors;
+    await inWindow('api.lockNow()');
+    r.boxesClosed = await Promise.race([Promise.all(open), sleep(3000).then(() => 'still open')]);
+    r.boxesLocked = await Promise.race([Promise.all(asking(work.mainFrame, inFrame, inWindowOfItsOwn)), sleep(3000).then(() => 'waiting')]);
+    // An empty frame, which no script of ours runs in.
+    await inPage(`document.body.append(document.createElement('iframe')); frames[0].alert('Secret'); 0`);
+    r.boxesShown = boxes.length;
+    electron.nativeTheme.themeSource = unlocked ? 'light' : 'dark';
+    await sleep(300);
+    electron.nativeTheme.themeSource = unlocked ? 'dark' : 'light';
+    await sleep(300);
+    await until('the lock screen', lockScreen);
+    await type('2468');
+    r.buttons = { dark: unlocked, seen: [...new Set(buttons)] };
+
+    // An account that is removed takes its call and its notifications along.
+    await inPage(`note('Ann', 'About to go'); 0`);
+    await sleep(400);
+    const last = notes.at(-1);
+    await ring('ann', 'Ann');
+    r.beforeRemoval = await popup();
+    inWindow(`removeAccount('acc-1')`).catch(() => {});
+    await sleep(200);
+    await inWindow(`document.getElementById('dlg-ok').click()`);
+    await until('it to go', () => saved('accounts.json').length === 1);
+    r.removed = { popup: await popup(), note: last.options.body, closed: last.closed };
+    return r;
+  },
+
   // Locked when it was closed, though "Lock when InboxHub starts" is off.
   async second() {
     const r = {};
@@ -305,6 +388,9 @@ const STEPS = {
     r.accountsBefore = saved('accounts.json').length;
     const replyKept = () => ['settings.json', 'settings.json.bak'].filter((f) => JSON.stringify(saved(f)).includes('PRIVATE-REPLY')).length;
     r.replyBefore = replyKept() > 0;
+    // A Google sign-in that waits for the PIN with a question.
+    await page('acc-2').executeJavaScript(`location.href = 'https://accounts.google.com/v3/signin/rejected'; 0`);
+    await sleep(1000);
     // Forgot the PIN.
     await lockScreen().executeJavaScript(`document.getElementById('forgot').click(); document.getElementById('confirm').value = 'remove';
       document.getElementById('confirm').dispatchEvent(new Event('input')); document.getElementById('reset').requestSubmit(); 0`);
@@ -312,6 +398,8 @@ const STEPS = {
     await until('the start screen', () => win.webContents.executeJavaScript(`typeof accounts !== 'undefined' && !document.getElementById('add-page').hidden`).catch(() => false));
     r.reset = { replies: replyKept(), accounts: saved('accounts.json'), backup: saved('accounts.json.bak'), pin: 'appLock' in saved('settings.json'), locked: 'locked' in saved('settings.json'),
       webviews: webContents.getAllWebContents().filter((c) => c.getType() === 'webview').length };
+    await sleep(500);
+    r.reset.boxes = [...boxes];
     const probe = new BrowserWindow({ show: false, webPreferences: { partition: 'persist:acc-1' } });
     await probe.loadURL('https://web.whatsapp.com/');
     r.reset.login = await probe.webContents.executeJavaScript(`localStorage.getItem('login')`);

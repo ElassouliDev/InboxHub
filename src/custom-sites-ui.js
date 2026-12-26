@@ -56,9 +56,12 @@ window.api.on('site-notify', (ids) => { siteNotify = ids; });
 // A page can pretend to have shown a notification or to ring. For a website
 // that counts only once you have let it notify you; until then it can't shake
 // its icon, fill the Inbox, open the call popup or bring the window forward.
-const ABOUT_NOTIFYING = new Set(['notification-click', 'message', 'inbox', 'call', 'call-ended', 'call-action-result', 'notify-close', 'notify-gone']);
+// 'notify': the app shows the notification, as it does for a site with a chat
+// service's address and, while locked, for every site.
+const ABOUT_NOTIFYING = new Set([
+  'notification-click', 'message', 'inbox', 'call', 'call-ended', 'call-action-result', 'notify', 'notify-close', 'notify-gone', 'notify-reply-result',
+]);
 function siteMayNot(acc, channel) {
-  if (channel === 'notify' || channel === 'notify-reply-result') return true; // only for chats with a Reply box
   if (channel === 'share') return acc.id !== activeId || isPageOpen();
   return ABOUT_NOTIFYING.has(channel) && !siteNotify.includes(acc.id);
 }

@@ -53,6 +53,43 @@ function callDetector(hostname) {
   const host = String(hostname || '');
   const on = (h) => host === h || host.endsWith('.' + h);
 
+  // Wording that only one service uses, and only its own pages may ring with.
+  // Chat messages can look like it ("Mum is calling"), so the words in front
+  // have to look like somebody's name.
+  const messenger = on('messenger.com') || on('facebook.com');
+  const teams = on('teams.microsoft.com') || on('teams.cloud.microsoft') || on('teams.live.com');
+  const isName = (v) =>
+    v.length <= 60 &&
+    !/(^| )(i|he|she|it|they|we|you|who|that|this|never|just|not|already|no ?body|no one|some ?(one|body)|any ?(one|body)|every ?(one|body)|mum|mom|mummy|mommy|mother|dad|daddy|father|sis|bro|boss|my|your|his|her|our|their|the|when|if|because|think|says?|said|and|but|ok|hey|look|phone)( |$)/i.test(v);
+  const capital = (v) => !/^\p{Ll}/u.test(v);
+  const GROUP_CALL = /^([^:?]+) is (?:video )?calling ([^:?]+)$/i;
+  const STARTED = /^([^:?]+) started a (?:(?:video |voice |audio )?call|video chat)$/i;
+  const HUDDLE_STARTED = /^([^:?]+) started a huddle(?: in [^:?]+)?$/i;
+  const VIDEO_AR = /^مكالمة واردة عبر (الفيديو|الصوت)$/;
+  const ownWording = (title, body) => {
+    const plain = !body || APP.test(body); // the title says it all
+    if (messenger || teams) {
+      // "Ann is calling the group", "Ann is calling Friends" in the chat called Friends.
+      for (const [text, chat] of [[body, title], ...(plain ? [[title, '']] : [])]) {
+        const m = text.match(GROUP_CALL);
+        if (m && capital(m[1]) && isName(m[1]) && (/^the group$/i.test(m[2]) || (chat ? m[2].toLowerCase() === chat.toLowerCase() : /^\S.* group$/i.test(m[2])))) return true;
+      }
+    }
+    if (messenger) {
+      const m = body.match(STARTED) || body.match(/^([^:?]+) is (?:video )?calling$/i) || (plain && title.match(STARTED));
+      if (m && capital(m[1]) && isName(m[1])) return true;
+    }
+    if (on('slack.com')) {
+      if (plain && HUDDLE_STARTED.test(title) && isName(title.match(HUDDLE_STARTED)[1])) return true;
+      if (/^(\[[^\]]+\] )?huddle in #?[^:?]+$/i.test(title) && /^([^:?]+ )?(invited|has invited|is inviting) you$/i.test(body)) return true;
+      const m = body.match(HUDDLE_STARTED);
+      // From a person, it is that person's huddle or else a message about another's.
+      const from = title.match(/(?:^|\] |message )(?:from|من) (.+)$/i);
+      if (m && isName(m[1]) && (from ? sameName(m[1], from[1]) : capital(m[1]))) return true;
+    }
+    return (on('whatsapp.com') || messenger) && VIDEO_AR.test(body);
+  };
+
   // Who the text says is calling: a name, '' when it names nobody, null when it isn't about a call.
   const callerIn = (text) => {
     const from = text.match(INCOMING_FROM);
@@ -69,8 +106,10 @@ function callDetector(hostname) {
 
   return (rawTitle, opts) => {
     const o = opts || {};
-    const title = clean(rawTitle);
-    const body = clean(o.body);
+    // "Ann is calling you on Messenger" is Facebook's own way to say it.
+    const said = (v) => (messenger ? clean(v).replace(/( calling you) on (facebook )?messenger$/i, '$1') : clean(v));
+    const title = said(rawTitle);
+    const body = said(o.body);
     if (OVER.test(title)) return false;
     if (/^call_/.test(String(o.tag || ''))) return true; // Telegram's own mark for a ringing call
     if (INCOMING.test(title)) return on('telegram.org') || !OVER.test(body);
@@ -79,6 +118,7 @@ function callDetector(hostname) {
 
     if (INCOMING.test(body)) return true;
     if (on('slack.com') && (HUDDLE.test(title) || HUDDLE.test(body))) return true;
+    if (ownWording(title, body)) return true;
     const inTitle = callerIn(title);
     // A group can be called "Jesus is calling"; its messages have a text of their own.
     if (inTitle && inTitle.name && (inTitle.you || !body || APP.test(body))) return true;
@@ -159,6 +199,7 @@ webFrame.executeJavaScript(`
     let muted = false;
     let locked = false; // InboxHub is locked: nothing may show a name or a text
     let ringingUntil = 0;
+    let ringingCall = 0; // the call that is about: the last one reported
     // Any site shown in a frame here, or in a window this page opened, can post
     // messages too. Only the page's own window (where InboxHub posts) counts, or
     // such a site could make this page send a reply.
@@ -177,8 +218,14 @@ webFrame.executeJavaScript(`
     const reportCall = (title, opts) => {
       ringingUntil = Date.now() + 60000;
       const id = ++callSeq;
+      ringingCall = id;
       post({ type: 'call', id, title: String(title || ''), body: String((opts && opts.body) || '') });
       return id;
+    };
+    // An older one that closes says nothing about a newer one, which may be the same call shown again.
+    const callEnded = (id) => {
+      if (id === ringingCall) ringingUntil = 0;
+      post({ type: 'call-ended', id });
     };
 
     // Calls always get through; other notifications are dropped while muted.
@@ -257,14 +304,15 @@ webFrame.executeJavaScript(`
       (iconReady || iconFor(o.icon || o.image)).then((icon) => post({ ...msg, icon, id: pending.has(id) ? id : 0 }));
     };
 
-    const showInApp = (title, opts) => {
+    // fromWorker: the page won't hear of a click, so it can only bring up the account.
+    const showInApp = (title, opts, fromWorker = false) => {
       const n = standIn(title, opts);
       const id = hold(n);
       const o = opts || {};
       const iconReady = iconFor(o.icon || o.image);
-      tellInbox(title, opts, id, iconReady);
+      tellInbox(title, opts, fromWorker ? 0 : id, iconReady);
       iconReady.then((icon) => {
-        post({ type: 'notify', id, title: String(title || ''), body: String(o.body || ''), tag: String(o.tag || ''), icon, silent: Boolean(o.silent) });
+        post({ type: 'notify', id, title: String(title || ''), body: String(o.body || ''), tag: String(o.tag || ''), icon, silent: Boolean(o.silent), canReply: canReply && !fromWorker });
         setTimeout(() => {
           const ev = new Event('show');
           n.dispatchEvent(ev);
@@ -501,10 +549,7 @@ webFrame.executeJavaScript(`
           if (call && locked) {
             // The call popup shows it, without the name.
             const n = standIn(title, opts);
-            n.close = () => {
-              ringingUntil = 0;
-              post({ type: 'call-ended', id: callId });
-            };
+            n.close = () => callEnded(callId);
             return n;
           }
           if (locked) {
@@ -531,8 +576,7 @@ webFrame.executeJavaScript(`
             // declined, or missed: that is our signal to close the call popup.
             const close = this.close.bind(this);
             this.close = () => {
-              ringingUntil = 0;
-              post({ type: 'call-ended', id: callId });
+              callEnded(callId);
               close();
             };
           }
@@ -553,7 +597,9 @@ webFrame.executeJavaScript(`
     }
 
     // Notifications shown by a service worker bypass the page, so they could not
-    // be muted or clicked through to the right account.
+    // be muted or clicked through to the right account. Electron never shows
+    // them at all, so the app does. (Only those the page asks for: what the
+    // worker shows by itself doesn't come past here.)
     const SWR = window.ServiceWorkerRegistration;
     if (SWR && SWR.prototype.showNotification) {
       if (location.host === 'web.telegram.org') {
@@ -564,13 +610,16 @@ webFrame.executeJavaScript(`
         SWR.prototype.showNotification = function (title, opts) {
           if (isCall(title, opts)) {
             reportCall(title, opts);
-          } else {
-            tellInbox(title, opts, 0);
-            if (muted) return Promise.resolve();
-            post({ type: 'message' });
+            return locked ? Promise.resolve() : show.call(this, title, opts);
           }
-          if (locked) return Promise.resolve();
-          return show.call(this, title, opts);
+          if (!Native || Native.permission !== 'granted') return show.call(this, title, opts); // refused, as in a browser
+          if (muted) {
+            tellInbox(title, opts, 0);
+          } else {
+            post({ type: 'message' });
+            showInApp(title, opts, true);
+          }
+          return Promise.resolve();
         };
       }
     }
@@ -792,12 +841,12 @@ window.addEventListener('message', (e) => {
   if (msg.type === 'notification-click') ipcRenderer.sendToHost('notification-click', { id: msg.id | 0, load: PAGE_LOAD });
   if (msg.type === 'message') ipcRenderer.sendToHost('message');
   if (msg.type === 'badge') ipcRenderer.sendToHost('badge', Math.max(0, msg.count | 0));
-  if (msg.type === 'call') ipcRenderer.sendToHost('call', { id: msg.id, title: msg.title, body: msg.body });
-  if (msg.type === 'call-ended') ipcRenderer.sendToHost('call-ended', { id: msg.id });
+  if (msg.type === 'call') ipcRenderer.sendToHost('call', { id: msg.id | 0, load: PAGE_LOAD, title: msg.title, body: msg.body });
+  if (msg.type === 'call-ended') ipcRenderer.sendToHost('call-ended', { id: msg.id | 0, load: PAGE_LOAD });
   const s = (v, n) => String(v || '').slice(0, n);
   if (msg.type === 'notify') {
     const icon = /^(data:image\/png;base64,|https:)/.test(msg.icon || '') ? s(msg.icon, 2000000) : '';
-    ipcRenderer.sendToHost('notify', { id: msg.id | 0, load: PAGE_LOAD, title: s(msg.title, 300), body: s(msg.body, 2000), tag: s(msg.tag, 200), icon, silent: Boolean(msg.silent) });
+    ipcRenderer.sendToHost('notify', { id: msg.id | 0, load: PAGE_LOAD, title: s(msg.title, 300), body: s(msg.body, 2000), tag: s(msg.tag, 200), icon, silent: Boolean(msg.silent), canReply: Boolean(msg.canReply) });
   }
   if (msg.type === 'inbox' && inboxHasRoom()) {
     const icon = /^(data:image\/png;base64,|https:)/.test(msg.icon || '') && msg.icon.length <= 200000 ? String(msg.icon) : '';
