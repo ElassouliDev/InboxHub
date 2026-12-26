@@ -25,10 +25,13 @@ contextBridge.exposeInMainWorld('api', {
   closeNotification: (accountId, id) => ipcRenderer.send('notify:close', { accountId, id }),
   shareApp: () => ipcRenderer.send('app:share'),
   micSilent: () => ipcRenderer.send('media:silent'),
+  accountShown: (id) => ipcRenderer.send('account:shown', id),
+  busyWith: (id) => ipcRenderer.invoke('account:busy-with', id),
+  sleepExplained: () => ipcRenderer.send('sleep:explained'),
   on: (channel, fn) => {
     const allowed = [
       'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-state', 'update-note',
-      'mute-all', 'shake-on-message', 'notify-click', 'notify-reply',
+      'mute-all', 'shake-on-message', 'notify-click', 'notify-reply', 'switcher', 'switch-by',
     ];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },

@@ -5,6 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
   <title>InboxHub</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="switcher.css" />
 </head>
 <body>
   <nav id="sidebar">
@@ -92,6 +93,13 @@
       <button type="button" id="share-cancel">Cancel</button>
     </div>
   </dialog>
+  <!-- Quick switcher: Ctrl/Cmd+P -->
+  <dialog id="switcher" class="switcher" aria-label="Switch account">
+    <input id="switcher-input" type="text" role="combobox" aria-expanded="true" aria-controls="switcher-list" aria-autocomplete="list"
+      aria-label="Search accounts" placeholder="Go to account…" autocomplete="off" spellcheck="false" />
+    <div id="switcher-list" role="listbox" aria-label="Accounts"></div>
+    <p id="switcher-empty" class="switcher-empty" role="status" hidden>No account matches your search.</p>
+  </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
 
   <!-- Help & contact -->
@@ -166,6 +174,9 @@
   </dialog>
 
   <script src="services.js"></script>
+  <script src="account-switching.js"></script>
+  <script src="sleep.js"></script>
+  <script src="switcher.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
