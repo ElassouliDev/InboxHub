@@ -7,8 +7,22 @@
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="settings.css" />
   <link rel="stylesheet" href="inbox.css" />
+  <link rel="stylesheet" href="menus.css" />
 </head>
 <body>
+  <!-- title bar: the menus are filled in by titlebar.js, the system draws the window buttons -->
+  <header id="titlebar">
+    <div class="tb-start">
+      <img class="tb-icon" src="assets/icon.png" alt="" width="18" height="18" draggable="false" />
+      <div id="menubar" role="menubar" aria-label="Main menu"></div>
+    </div>
+    <div class="tb-account">
+      <span id="tb-dot" hidden></span>
+      <span id="tb-name">InboxHub</span>
+      <span id="tb-detail"></span>
+    </div>
+    <div class="tb-end"></div>
+  </header>
   <nav id="sidebar">
     <button id="inbox-btn" class="inbox-btn" type="button" aria-pressed="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 13.5 6.4 5.6A1.5 1.5 0 0 1 7.8 4.5h8.4a1.5 1.5 0 0 1 1.4 1.1L20 13.5M4 13.5V18a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 18v-4.5M4 13.5h4.2l1.3 2.5h5l1.3-2.5H20"/></svg>
@@ -104,9 +118,6 @@
     </section>
   </main>
 
-  <!-- filled per account when you right-click its icon -->
-  <div id="menu" class="menu hidden"></div>
-
   <dialog id="dlg">
     <form method="dialog">
       <h3 id="dlg-title"></h3>
@@ -152,7 +163,7 @@
         <ul>
           <li><b>Add an account:</b> click <b>+</b> (⌘N on Mac, Ctrl+N on Windows), pick a service and sign in on its page.</li>
           <li><b>Switch accounts:</b> click an icon, or press ⌘1–9 / Ctrl+1–9.</li>
-          <li><b>Account options:</b> right-click an icon to rename it, change its colour, mute it, reload it or remove it.</li>
+          <li><b>Account options:</b> right-click an icon to reload it, rename it, change its colour, mute it, group it, move it or remove it.</li>
           <li><b>Reorder:</b> drag icons up or down.</li>
         </ul>
       </section>
@@ -163,7 +174,7 @@
           <li><b>Mute everything:</b> click the bell at the bottom of the sidebar, or choose <b>Accounts → Mute All Notifications</b> (⌘⇧M / Ctrl+Shift+M) or the tray menu. Click again to turn notifications back on. Calls still come through.</li>
           <li><b>Reply without opening the app:</b> WhatsApp, Telegram, Messenger, Slack, Teams and Discord messages show a <b>Reply</b> box in the notification. Type your answer there and it's sent in that chat. Click the notification to open the chat instead.</li>
           <li><b>Inbox:</b> click the tray at the top of the sidebar, or press ⌘⇧J / Ctrl+Shift+J, to see recent messages from all your accounts in one list. Click one to open it, or reply right there. Messages from muted accounts are listed too, silently. The list is emptied when you quit.</li>
-          <li><b>Mute one account:</b> right-click its icon and pick how long.</li>
+          <li><b>Mute one account:</b> right-click its icon, choose <b>Mute</b> and pick how long.</li>
         </ul>
       </section>
       <section>
@@ -175,7 +186,7 @@
       <section>
         <h4>Groups</h4>
         <ul>
-          <li>Right-click an account and choose <b>Add to a new group…</b> to start a group like Work, Family or Clients.</li>
+          <li>Right-click an account and choose <b>Group → New group…</b> to start a group like Work, Family or Clients.</li>
           <li>Drag an account onto a group's name to add it. Click the name to fold the group; it then shows the group's total unread count.</li>
           <li>Drag a group's name up or down to move the whole group. Right-click the name to add an account to it, rename it, move it or ungroup it.</li>
         </ul>
@@ -209,6 +220,8 @@
   </dialog>
 
   <script src="services.js"></script>
+  <script src="menu-ui.js"></script>
+  <script src="titlebar.js"></script>
   <script src="quiet.js"></script>
   <script src="settings-page.js"></script>
   <script src="work-hours.js"></script>

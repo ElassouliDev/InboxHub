@@ -568,7 +568,7 @@ inboxClearAll.onclick = async () => {
 inboxList.addEventListener('compositionstart', () => { inboxComposing = true; });
 inboxList.addEventListener('compositionend', () => { inboxComposing = false; renderInboxSoon(); });
 window.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || e.isComposing || !isInboxOpen() || menuFor || document.querySelector('dialog[open]')) return;
+  if (e.key !== 'Escape' || e.isComposing || !isInboxOpen() || e.defaultPrevented || MenuUI.isOpen() || document.querySelector('dialog[open]')) return;
   if (e.target === inboxSearch && inboxSearch.value) return; // there Esc first empties the box
   leaveInbox();
 });

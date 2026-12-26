@@ -49,19 +49,20 @@ npm start
   - Outlook: your Microsoft work, school, or personal account (Outlook.com, Hotmail, Live).
   - Links to other websites open in your normal browser.
 - Click an icon, or press Cmd/Ctrl+1 to 9, to switch accounts. A small marker on each icon shows which service it is.
-- **Drag an icon** up or down to reorder the sidebar (or right-click → Move up / down / to top / to bottom).
-- **Groups:** right-click an account → **Add to a new group…** (for example Work, Family or Clients). Drag accounts onto a group's name to add them, click the name to fold the group (a folded group shows its total unread count), drag the name to move the whole group, and right-click the name to add an account to it, rename it, move it up or down, or ungroup it.
+- **Drag an icon** up or down to reorder the sidebar (or right-click → **Move** → Up / Down / To top / To bottom).
+- **Groups:** right-click an account → **Group → New group…** (for example Work, Family or Clients). Drag accounts onto a group's name to add them, click the name to fold the group (a folded group shows its total unread count), drag the name to move the whole group, and right-click the name to add an account to it, rename it, move it up or down, or ungroup it.
 - Badges show unread counts per account; the total appears on the Dock/taskbar and in the tray.
 - Clicking a desktop notification jumps to the right account.
 - **Sharing:** a "Share on WhatsApp / Telegram / Facebook / X / LinkedIn" button, a `wa.me` or `t.me` link, a mail link, or a page's own **Share** button opens a list of your accounts, with the ones for that service first. Pick one and the message opens there, ready to send. Services without a way to start a message (Messenger, Slack, Teams, Discord…) get it copied so you can paste it in a chat. **Open in browser** and **Copy message** are there too.
 - If an account's page doesn't load (no internet, the site is down), crashes, freezes or stays blank, a notice with **Retry now** covers it and its icon gets a red ring. InboxHub retries by itself (after 5 s, 15 s, 30 s, then every minute) and reloads right away when the internet comes back.
 - **Updates:** InboxHub looks for a new version on GitHub when it starts and every 6 hours. Nothing pops up: an **Update** button appears at the bottom of the sidebar. Click it and the update downloads in the background while the button shows the progress; then click **Restart** and InboxHub installs it and opens again, with your accounts still signed in. This works on Windows and on a Mac (when InboxHub is in a folder it can write to, such as Applications); elsewhere **Update** downloads the installer in your browser. Click it while it downloads to pause, and again to continue where it stopped. Right-click the button for what's new or **Skip this version**. The same steps are in the app menu (on Mac: **InboxHub → Update to…**) and the tray menu; turn the automatic check off with **Check for Updates Automatically**.
 - Hover an icon and click **×** to remove (log out) that account.
-- Right-click an icon to rename, recolour, **mute** (1 hour, 8 hours, 1 day, or until you unmute), reload, or reorder it.
+- Right-click an icon to reload, rename, recolour, **mute** (1 hour, 8 hours, 1 day, or until you unmute), group, or move it.
   A muted account shows no notifications and plays no sounds, and its unread count is left out of the total. Calls still come through.
 - **Mute all notifications:** click the bell at the bottom of the sidebar, or choose **Accounts → Mute All Notifications** (Cmd/Ctrl+Shift+M) or the tray menu, to silence every account at once. Click it again to turn notifications back on. Unread counts still update (shown in grey), and calls still come through. The setting is kept after a restart.
 - **New messages shake:** when a message arrives, the account's icon shakes (or its folded group). If you're in another app or InboxHub is in the tray, the Dock icon bounces (Mac) or the taskbar button flashes (Windows). Muted accounts stay still. Turn it off with **Accounts → Shake on New Messages**.
-- The **Accounts** menu in the menu bar lists your accounts by name and service, under their groups, with unread counts; Cmd/Ctrl+1 to 9 switch to the first nine.
+- On Windows the menus are in the window's title bar, next to the name of the account you're in; press **Alt** or **F10** to reach them with the keyboard. On a Mac they are in the system menu bar.
+- The **Accounts** menu lists your accounts by name and service, under their groups, with unread counts; Cmd/Ctrl+1 to 9 switch to the first nine.
 - Switch between **System**, **Light**, and **Dark** with the button at the bottom of the sidebar, or from **View → Theme** or the tray menu.
   WhatsApp and Telegram follow along when their own theme setting is "System default".
 

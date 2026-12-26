@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  platform: process.platform,
   load: () => ipcRenderer.invoke('accounts:load'),
   save: (accounts) => ipcRenderer.invoke('accounts:save', accounts),
   wipe: (id) => ipcRenderer.invoke('accounts:wipe', id),
@@ -32,10 +33,12 @@ contextBridge.exposeInMainWorld('api', {
   exportBackup: () => ipcRenderer.invoke('backup:export'),
   chooseBackup: () => ipcRenderer.invoke('backup:choose'),
   restoreBackup: (options) => ipcRenderer.invoke('backup:restore', options),
+  appMenu: () => ipcRenderer.invoke('menu:get'),
+  runMenuItem: (id, pageId) => ipcRenderer.send('menu:run', id, pageId),
   on: (channel, fn) => {
     const allowed = [
       'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-state', 'update-note',
-      'mute-all', 'shake-on-message', 'notify-click', 'notify-reply',
+      'mute-all', 'shake-on-message', 'notify-click', 'notify-reply', 'app-menu', 'focus-menu-bar', 'full-screen',
       'settings', 'open-settings', 'work-hours-on', 'recheck-work-hours', 'show-inbox',
     ];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));

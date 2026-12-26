@@ -1,0 +1,90 @@
+/* ---------- title bar ----------
+   As high as the window buttons the system draws over it, plus a line. The
+   titlebar-area-* values say where those buttons are: on the right on Windows
+   and Linux, on the left (the traffic lights) on a Mac. */
+:root {
+  --title-bar: calc(env(titlebar-area-height, 37px) + 1px);
+  --buttons-left: env(titlebar-area-x, 0px);
+  --buttons-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+  --tb-from: var(--buttons-left);
+  --tb-to: var(--buttons-right);
+  --ui-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+:root.mac { --buttons-left: env(titlebar-area-x, 80px); }
+:root.full-screen { --buttons-left: 0px; --buttons-right: 0px; }
+/* The buttons stay on their side of the window when the page runs right to left. */
+:root:dir(rtl) { --tb-from: var(--buttons-right); --tb-to: var(--buttons-left); }
+
+#titlebar { grid-column: 1 / -1; min-width: 0; display: grid; align-items: center;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(calc(var(--tb-to) + 12px), 1fr);
+  background: var(--side); border-block-end: 1px solid var(--line); color: var(--text);
+  font: 13px/1 var(--ui-font); user-select: none; -webkit-app-region: drag; }
+.tb-start { display: flex; align-items: center; margin-inline-start: var(--tb-from); padding-inline: 12px 16px; }
+.tb-icon { flex: none; margin-inline-end: 8px; border-radius: 4px; }
+.mac .tb-icon { display: none; }
+#menubar { display: flex; gap: 1px; -webkit-app-region: no-drag; }
+#menubar button { height: 27px; padding: 0 9px; border: none; border-radius: 6px; background: none; color: inherit;
+  font: inherit; cursor: default; outline: none; }
+#menubar button:hover, #menubar button[aria-expanded="true"] { background: var(--hover); }
+#menubar button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+.tb-account { min-width: 0; display: flex; align-items: center; gap: 7px; line-height: 18px; }
+.tb-account span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tb-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+#tb-dot[hidden] { display: none; }
+/* A long name gives way last: the service and group shorten first. */
+#tb-name { flex: 0 1 auto; min-width: 0; font-weight: 600; }
+#tb-detail { flex: 0 1000 auto; min-width: 0; color: var(--muted); }
+#tb-detail:empty { display: none; }
+
+/* While a menu is open a click here closes it instead of dragging the window. */
+.menu-open #titlebar, .menu-open #sidebar { -webkit-app-region: no-drag; }
+/* A dialog has the window: the menus wait. */
+body:has(dialog[open]) #menubar { opacity: .45; }
+
+/* ---------- menus ----------
+   The title bar's dropdowns and the right-click menus (menu-ui.js). */
+.menu { position: fixed; z-index: 30; min-width: 200px; max-width: min(380px, calc(100vw - 16px));
+  max-height: calc(100vh - var(--title-bar) - 12px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--side); color: var(--text);
+  box-shadow: 0 10px 30px var(--shadow), 0 2px 6px var(--shadow); font: 13px/18px var(--ui-font);
+  user-select: none; outline: none; animation: menu-in 110ms ease-out; }
+/* a long menu scrolls, with a slim bar that keeps clear of the round corners */
+.menu::-webkit-scrollbar { width: 9px; }
+.menu::-webkit-scrollbar-track { margin-block: 8px; }
+.menu::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 5px; background: var(--chip) content-box; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-3px); } }
+.menu-item { display: flex; align-items: center; gap: 10px; min-height: 30px; padding-block: 5px;
+  padding-inline: 8px 10px; border-radius: 6px; cursor: default; outline: none; }
+.menu-item:focus, .menu-item[aria-expanded="true"] { background: var(--hover); }
+.menu-item[aria-disabled="true"] { opacity: .45; }
+.menu-icon { flex: none; width: 18px; height: 18px; color: var(--muted); }
+.menu-item:focus .menu-icon, .menu-item[aria-expanded="true"] .menu-icon { color: inherit; }
+.menu-item[aria-checked="true"] .menu-icon { color: var(--accent); }
+.menu-icon svg, .menu-arrow svg { display: block; width: 100%; height: 100%; }
+.menu.plain .menu-icon { display: none; }
+.menu.plain .menu-item { padding-inline-start: 10px; }
+.menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-keys { flex: none; margin-inline-start: 18px; color: var(--muted); font-size: 12px; }
+.menu-arrow { flex: none; width: 14px; height: 14px; margin-inline: 8px -4px; color: var(--muted); }
+.menu-arrow:dir(rtl) { transform: scaleX(-1); }
+.menu-item.danger, .menu-item.danger .menu-icon { color: var(--danger); }
+.menu-item.danger:focus { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.menu-line { height: 1px; margin: 5px 8px; background: var(--line); }
+
+/* whose menu it is */
+.menu-head { display: flex; align-items: center; gap: 11px; padding: 6px 8px 5px; }
+.menu-head-text { min-width: 0; }
+.menu-head-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-head-detail { color: var(--muted); font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-avatar { position: relative; flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center;
+  color: #fff; font-size: 12px; font-weight: 600; }
+.menu-avatar .kind { position: absolute; inset-inline-end: -4px; inset-block-end: -4px; width: 17px; height: 17px; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; border: 2px solid var(--side); }
+.menu-avatar .kind svg { width: 10px; height: 10px; }
+.menu-avatar-group { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 3px; background: var(--hover); }
+.menu-avatar-group span { width: 8px; height: 8px; border-radius: 50%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .menu { animation: none; }
+}

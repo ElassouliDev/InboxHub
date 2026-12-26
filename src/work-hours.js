@@ -65,11 +65,9 @@ function workHoursMenu(acc) {
   const state = workHoursOf(acc);
   const text = workHoursNote(state);
   if (!text) return [];
-  const note = document.createElement('div');
-  note.className = 'menu-note';
-  note.textContent = text;
-  if (state.quiet) return [note, menuButton('Turn on until next work period', () => turnOnAccountUntilWork(acc, true))];
-  return acc.hoursOnSince ? [note, menuButton('Follow work hours again', () => turnOnAccountUntilWork(acc, false))] : [note];
+  const note = { label: text, enabled: false };
+  if (state.quiet) return [note, { label: 'Turn on until next work period', icon: 'unmute', run: () => turnOnAccountUntilWork(acc, true) }];
+  return acc.hoursOnSince ? [note, { label: 'Follow work hours again', icon: 'mute', run: () => turnOnAccountUntilWork(acc, false) }] : [note];
 }
 
 // Work hours start and end by themselves. Looking at the clock every few

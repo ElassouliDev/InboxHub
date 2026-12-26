@@ -58,7 +58,7 @@ const Settings = (() => {
 
   async function open() {
     if (isOpen()) return;
-    closeMenu();
+    MenuUI.close();
     closeAddPage();
     closeInbox();
     build();
@@ -157,8 +157,8 @@ const Settings = (() => {
   button.onclick = open;
   document.getElementById('settings-close').onclick = leave;
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && isOpen() && !document.querySelector('dialog[open]') && !menuFor) leave();
-  }, true); // before the menu's own Esc handler clears menuFor
+    if (e.key === 'Escape' && isOpen() && !document.querySelector('dialog[open]') && !MenuUI.isOpen() && !e.defaultPrevented) leave();
+  }); // an open menu takes Esc for itself first (menu-ui.js)
   // Coming back from the system's settings, where "Open at login" can change too.
   window.addEventListener('focus', async () => { if (isOpen()) update(await window.api.getSettings()); });
   window.api.on('open-settings', open);
