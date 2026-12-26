@@ -25,10 +25,17 @@ contextBridge.exposeInMainWorld('api', {
   closeNotification: (accountId, id) => ipcRenderer.send('notify:close', { accountId, id }),
   shareApp: () => ipcRenderer.send('app:share'),
   micSilent: () => ipcRenderer.send('media:silent'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSetting: (key, value) => ipcRenderer.send('settings:set', key, value),
+  renameWorkHoursGroup: (from, to) => ipcRenderer.send('work-hours:rename-group', from, to),
+  exportBackup: () => ipcRenderer.invoke('backup:export'),
+  chooseBackup: () => ipcRenderer.invoke('backup:choose'),
+  restoreBackup: (options) => ipcRenderer.invoke('backup:restore', options),
   on: (channel, fn) => {
     const allowed = [
       'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-state', 'update-note',
       'mute-all', 'shake-on-message', 'notify-click', 'notify-reply',
+      'settings', 'open-settings', 'work-hours-on', 'recheck-work-hours',
     ];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },

@@ -5,6 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
   <title>InboxHub</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="settings.css" />
 </head>
 <body>
   <nav id="sidebar">
@@ -26,6 +27,9 @@
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm-1-5h2v2h-2v-2Zm1-9a4 4 0 0 0-4 4h2a2 2 0 1 1 3.2 1.6c-1 .8-2.2 1.6-2.2 3.4h2c0-1 .6-1.5 1.4-2.1A4 4 0 0 0 12 6Z"/></svg>
     </button>
     <button id="theme" class="theme-btn"></button>
+    <button id="settings" class="theme-btn" title="Settings (Ctrl/Cmd+,)" aria-label="Settings" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.7l-2-3.4a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1l-.4-2.7a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4L9 5.1a7.3 7.3 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.4a.5.5 0 0 0 .1.7L4.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.7l2 3.4c.1.2.4.3.6.2l2.5-1a7.3 7.3 0 0 0 1.7 1l.4 2.7c0 .2.2.4.5.4h4c.3 0 .5-.2.5-.4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.4a.5.5 0 0 0-.1-.7L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg>
+    </button>
   </nav>
   <main id="views">
     <!-- Add account: pick a service, name it, add it -->
@@ -59,6 +63,14 @@
           </div>
         </div>
       </footer>
+    </section>
+    <!-- Settings: the sections are added by settings-sections.js and others -->
+    <section id="settings-page" aria-labelledby="settings-title" hidden>
+      <header class="add-head">
+        <h1 id="settings-title" tabindex="-1">Settings</h1>
+        <button type="button" id="settings-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
+      </header>
+      <div id="settings-sections"></div>
     </section>
   </main>
 
@@ -166,6 +178,10 @@
   </dialog>
 
   <script src="services.js"></script>
+  <script src="quiet.js"></script>
+  <script src="settings-page.js"></script>
+  <script src="work-hours.js"></script>
+  <script src="settings-sections.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
