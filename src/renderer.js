@@ -28,7 +28,7 @@ let collapsedGroups = new Set(); // names of folded groups (kept in localStorage
 let muteAll = false; // "Mute All Notifications": every account silent
 let shakeOn = true; // "Shake on New Messages"
 
-const serviceOf = (acc) => SERVICES[acc.service] || SERVICES.whatsapp;
+const serviceOf = SITES.serviceFor; // built in, or made from the account's own address
 const serviceName = (acc) => serviceOf(acc).fullName || serviceOf(acc).label;
 // quiet.js decides, from the mutes and the work hours.
 const quietOf = (acc) => Quiet.quietState(acc, { muteAll, workHours }, Date.now());
@@ -774,6 +774,7 @@ function createView(acc, url = serviceOf(acc).url) {
   }
   wv.addEventListener('ipc-message', (e) => {
     if (views[acc.id] !== wv) return; // put to sleep or removed meanwhile
+    if (svc.custom && siteMayNot(acc, e.channel)) return;
     if (e.channel === 'notification-click') {
       inboxOpened(acc.id, e.args[0]);
       window.api.focusWindow();
@@ -789,7 +790,7 @@ function createView(acc, url = serviceOf(acc).url) {
     } else if (e.channel === 'call') {
       // Show the call popup; the app itself stays where it is until you answer.
       const { title, body } = e.args[0] || {};
-      window.api.incomingCall({ accountId: acc.id, name: acc.name, color: acc.color, service: acc.service, title, body });
+      window.api.incomingCall({ accountId: acc.id, name: acc.name, color: acc.color, service: acc.service, url: acc.url, title, body });
     } else if (e.channel === 'share') {
       // A "Share" button on the page (Web Share API).
       const { title, text, url } = e.args[0] || {};
@@ -886,17 +887,21 @@ function isAddPageOpen() {
 // A page of the app itself (Add account, Settings, Inbox) covers the accounts.
 const isPageOpen = () => isAddPageOpen() || Settings.isOpen() || isInboxOpen();
 
+// What the page shows for a service, or for "Other website" (custom-sites-ui.js).
+const addInfo = (key) => (key === SITES.CUSTOM ? ADD_SITE : SERVICES[key]);
+
 function serviceGroups() {
   const listed = new Set(SERVICE_GROUPS.flatMap(([, keys]) => keys));
   const other = Object.keys(SERVICES).filter((k) => !listed.has(k));
-  return [...SERVICE_GROUPS, ['More', other]]
-    .map(([title, keys]) => [title, keys.filter((k) => SERVICES[k])])
+  return [...SERVICE_GROUPS, ['More', other], ['Not listed', [SITES.CUSTOM]]]
+    .map(([title, keys]) => [title, keys.filter(addInfo)])
     .filter(([, keys]) => keys.length);
 }
 
 // "Upwork", then "Upwork 2", "Upwork 3"... for more accounts of the same service.
 function suggestedName(key) {
-  const label = SERVICES[key].label;
+  const label = key === SITES.CUSTOM ? addedSite().name : SERVICES[key].label;
+  if (!label) return '';
   const taken = new Set(accounts.map((a) => a.name));
   if (!taken.has(label)) return label;
   let n = 2;
@@ -905,7 +910,7 @@ function suggestedName(key) {
 }
 
 function renderAddColors() {
-  const choices = [...new Set([addService ? SERVICES[addService].color : null, ...COLORS].filter(Boolean))];
+  const choices = [...new Set([addService ? addInfo(addService).color : null, ...COLORS].filter(Boolean))];
   addColorsEl.replaceChildren(...choices.map((c) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -918,9 +923,11 @@ function renderAddColors() {
 }
 
 function renderAddForm() {
-  const svc = addService && SERVICES[addService];
+  const svc = addService && addInfo(addService);
+  const website = addService === SITES.CUSTOM;
+  addAddressField.hidden = !website;
   addPage.classList.toggle('chosen', Boolean(svc));
-  addOk.disabled = !svc;
+  addOk.disabled = !svc || (website && !addedSite().url);
   addName.disabled = !svc;
   addChosen.replaceChildren();
   if (svc) {
@@ -932,7 +939,8 @@ function renderAddForm() {
     const name = document.createElement('strong');
     name.textContent = svc.fullName || svc.label;
     const hint = document.createElement('span');
-    hint.textContent = `After adding, ${svc.hint}`;
+    if (website) showSiteNote(hint);
+    else hint.textContent = `After adding, ${svc.hint}`;
     text.append(name, hint);
     addChosen.append(icon, text);
   } else {
@@ -946,7 +954,7 @@ function renderAddForm() {
 
 function chooseService(key) {
   // Follow the service colour unless the user already chose another.
-  if (!addColor || (addService && addColor === SERVICES[addService].color)) addColor = SERVICES[key].color;
+  if (!addColor || (addService && addColor === addInfo(addService).color)) addColor = addInfo(key).color;
   addService = key;
   if (!nameEdited) addName.value = suggestedName(key);
   addGroupsEl.querySelectorAll('.svc-card').forEach((c) => c.classList.toggle('sel', c.dataset.service === key));
@@ -957,6 +965,7 @@ function renderServiceCards() {
   const q = addSearch.value.trim().toLowerCase();
   // A search matches the service name or its group ("freelance" lists them all).
   const matches = (key, group) => {
+    if (key === SITES.CUSTOM) return true; // whatever you look for, it can be added this way
     const s = SERVICES[key];
     return !q || [key, s.label, s.fullName || '', group].some((t) => t.toLowerCase().includes(q));
   };
@@ -969,7 +978,7 @@ function renderServiceCards() {
     const grid = document.createElement('div');
     grid.className = 'svc-grid';
     shown.forEach((key) => {
-      const s = SERVICES[key];
+      const s = addInfo(key);
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'svc-card' + (key === addService ? ' sel' : '');
@@ -989,15 +998,15 @@ function renderServiceCards() {
         note.textContent = `${count} added`;
         card.append(note);
       }
-      card.onclick = () => chooseService(key);
-      card.ondblclick = () => { chooseService(key); confirmAdd(); };
+      card.onclick = () => (key === SITES.CUSTOM ? chooseWebsite() : chooseService(key));
+      if (key !== SITES.CUSTOM) card.ondblclick = () => { chooseService(key); confirmAdd(); };
       grid.append(card);
     });
     sec.append(h, grid);
     return sec;
   }).filter(Boolean);
   addGroupsEl.replaceChildren(...sections);
-  addEmpty.hidden = sections.length > 0;
+  addEmpty.hidden = sections.length > 1; // "Other website" is always there
 }
 
 function openAddPage(group = null) {
@@ -1010,6 +1019,7 @@ function openAddPage(group = null) {
   nameEdited = false;
   addName.value = '';
   addSearch.value = '';
+  addAddress.value = '';
   renderServiceCards();
   renderAddForm();
   addPage.hidden = false;
@@ -1037,14 +1047,15 @@ function leaveAddPage() {
 }
 
 async function confirmAdd() {
-  if (!addService) return;
+  if (!addService || (addService === SITES.CUSTOM && !addedSite().url)) return;
   const acc = {
     id: 'acc-' + Date.now(),
     name: addName.value.trim() || suggestedName(addService),
-    color: addColor || SERVICES[addService].color,
+    color: addColor || addInfo(addService).color,
     service: addService,
     mutedUntil: 0,
   };
+  if (addService === SITES.CUSTOM) acc.url = addedSite().url;
   if (addGroup) acc.group = addGroup;
   const lastOfGroup = addGroup ? accounts.map((a) => a.group).lastIndexOf(addGroup) : -1;
   if (lastOfGroup >= 0) accounts.splice(lastOfGroup + 1, 0, acc);
@@ -1062,7 +1073,8 @@ addSearch.addEventListener('keydown', (e) => {
   // Enter picks the first match.
   if (e.key !== 'Enter') return;
   const first = addGroupsEl.querySelector('.svc-card');
-  if (first) { chooseService(first.dataset.service); addName.focus(); addName.select(); }
+  if (first && first.dataset.service === SITES.CUSTOM) chooseWebsite();
+  else if (first) { chooseService(first.dataset.service); addName.focus(); addName.select(); }
 });
 addName.addEventListener('input', () => { nameEdited = true; });
 addName.addEventListener('keydown', (e) => { if (e.key === 'Enter') confirmAdd(); });
@@ -1186,6 +1198,7 @@ function openMenu(e, id) {
         if (res && res.color) { acc.color = res.color; await persist(); renderTabs(); }
       },
     },
+    ...siteMenuItems(acc),
     SEPARATOR,
     ...workHoursMenu(acc),
     Quiet.mutedByHand(acc, Date.now())
@@ -1625,6 +1638,8 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
   shakeOn = data.shakeOnMessage !== false;
   workHours = data.settings.workHours;
   Settings.update(data.settings);
+  savedReplies = data.settings.savedReplies;
+  siteNotify = data.siteNotify;
   recentIds = data.recent;
   sleepExplained = data.sleepExplained;
   const first = accounts.find((a) => a.id === recentIds[0]) || accounts[0];

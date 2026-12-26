@@ -16,8 +16,9 @@ function shorten(text, max) {
 
 const canOpen = (url) => /^(https?|mailto):/i.test(url);
 
-// Groups of { id, label, enabled, value }; a line is drawn between the groups.
-function chatMenuGroups(params) {
+// Groups of { id, label, enabled, value, submenu }; a line is drawn between the
+// groups. replies: your saved replies ({ title, text }).
+function chatMenuGroups(params, replies = []) {
   const p = { editFlags: {}, mediaFlags: {}, dictionarySuggestions: [], ...params };
   const flags = p.editFlags;
   const link = String(p.linkURL || '');
@@ -65,6 +66,17 @@ function chatMenuGroups(params) {
       ],
       [{ id: 'select-all', label: 'Select All', enabled: Boolean(flags.canSelectAll) }],
     );
+    if (replies.length && p.formControlType !== 'input-password') {
+      groups.push([{
+        id: 'replies',
+        label: 'Insert Saved Reply',
+        submenu: [
+          ...replies.map((r) => ({ id: 'insert-reply', label: menuText(r.title), value: r })),
+          { id: 'separator' },
+          { id: 'manage-replies', label: 'Edit Saved Replies…' },
+        ],
+      }]);
+    }
   } else if (selection) {
     groups.push([{ id: 'copy', label: 'Copy' }]);
   }

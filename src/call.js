@@ -17,7 +17,7 @@ function splitCaller(title, body) {
 }
 
 window.call.onShow((info) => {
-  const svc = SERVICES[info.service] || SERVICES.whatsapp; // from services.js
+  const svc = SITES.serviceFor(info); // from custom-sites.js
   const { caller, kind } = splitCaller(info.title, info.body);
   document.getElementById('caller').textContent = caller;
   document.getElementById('what').textContent = `${kind || 'Incoming call'} · ${svc.fullName || svc.label} — ${info.name}`;

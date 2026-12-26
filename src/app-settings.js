@@ -4,6 +4,7 @@
 // A new setting is one line here, plus its setter in main.js (SETTING_SETTERS)
 // and its value in settingsView().
 const { cleanWorkHours } = require('./quiet');
+const { cleanReplies } = require('./reply-list');
 
 const onOff = (v) => (typeof v === 'boolean' ? v : undefined);
 const oneOf = (...values) => (v) => (values.includes(v) ? v : undefined);
@@ -19,6 +20,7 @@ const APP_SETTINGS = {
   autoUpdateCheck: { clean: onOff, backup: true },
   autoInstallUpdates: { clean: onOff, backup: true },
   workHours: { clean: (v) => cleanWorkHours(v) || undefined, backup: true },
+  savedReplies: { clean: cleanReplies, backup: true },
   openAtLogin: { clean: onOff, backup: false }, // kept by Windows or macOS, not by us
 };
 

@@ -6,6 +6,7 @@ const { dialog, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { writeWhole } = require('./storage');
+const { mergeReplies } = require('./reply-list');
 const { makeBackup, readBackup, planRestore, withNewIds, mergeWorkHours, MAX_BYTES } = require('./backup');
 
 const FILTERS = [{ name: 'InboxHub backup', extensions: ['json'] }];
@@ -65,8 +66,8 @@ function setUpBackup({ getWindow, folder, version, accounts, settings, applySett
     } catch (err) {
       return { error: err.message };
     }
-    const { add, same, unknown, settings: found } = planRestore(chosen, accounts());
-    return { file: path.basename(filePaths[0]), add, same, unknown, settings: Object.keys(found) };
+    const { add, same, unknown, unusable, settings: found } = planRestore(chosen, accounts());
+    return { file: path.basename(filePaths[0]), add, same, unknown, unusable, settings: Object.keys(found) };
   });
 
   // Returns the accounts to add, with new ids. The window adds and saves them,
@@ -76,8 +77,9 @@ function setUpBackup({ getWindow, folder, version, accounts, settings, applySett
     const plan = planRestore(chosen, accounts());
     chosen = null;
     if (options && options.settings === true) {
-      const { workHours, ...rest } = plan.settings;
+      const { workHours, savedReplies, ...rest } = plan.settings;
       if (workHours) applySetting('workHours', mergeWorkHours(settings().workHours, workHours));
+      if (savedReplies) applySetting('savedReplies', mergeReplies(settings().savedReplies, savedReplies));
       Object.entries(rest).forEach(([key, value]) => applySetting(key, value));
     }
     return { accounts: withNewIds(plan.add, accounts()) };

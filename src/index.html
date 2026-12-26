@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="menus.css" />
   <link rel="stylesheet" href="find.css" />
   <link rel="stylesheet" href="switcher.css" />
+  <link rel="stylesheet" href="custom-sites.css" />
+  <link rel="stylesheet" href="saved-replies.css" />
 </head>
 <body>
   <!-- title bar: the menus are filled in by titlebar.js, the system draws the window buttons -->
@@ -65,11 +67,16 @@
         </header>
         <input id="add-search" type="search" placeholder="Search services" autocomplete="off" spellcheck="false" />
         <div id="add-groups"></div>
-        <p id="add-empty" class="add-empty" hidden>No service matches your search.</p>
+        <p id="add-empty" class="add-empty" hidden>No built-in service matches your search, but you can add any website by its address.</p>
       </div>
       <footer class="add-bar">
         <div id="add-chosen" class="add-chosen"></div>
         <div class="add-fields">
+          <label id="add-address-field" class="add-field" hidden>
+            <span>Website address</span>
+            <input id="add-address" type="text" inputmode="url" dir="ltr" placeholder="chat.example.com" maxlength="2000"
+              aria-describedby="add-site-note" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </label>
           <label class="add-field">
             <span>Account name</span>
             <input id="add-name" autocomplete="off" spellcheck="false" />
@@ -146,6 +153,17 @@
       <button type="button" id="share-external"></button>
       <button type="button" id="share-cancel">Cancel</button>
     </div>
+  </dialog>
+  <!-- Saved replies: Ctrl/Cmd+; -->
+  <dialog id="replies" class="switcher" aria-label="Saved replies">
+    <input id="replies-input" type="text" role="combobox" aria-expanded="true" aria-controls="replies-list" aria-autocomplete="list"
+      aria-label="Search saved replies" placeholder="Insert a saved reply…" autocomplete="off" spellcheck="false" />
+    <div id="replies-list" role="listbox" aria-label="Saved replies"></div>
+    <p id="replies-empty" class="switcher-empty" role="status" hidden></p>
+    <footer class="replies-foot">
+      <span>Goes in the message box. Nothing is sent.</span>
+      <button type="button" id="replies-edit" class="link-btn">Edit saved replies</button>
+    </footer>
   </dialog>
   <!-- Quick switcher: Ctrl/Cmd+P -->
   <dialog id="switcher" class="switcher" aria-label="Switch account">
@@ -229,6 +247,7 @@
   </dialog>
 
   <script src="services.js"></script>
+  <script src="custom-sites.js"></script>
   <script src="menu-ui.js"></script>
   <script src="titlebar.js"></script>
   <script src="quiet.js"></script>
@@ -240,6 +259,9 @@
   <script src="find.js"></script>
   <script src="account-switching.js"></script>
   <script src="sleep.js"></script>
+  <script src="reply-list.js"></script>
+  <script src="saved-replies.js"></script>
+  <script src="custom-sites-ui.js"></script>
   <script src="switcher.js"></script>
   <script src="renderer.js"></script>
 </body>

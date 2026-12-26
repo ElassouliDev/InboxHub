@@ -56,6 +56,9 @@ test('keys the app takes from a page', () => {
   assert.equal(key('p', 'KeyR', 'c'), 'switcher');
   assert.equal(key('p', 'KeyP', 'm', true), 'switcher');
   assert.equal(key('p', 'KeyP', 'c', true), null); // Mac: Ctrl+P moves up a line
+  assert.equal(key(';', 'Semicolon', 'c'), 'replies');
+  assert.equal(key('ك', 'Semicolon', 'c'), 'replies'); // Arabic keyboard
+  assert.equal(key('m', 'Semicolon', 'm', true), null); // French: that key is M there
   assert.equal(key('Tab', 'Tab', 'c'), 'next');
   assert.equal(key('Tab', 'Tab', 'cs', true), 'previous');
   // Left to the page: its own Ctrl+K, plain keys, AltGr letters.

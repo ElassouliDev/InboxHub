@@ -267,10 +267,10 @@ function inboxButton(cls, text, focusKey, onClick) {
 }
 
 function renderInboxFrom() {
-  const services = [...new Set(accounts.map((a) => a.service))].filter((s) => SERVICES[s]);
+  const services = [...new Set(accounts.map((a) => a.service))].filter((s) => s === SITES.CUSTOM || SERVICES[s]);
   const wanted = [
     ['Accounts', accounts.map((a) => [`a:${a.id}`, a.name === serviceName(a) ? a.name : `${a.name} \u00b7 ${serviceOf(a).label}`])],
-    ['Services', services.map((s) => [`s:${s}`, SERVICES[s].label])],
+    ['Services', services.map((s) => [`s:${s}`, s === SITES.CUSTOM ? 'Other websites' : SERVICES[s].label])],
   ];
   const sign = JSON.stringify(wanted);
   if (inboxFrom.dataset.sign === sign) return; // an open list would close
@@ -340,7 +340,7 @@ function inboxReplyForm(entry, chat) {
     e.preventDefault();
     inboxSend(entry);
   };
-  form.append(input, send, inboxButton('', 'Cancel', `${entry.key}:cancel`, () => inboxCloseReply(entry)));
+  form.append(input, ...savedReplyButton(entry.key), send, inboxButton('', 'Cancel', `${entry.key}:cancel`, () => inboxCloseReply(entry)));
   return form;
 }
 

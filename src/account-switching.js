@@ -50,7 +50,7 @@
 
   // ---------- keys ----------
   // Keys that always belong to InboxHub, even if the page would use them:
-  // Ctrl/Cmd+P (switch account) and Ctrl+Tab / Ctrl+Shift+Tab (on a Mac too).
+  // Ctrl/Cmd+; (saved replies), Ctrl/Cmd+P (switch account) and Ctrl+Tab / Ctrl+Shift+Tab (on a Mac too).
   // Ctrl/Cmd+K isn't here: Slack, Discord, Teams and others have their own
   // search on it, so it is an ordinary menu shortcut, which a page gets first.
   // input: what Electron's before-input-event gives.
@@ -59,6 +59,8 @@
     if (input.key === 'Tab' && input.control && !input.meta) return input.shift ? 'previous' : 'next';
     const mod = isMac ? input.meta && !input.control : input.control && !input.meta;
     if (!mod || input.shift) return null;
+    // Saved replies. On an Arabic, Russian or German keyboard that key types a letter.
+    if (input.key === ';' || (input.code === 'Semicolon' && /[^\x00-\x7f]/.test(input.key))) return 'replies';
     // On an Arabic or Russian keyboard the P key types another letter.
     const latin = /^[a-z]$/i.test(input.key);
     return (latin ? input.key.toLowerCase() === 'p' : input.code === 'KeyP') ? 'switcher' : null;

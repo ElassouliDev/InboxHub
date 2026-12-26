@@ -14,6 +14,7 @@ const ACCOUNTS = [
 const SETTINGS = {
   theme: 'dark', muteAll: true, shakeOnMessage: false, autoUpdateCheck: true, autoInstallUpdates: false,
   workHours: { all: OFFICE, groups: [{ group: 'Job', ...OFFICE }], onSince: 99 },
+  savedReplies: [{ title: 'Hi', text: 'Hello,\nthanks for writing.' }],
   openAtLogin: true, skippedVersion: '9.9.9', trayHintShown: true, micCheckedOnce: true, browserSignInNoAsk: true,
 };
 const make = () => makeBackup({ accounts: ACCOUNTS, settings: SETTINGS, version: '1.2.3', now: NOW });
