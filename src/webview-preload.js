@@ -8,7 +8,10 @@
 //    Reply box, and types and sends the replies in the chat
 //  - reports the text of every message notification, muted ones too, for the
 //    Inbox, which lists them
-const { ipcRenderer, webFrame } = require('electron');
+// It is for the page itself: in the frames inside it, where preloads run too
+// (capture-guard.js), it does nothing.
+const inFrame = typeof process !== 'undefined' && process.isMainFrame === false;
+const { ipcRenderer, webFrame } = inFrame ? { ipcRenderer: { on() {}, sendToHost() {} }, webFrame: { executeJavaScript() {} } } : require('electron');
 
 // Notifications are numbered from 1 again each time a page loads, so a number
 // alone could mean another chat after a reload. Everything about a notification
@@ -154,6 +157,7 @@ webFrame.executeJavaScript(`
     const post = (msg) => window.postMessage({ __chatMgr: msg }, '*');
 
     let muted = false;
+    let locked = false; // InboxHub is locked: nothing may show a name or a text
     let ringingUntil = 0;
     // Any site shown in a frame here, or in a window this page opened, can post
     // messages too. Only the page's own window (where InboxHub posts) counts, or
@@ -162,6 +166,10 @@ webFrame.executeJavaScript(`
     window.addEventListener('message', (e) => {
       const m = fromHost(e);
       if (m && typeof m.muted === 'boolean') muted = m.muted;
+      if (m && typeof m.locked === 'boolean') {
+        locked = m.locked;
+        if (locked) [...openNotes].forEach((close) => close());
+      }
     });
 
     const isCall = (${callDetector})(location.hostname);
@@ -471,8 +479,12 @@ webFrame.executeJavaScript(`
       }
     });
 
+    // Closes the notifications the browser shows for this page, without the page
+    // knowing: it didn't close them.
+    const openNotes = new Set();
     const Native = window.Notification;
     if (Native) {
+      const closeNative = Native.prototype.close;
       class Wrapped extends Native {
         constructor(title, opts) {
           const call = isCall(title, opts);
@@ -486,7 +498,28 @@ webFrame.executeJavaScript(`
             post({ type: 'message' });
             return showInApp(title, opts);
           }
+          if (call && locked) {
+            // The call popup shows it, without the name.
+            const n = standIn(title, opts);
+            n.close = () => {
+              ringingUntil = 0;
+              post({ type: 'call-ended', id: callId });
+            };
+            return n;
+          }
+          if (locked) {
+            // The app shows it, without the text.
+            post({ type: 'message' });
+            return showInApp(title, opts);
+          }
           super(title, opts);
+          const closeThis = () => {
+            openNotes.delete(closeThis);
+            closeNative.call(this);
+          };
+          openNotes.add(closeThis);
+          if (openNotes.size > 100) openNotes.delete(openNotes.values().next().value);
+          super.addEventListener('close', () => openNotes.delete(closeThis));
           const id = call ? 0 : hold(this, true);
           super.addEventListener('click', () => post({ type: 'notification-click', id }));
           if (!call) {
@@ -536,6 +569,7 @@ webFrame.executeJavaScript(`
             if (muted) return Promise.resolve();
             post({ type: 'message' });
           }
+          if (locked) return Promise.resolve();
           return show.call(this, title, opts);
         };
       }
@@ -784,6 +818,10 @@ window.addEventListener('message', (e) => {
 
 ipcRenderer.on('chat-mgr:muted', (_e, muted) => {
   window.postMessage({ __chatMgrHost: { muted: Boolean(muted) } }, '*');
+});
+
+ipcRenderer.on('chat-mgr:locked', (_e, locked) => {
+  window.postMessage({ __chatMgrHost: { locked: Boolean(locked) } }, '*');
 });
 
 // Clicks and replies on the notifications InboxHub showed for this page. Those

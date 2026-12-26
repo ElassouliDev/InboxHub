@@ -82,7 +82,7 @@ function sitesOfAccounts(sites, accounts) {
 }
 
 // read() / write(sites): what is in the settings.
-// ask({ id, origin, kinds, contents }) -> 'allow', 'block' or 'later'.
+// ask({ id, origin, kinds, contents }) -> 'allow', 'block' or 'later'; null when it got no answer.
 // canAsk(contents, id): whether the page is on screen. A page in the
 // background waits with its question until you open it.
 function createSitePermissions({ read, write, ask, canAsk }) {
@@ -152,7 +152,7 @@ function createSitePermissions({ read, write, ask, canAsk }) {
       // Removed, or moved to another site, while the question was open.
       if (!site(id) || originOf(site(id).url) !== address) return false;
       if (said === 'allow' || said === 'block') open.forEach((k) => set(id, origin, k, said === 'allow'));
-      else open.forEach((k) => later.add(laterKey(id, origin, k)));
+      else if (said === 'later') open.forEach((k) => later.add(laterKey(id, origin, k)));
       return decided(id, origin, kinds) === true;
     })) === true;
   }

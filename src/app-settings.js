@@ -21,6 +21,13 @@ const APP_SETTINGS = {
   autoInstallUpdates: { clean: onOff, backup: true },
   workHours: { clean: (v) => cleanWorkHours(v) || undefined, backup: true },
   savedReplies: { clean: cleanReplies, backup: true },
+  // The app lock (app-lock.js) belongs to this computer. The PIN itself isn't a
+  // setting: it is only changed with the current one, and never leaves main.js.
+  lockOnSleep: { clean: onOff, backup: false },
+  lockAfter: { clean: oneOf('off', '5', '15', '60'), backup: false },
+  lockOnHide: { clean: onOff, backup: false },
+  lockAtStart: { clean: onOff, backup: false },
+  lockTouchId: { clean: onOff, backup: false },
   openAtLogin: { clean: onOff, backup: false }, // kept by Windows or macOS, not by us
 };
 

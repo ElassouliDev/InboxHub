@@ -111,6 +111,15 @@ test('an answer is asked once, remembered, and both handlers agree', async () =>
   assert.equal(check('geolocation'), false);
 });
 
+test('a question the app lock closed is asked again', async () => {
+  const { state, asked, request } = setUp();
+  state.reply = null;
+  assert.equal(await request('microphone'), false);
+  state.reply = 'allow';
+  assert.equal(await request('microphone'), true);
+  assert.equal(asked.length, 2);
+});
+
 test('"Not now" isn\u2019t remembered, but doesn\u2019t come back at once either', async () => {
   const { perms, state, asked, request } = setUp();
   state.reply = 'later';

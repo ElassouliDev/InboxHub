@@ -50,7 +50,8 @@
 
   // ---------- keys ----------
   // Keys that always belong to InboxHub, even if the page would use them:
-  // Ctrl/Cmd+; (saved replies), Ctrl/Cmd+P (switch account) and Ctrl+Tab / Ctrl+Shift+Tab (on a Mac too).
+  // Ctrl/Cmd+; (saved replies), Ctrl/Cmd+P (switch account), Ctrl/Cmd+L (lock) and
+  // Ctrl+Tab / Ctrl+Shift+Tab (on a Mac too). Teams has Ctrl+L as well, to go to its chat list; Esc does the same there.
   // Ctrl/Cmd+K isn't here: Slack, Discord, Teams and others have their own
   // search on it, so it is an ordinary menu shortcut, which a page gets first.
   // input: what Electron's before-input-event gives.
@@ -61,9 +62,10 @@
     if (!mod || input.shift) return null;
     // Saved replies. On an Arabic, Russian or German keyboard that key types a letter.
     if (input.key === ';' || (input.code === 'Semicolon' && /[^\x00-\x7f]/.test(input.key))) return 'replies';
-    // On an Arabic or Russian keyboard the P key types another letter.
+    // On an Arabic or Russian keyboard these keys type other letters.
     const latin = /^[a-z]$/i.test(input.key);
-    return (latin ? input.key.toLowerCase() === 'p' : input.code === 'KeyP') ? 'switcher' : null;
+    const letter = latin ? input.key.toLowerCase() : { KeyP: 'p', KeyL: 'l' }[input.code];
+    return { p: 'switcher', l: 'lock' }[letter] || null;
   }
 
   const api = { plain, findAccounts, cleanRecent, touchRecent, appKey };

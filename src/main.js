@@ -15,12 +15,15 @@ const { noWorkHours, cleanWorkHours, renameGroup, keepGroups } = require('./quie
 const { cleanSetting } = require('./app-settings');
 const { setUpBackup } = require('./backup-files');
 const { serializeMenu, runMenuItem, watchMenuBarKeys } = require('./app-menu');
-const { attachChatMenu } = require('./chat-menu');
+const { attachChatMenu, closeChatMenu } = require('./chat-menu');
 const { setUpSpelling } = require('./spelling');
 const { findShortcut } = require('./find-keys');
 const { createScreenShare } = require('./screen-share');
 const { appKey, cleanRecent, touchRecent } = require('./account-switching');
 const { createSleepCheck } = require('./sleep-check');
+const { createAppLock } = require('./app-lock');
+const { TO_WINDOW_WHILE_LOCKED, onlyAutomaticChanges } = require('./lock-rules');
+const { createCaptureGuard } = require('./capture-guard');
 const { spawn, execFile } = require('child_process');
 
 const APP_NAME = 'InboxHub';
@@ -140,6 +143,74 @@ function saveSettings() {
   }
 }
 
+// ---------- app lock ----------
+// Created before any message handler, so that all of them follow it (app-lock.js).
+const appLock = createAppLock({
+  settings,
+  save: () => settingsStore.save(settings),
+  getWindow: () => win,
+  isCallPopup: (w) => w === callWin,
+  background: () => windowBackground(),
+  accountPage: (contents) => accountBySession.has(contents.session),
+  frameUsesMedia: (contents) => sleepCheck.frameUsesMedia(contents),
+  removeAllAccounts,
+  reopen: () => win.loadFile(path.join(__dirname, 'index.html')),
+  changed: lockChanged,
+});
+
+let afterUnlock = null; // the notification or call that was clicked while locked
+
+function lockChanged() {
+  if (appLock.isLocked()) {
+    afterUnlock = null;
+    closeChatMenu();
+    // They show names and messages, also in the notification centre.
+    shownNotes.forEach((note) => note.close());
+    shownNotes.clear();
+  }
+  refreshCallPopup();
+  showCounts();
+  settingsChanged();
+  if (appLock.isLocked()) return;
+  const open = afterUnlock;
+  afterUnlock = null;
+  send('unlocked');
+  if (open) open();
+}
+
+// Forgot the PIN: signs every account out, deletes its data and empties the
+// list. The list goes last, so if anything fails it can be done again.
+async function removeAllAccounts() {
+  hideCallPopup();
+  BrowserWindow.getAllWindows().filter((w) => w !== win && accountBySession.has(w.webContents.session)).forEach((w) => w.destroy());
+  await win.loadURL('about:blank'); // closes their pages, which could store something again
+  for (const ses of accountBySession.keys()) {
+    await ses.clearStorageData();
+    await ses.clearCache();
+    await ses.clearAuthCache();
+  }
+  accountStore.save([]);
+  savedAccounts = [];
+  accountIds = [];
+  status = { total: 0, accounts: [] };
+  settings.recentAccounts = [];
+  settings.workHours = noWorkHours(); // names the groups
+  settings.savedReplies = [];
+  settings.customSites = {};
+}
+
+// A message box that waits until InboxHub is unlocked, and closes (as if
+// cancelled) when it is locked.
+async function showMessage(parent, options) {
+  await appLock.whenUnlocked();
+  if (!parent || parent.isDestroyed()) return { response: options.cancelId ?? 0, checkboxChecked: false };
+  return dialog.showMessageBox(parent, { ...options, signal: appLock.dialogSignal() });
+}
+
+const lockItem = () => (appLock.hasPin()
+  ? { label: `Lock ${APP_NAME}`, accelerator: 'CmdOrCtrl+L', click: () => appLock.lock() }
+  : { label: 'Set Up App Lock\u2026', click: () => { showWindow(); send('open-settings', 'privacy'); } });
+
 // ---------- settings page ----------
 // The Settings page, the menus, the tray and the sidebar all change the same
 // settings, through the setters below. Each one ends here, so that wherever a
@@ -158,6 +229,13 @@ const settingsView = () => ({
   savedReplies: savedReplies(),
   canOpenAtLogin: IS_MAC || IS_WIN,
   canInstallUpdates: canSelfInstall(),
+  hasPin: appLock.hasPin(),
+  canTouchId: appLock.canTouchId(),
+  lockOnSleep: settings.lockOnSleep !== false,
+  lockAfter: settings.lockAfter || 'off',
+  lockOnHide: settings.lockOnHide === true,
+  lockAtStart: settings.lockAtStart !== false,
+  lockTouchId: settings.lockTouchId !== false,
 });
 
 function settingsChanged() {
@@ -179,6 +257,11 @@ const SETTING_SETTERS = {
     saveSettings();
     settingsChanged();
   },
+  ...Object.fromEntries(['lockOnSleep', 'lockAfter', 'lockOnHide', 'lockAtStart', 'lockTouchId'].map((key) => [key, (v) => {
+    settings[key] = v;
+    saveSettings();
+    settingsChanged();
+  }])),
 };
 
 // From the Settings page or a backup file: only settings we know, with a value that makes sense.
@@ -337,12 +420,13 @@ const signingIn = new WeakSet(); // sessions with a browser sign-in under way
 // Explains, opens the browser, and reports problems. Resolves to the result of
 // signInWithBrowser, or 'cancelled' / 'busy'.
 async function runBrowserSignIn(ses, parent, reason) {
+  await appLock.whenUnlocked();
   if (signingIn.has(ses)) return 'busy';
   signingIn.add(ses);
   try {
     const browser = findBrowser();
     if (!browser) {
-      await dialog.showMessageBox(parent, {
+      await showMessage(parent, {
         type: 'info',
         message: 'No browser for the Google sign-in',
         detail:
@@ -353,7 +437,7 @@ async function runBrowserSignIn(ses, parent, reason) {
     }
     // Asked once: after "Don't ask again" the browser opens straight away.
     if (!settings.browserSignInNoAsk) {
-      const { response, checkboxChecked } = await dialog.showMessageBox(parent, {
+      const { response, checkboxChecked } = await showMessage(parent, {
         type: 'info',
         buttons: [`Sign in with ${browser.name}`, 'Cancel'],
         defaultId: 0,
@@ -377,7 +461,7 @@ async function runBrowserSignIn(ses, parent, reason) {
       if (parent && parent !== win && !parent.isDestroyed()) parent.focus();
       else showWindow({ steal: true });
     } else if (result === 'failed') {
-      await dialog.showMessageBox(parent, {
+      await showMessage(parent, {
         type: 'warning',
         message: 'The sign-in didn\u2019t come through',
         detail: `Signing in with ${browser.name} didn\u2019t finish. Try again, or use the service\u2019s own email and password.`,
@@ -565,7 +649,7 @@ function checkMicrophoneOnFirstLaunch() {
 async function offerWinMediaFix(kind, { silent = false } = {}) {
   const use = kind === 'camera' ? 'video calls and video messages' : 'voice messages and calls';
   const name = kind === 'camera' ? 'Camera' : 'Microphone';
-  const { response } = await dialog.showMessageBox(win, {
+  const { response } = await showMessage(win, {
     type: 'warning',
     message: silent ? `${APP_NAME} hears nothing from the microphone` : `Windows is blocking the ${kind} for ${APP_NAME}`,
     detail:
@@ -587,7 +671,7 @@ async function offerMediaFix(kind, options) {
   try {
     if (IS_WIN) return await offerWinMediaFix(kind, options);
     const use = kind === 'camera' ? 'video calls and video messages' : 'voice messages and calls';
-    const { response } = await dialog.showMessageBox(win, {
+    const { response } = await showMessage(win, {
       type: 'warning',
       message: `macOS is blocking the ${kind} for ${APP_NAME}`,
       detail:
@@ -607,7 +691,7 @@ async function offerMediaFix(kind, options) {
 
 // Help > Fix Microphone and Camera Access… on Windows.
 async function openWinMediaSettings() {
-  const { response } = await dialog.showMessageBox(win, {
+  const { response } = await showMessage(win, {
     type: 'question',
     message: 'Fix microphone and camera access?',
     detail:
@@ -622,7 +706,7 @@ async function openWinMediaSettings() {
 }
 
 async function confirmMediaReset() {
-  const { response } = await dialog.showMessageBox(win, {
+  const { response } = await showMessage(win, {
     type: 'question',
     message: 'Fix microphone and camera access?',
     detail:
@@ -668,13 +752,14 @@ const sitePermissions = createSitePermissions({
     send('site-notify', sitesMayNotify());
   },
   canAsk: (contents, id) => {
+    if (appLock.isLocked()) return false;
     const host = BrowserWindow.fromWebContents(contents);
     if (!host || !host.isVisible() || host.isMinimized()) return false;
     return contents.getType() !== 'webview' || status.activeId === id;
   },
   ask: async ({ id, origin, kinds, contents }) => {
     const acc = savedAccounts.find((a) => a.id === id) || {};
-    const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(contents) || win, {
+    const { response } = await showMessage(BrowserWindow.fromWebContents(contents) || win, {
       type: 'question',
       message: `Let ${new URL(origin).host} ${kinds.map((k) => SITE_ASKS[k]).join(' and ')}?`,
       detail:
@@ -684,6 +769,7 @@ const sitePermissions = createSitePermissions({
       defaultId: 2, // Enter pressed while typing in the page gives nothing away
       cancelId: 2,
     });
+    if (appLock.isLocked()) return null; // the lock closed it: that was no answer
     return ['allow', 'block', 'later'][response];
   },
 });
@@ -709,9 +795,14 @@ async function widenSites(accounts) {
   }));
 }
 
+// Only getDisplayMedia, where you choose what to share, may record the screen.
+const captureGuard = createCaptureGuard();
+ipcMain.on('capture:display', (e, started) => captureGuard.announced(e.sender, started));
+
 function configurePartition(partition, acc) {
   const ses = session.fromPartition(partition);
   sleepCheck.watch(ses);
+  captureGuard.watch(ses);
   const svc = serviceFor(acc);
   if (svc.custom && svc.site) svc.hosts = siteHosts(domainNow(svc.site), svc.port);
   const id = partition.replace(/^persist:/, '');
@@ -723,16 +814,21 @@ function configurePartition(partition, acc) {
     // whatsapp://, tg://, fb-messenger:// and mailto: links ask to open another app.
     if (permission === 'openExternal' && wc && details && details.externalURL && offerShare(wc, details.externalURL)) return cb(false);
     if (!ALLOWED_PERMISSIONS.has(permission)) return cb(false);
-    if (!svc.custom) return allow(wc, permission, cb, details);
+    // Electron asks this for every notification a page shows by itself, with its
+    // text. While locked the page hands them to us instead (webview-preload.js).
+    if (appLock.isLocked() && /^(notifications|display-capture)$/.test(permission)) return cb(false);
+    // Settled before any question to the person: the guard only listens for a moment.
+    const sharing = permission === 'display-capture' ? captureGuard.isDisplayMedia(wc) : null;
+    if (!svc.custom) return allow(wc, permission, cb, details, sharing);
     const origin = wc ? askingOrigin({ requesting: (details && (details.securityOrigin || details.requestingUrl)) || '', page: wc.getURL() }, svc.hosts) : '';
     sitePermissions.request({ id, origin, kinds: kindsOf(permission, details), contents: wc })
-      .then((yes) => (yes ? allow(wc, permission, cb, details) : cb(false)), () => cb(false));
+      .then((yes) => (yes ? allow(wc, permission, cb, details, sharing) : cb(false)), () => cb(false));
   });
   // A page that may use this gets it, once the system and the screen picker agree.
-  const allow = (wc, permission, cb, details) => {
+  const allow = (wc, permission, cb, details, sharing) => {
     if (/^(media|display-capture)$/.test(permission) && wc && details && details.isMainFrame === false) sleepCheck.frameAsksForMedia(wc);
     if (permission === 'display-capture') {
-      screenShare.allow(wc, details).then(cb, () => cb(false));
+      sharing.then((yes) => yes && !appLock.isLocked() && screenShare.allow(wc, details)).then(cb, () => cb(false));
       return;
     }
     // Microphone and camera also need macOS's own permission for InboxHub.
@@ -778,17 +874,23 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, 'index.html'));
+  // Locked: the window shows the lock screen, and its own page isn't ready to show until later.
+  const lockShown = appLock.attach(win);
+  if (lockShown) lockShown.then(() => { if (!startHidden) showWindow(); });
   win.once('ready-to-show', () => {
-    if (!startHidden) win.show();
+    if (!startHidden && !lockShown) win.show();
     setTimeout(checkMicrophoneOnFirstLaunch, 1500);
   });
+  win.on('minimize', appLock.windowHidden);
+  // A Mac also says "hide" when another window merely covers this one.
+  win.on('hide', () => { if (!IS_MAC || app.isHidden()) appLock.windowHidden(); });
 
   // Closing the window only hides it. Chats keep running in the background
   // so notifications and calls still arrive; quit from the tray or menu.
   win.on('close', (e) => {
     if (quitting) return;
     e.preventDefault();
-    win.hide();
+    hideWindow();
     if (IS_WIN && tray && !settings.trayHintShown) {
       tray.displayBalloon({
         iconType: 'info',
@@ -813,15 +915,22 @@ function createWindow() {
   });
 }
 
+function hideWindow() {
+  win.hide();
+  appLock.windowHidden();
+}
+
 function showWindow({ steal = false } = {}) {
   if (!win) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+  appLock.focusScreen();
   if (IS_MAC && steal) app.focus({ steal: true });
 }
 
 function send(channel, ...args) {
+  if (appLock.isLocked() && !TO_WINDOW_WHILE_LOCKED.has(channel)) return;
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
 }
 
@@ -1263,6 +1372,7 @@ function watchFindKeys(contents) {
 }
 
 function openSwitcher() {
+  if (appLock.isLocked()) return;
   showWindow();
   // The keyboard may be in an account's page, which is separate from the window's own.
   if (win) win.webContents.focus();
@@ -1306,10 +1416,28 @@ ipcMain.handle('replies:insert', (e, index) => {
   return reply ? insertReplyIn(frame, reply) : undefined;
 });
 
-const APP_KEYS = { replies: openReplies, switcher: openSwitcher, next: () => switchBy(1), previous: () => switchBy(-1) };
+const APP_KEYS = { replies: openReplies, switcher: openSwitcher, next: () => switchBy(1), previous: () => switchBy(-1), lock: () => appLock.lock() };
+
+// While locked: no account names, and nothing that shows, changes or opens anything.
+function lockedMenu() {
+  const quit = IS_MAC ? { role: 'quit' } : { label: 'Quit', accelerator: 'Ctrl+Q', click: () => app.quit() };
+  return [
+    ...(IS_MAC ? [{ label: APP_NAME, submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, quit] }] : []),
+    { label: 'File', submenu: [{ label: 'Close Window', accelerator: 'CmdOrCtrl+W', click: () => win && hideWindow() }, ...(IS_MAC ? [] : [quit])] },
+    { label: 'Edit', submenu: ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'].map((role) => ({ role })) },
+    { label: 'Window', submenu: [{ role: 'minimize' }] },
+  ];
+}
+
+// A menu that was open when InboxHub was locked still has the old items.
+const unlessLocked = (items) => items.map((item) => ({
+  ...item,
+  ...(item.click ? { click: (...args) => { if (!appLock.isLocked()) item.click(...args); } } : {}),
+  ...(Array.isArray(item.submenu) ? { submenu: unlessLocked(item.submenu) } : {}),
+}));
 
 function buildMenu() {
-  const template = [
+  const template = appLock.isLocked() ? lockedMenu() : unlessLocked([
     ...(IS_MAC
       ? [{
           label: APP_NAME,
@@ -1334,7 +1462,9 @@ function buildMenu() {
         { label: 'Add Account', accelerator: 'CmdOrCtrl+N', click: () => send('add-account') },
         { label: 'Reload Current Account', accelerator: 'CmdOrCtrl+R', click: () => send('reload-current') },
         { type: 'separator' },
-        { label: 'Close Window', accelerator: 'CmdOrCtrl+W', click: () => win && win.hide() },
+        lockItem(),
+        { type: 'separator' },
+        { label: 'Close Window', accelerator: 'CmdOrCtrl+W', click: () => win && hideWindow() },
         ...(IS_MAC ? [] : [settingsItem(), { type: 'separator' }, { label: 'Quit', accelerator: 'Ctrl+Q', click: () => app.quit() }]),
       ],
     },
@@ -1392,7 +1522,7 @@ function buildMenu() {
         ...(IS_MAC ? [] : [{ type: 'separator' }, ...updateMenuItems(), { type: 'separator' }, { label: `About ${APP_NAME}`, click: () => { showWindow(); send('show-help'); } }]),
       ],
     },
-  ];
+  ]);
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   if (!IS_MAC) send('app-menu', serializeMenu());
 }
@@ -1439,7 +1569,12 @@ function updateTray() {
       send('switch-to', a.id);
     },
   }));
-  const menu = Menu.buildFromTemplate([
+  const locked = appLock.isLocked();
+  const menu = Menu.buildFromTemplate(locked ? [
+    { label: `Open ${APP_NAME}`, click: () => showWindow() },
+    { type: 'separator' },
+    { label: `Quit ${APP_NAME}`, click: () => app.quit() },
+  ] : unlessLocked([
     { label: `Open ${APP_NAME}`, click: () => showWindow() },
     ...(accountItems.length ? [{ type: 'separator' }, ...accountItems] : []),
     { type: 'separator' },
@@ -1453,12 +1588,13 @@ function updateTray() {
       : []),
     shareAppItem(),
     settingsItem(),
+    lockItem(),
     { type: 'separator' },
     { label: `Quit ${APP_NAME}`, click: () => app.quit() },
-  ]);
+  ]));
   tray.setContextMenu(menu);
   tray.setToolTip(
-    (status.total > 0 ? `${APP_NAME} — ${status.total} unread` : APP_NAME) + (allMuted() ? ' (notifications muted)' : status.workHours?.note ? ` (${status.workHours.note})` : ''),
+    (status.total > 0 ? `${APP_NAME} — ${status.total} unread` : APP_NAME) + (locked ? ' (locked)' : allMuted() ? ' (notifications muted)' : status.workHours?.note ? ` (${status.workHours.note})` : ''),
   );
   if (IS_MAC) tray.setTitle(status.total > 0 ? String(status.total) : status.dot ? '•' : '');
 }
@@ -1530,6 +1666,12 @@ const isDownloadPage = (url) => DOWNLOAD_PAGES.some((re) => re.test(String(url |
 // follows the VPN being turned on or off, and is the normal route without one.
 const CALL_NETWORK_POLICY = 'default_public_and_private_interfaces';
 
+// A window an account opens. While locked it stays hidden until you unlock.
+const allowWindow = (width, height) => ({
+  action: 'allow',
+  overrideBrowserWindowOptions: { width, height, autoHideMenuBar: true, webPreferences: { ...captureGuard.framePreferences } },
+});
+
 app.on('web-contents-created', (_e, contents) => {
   contents.setWebRTCIPHandlingPolicy(CALL_NETWORK_POLICY);
   watchForGoogleRefusal(contents);
@@ -1547,6 +1689,7 @@ app.on('web-contents-created', (_e, contents) => {
       webPreferences.backgroundThrottling = false;
       webPreferences.nodeIntegration = false;
       webPreferences.contextIsolation = true;
+      Object.assign(webPreferences, captureGuard.framePreferences);
     });
     // A window an account opened (a sign-in, a call, or a site's redirect page)
     // that heads for a share link: ask which account sends it instead. A window
@@ -1578,7 +1721,7 @@ app.on('web-contents-created', (_e, contents) => {
   // Keys for switching accounts work while you type in a chat, whatever the page does with them.
   contents.on('before-input-event', (ev, input) => {
     const key = appKey(input, IS_MAC);
-    if (!key) return;
+    if (!key || (key === 'lock' && !appLock.hasPin())) return;
     ev.preventDefault(); // neither the page nor the menu gets it as well
     APP_KEYS[key]();
   });
@@ -1589,10 +1732,10 @@ app.on('web-contents-created', (_e, contents) => {
     if (isDownloadPage(url)) return { action: 'deny' };
     if (offerShare(contents, url)) return { action: 'deny' };
     if (isSignInPopup(url)) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true } };
+      return allowWindow(520, 720);
     }
     if (isOwnWindow(svc(), url)) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 1000, height: 720, autoHideMenuBar: true } };
+      return allowWindow(1000, 720);
     }
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -1647,6 +1790,7 @@ ipcMain.handle('accounts:load', async () => {
 });
 
 ipcMain.handle('accounts:save', async (_e, accounts) => {
+  if (appLock.isLocked() && !onlyAutomaticChanges(savedAccounts, accounts)) throw new Error(`${APP_NAME} is locked`);
   accounts.forEach((a) => configurePartition(`persist:${a.id}`, a));
   accountStore.save(accounts);
   savedAccounts = accounts;
@@ -1692,21 +1836,27 @@ ipcMain.handle('account:busy-with', (_e, id) => (accountIds.includes(id) ? sleep
 ipcMain.on('badge:set', (_e, next) => {
   const before = status.total;
   status = next;
-  const { total, dot } = next;
+  showCounts(before);
+});
+
+// The unread count on the Dock, taskbar, tray and window title. While locked it
+// is only a number on the icon.
+function showCounts(before = status.total) {
+  const { total, dot, overlay: picture } = status;
   if (IS_MAC) app.dock.setBadge(total > 0 ? String(total) : dot ? '•' : '');
   else app.setBadgeCount(total);
   if (IS_WIN && win) {
     // The Windows taskbar has no badge API, so draw the count as an overlay.
-    const overlay = next.overlay ? nativeImage.createFromDataURL(next.overlay) : null;
+    const overlay = picture ? nativeImage.createFromDataURL(picture) : null;
     win.setOverlayIcon(overlay, total > 0 ? `${total} unread` : '');
     // Only for more unread than before: quiet accounts aren't in the total, so they never flash.
     if (total > before && !allMuted() && !win.isFocused()) win.flashFrame(true);
   }
-  if (win) win.setTitle(total > 0 ? `(${total}) ${APP_NAME}` : APP_NAME);
+  if (win) win.setTitle(total > 0 && !appLock.isLocked() ? `(${total}) ${APP_NAME}` : APP_NAME);
   updateTray();
   refreshAccountMenu();
   sitePermissions.recheck(); // another account may be on screen now
-});
+}
 
 ipcMain.on('window:focus', () => showWindow());
 // A page's microphone recorded only silence (Windows blocks it without saying so).
@@ -1782,7 +1932,15 @@ async function showMessageNotification(info) {
   const load = String(info.load || '').slice(0, 64);
   const icon = (await notificationIcon(info.accountId, String(info.icon || ''))) || path.join(__dirname, 'assets', 'icon.png');
   const where = [info.account, info.service].filter(Boolean).join(' \u00b7 ');
-  const note = new Notification({
+  const locked = appLock.isLocked(); // asked only now: it may have changed while the picture loaded
+  const note = new Notification(locked ? {
+    // Not even which account, and no Reply.
+    id: info.tag ? `${info.accountId}:${String(info.tag).slice(0, 120)}` : undefined,
+    title: APP_NAME,
+    body: 'New message',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    silent: Boolean(info.silent),
+  } : {
     // Same tag: the new notification takes the old one's place, as in the browser.
     id: info.tag ? `${info.accountId}:${String(info.tag).slice(0, 120)}` : undefined,
     title: String(info.title || where || APP_NAME),
@@ -1800,11 +1958,13 @@ async function showMessageNotification(info) {
   };
   note.on('click', () => {
     showWindow({ steal: true });
-    send('notify-click', { accountId: info.accountId, id: info.id | 0, load });
+    const open = () => send('notify-click', { accountId: info.accountId, id: info.id | 0, load });
+    if (appLock.isLocked()) afterUnlock = open;
+    else open();
   });
   note.on('reply', (details, legacy) => {
     const text = String((details && details.reply) || legacy || '').trim();
-    if (text) send('notify-reply', { accountId: info.accountId, id: info.id | 0, load, text });
+    if (text && !appLock.isLocked()) send('notify-reply', { accountId: info.accountId, id: info.id | 0, load, text });
     forget();
   });
   // Timed out means moved to the notification center, where Reply still works.
@@ -1876,6 +2036,7 @@ const CALL_POPUP = { width: 372, height: 162, margin: 12, timeoutMs: 60 * 1000 }
 let callWin = null;
 let currentCall = null;
 let callTimer = null;
+let callToAnswer = null; // the account whose call is answered after unlocking
 
 function placeCallPopup() {
   const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -1915,7 +2076,7 @@ function showCallPopup(info) {
     callWin.loadFile(path.join(__dirname, 'call.html'));
   }
   placeCallPopup();
-  const deliver = () => callWin && !callWin.isDestroyed() && callWin.webContents.send('call:show', info);
+  const deliver = () => callWin && !callWin.isDestroyed() && callWin.webContents.send('call:show', callView());
   if (callWin.webContents.isLoading()) callWin.webContents.once('did-finish-load', deliver);
   else deliver();
   callWin.showInactive();
@@ -1923,6 +2084,14 @@ function showCallPopup(info) {
   if (IS_WIN && win) win.flashFrame(true);
   clearTimeout(callTimer);
   callTimer = setTimeout(hideCallPopup, CALL_POPUP.timeoutMs);
+}
+
+// What the popup shows: while locked, only that somebody is calling.
+const callView = () => (appLock.isLocked() || !currentCall ? { locked: true } : currentCall);
+
+// Locked or unlocked while it rings. Hidden, it still holds the last caller's name.
+function refreshCallPopup() {
+  if (callWin && !callWin.isDestroyed() && !callWin.webContents.isLoading()) callWin.webContents.send('call:show', callView());
 }
 
 function hideCallPopup() {
@@ -1937,6 +2106,7 @@ ipcMain.on('call:incoming', (_e, info) => showCallPopup(info));
 // The service closed its call notification (answered, declined or missed).
 ipcMain.on('call:ended', (_e, accountId) => {
   if (currentCall && currentCall.accountId === accountId) hideCallPopup();
+  if (callToAnswer === accountId) callToAnswer = null;
 });
 
 // Buttons in the popup.
@@ -1946,6 +2116,13 @@ ipcMain.on('call:action', (_e, action) => {
   if (!call) return;
   if (action === 'answer' || action === 'open') {
     showWindow({ steal: true });
+    if (appLock.isLocked()) {
+      // Answered after unlocking, unless it stopped ringing meanwhile.
+      const until = Date.now() + CALL_POPUP.timeoutMs;
+      callToAnswer = action === 'answer' ? call.accountId : null;
+      afterUnlock = () => send('call-action', { accountId: call.accountId, action: callToAnswer === call.accountId && Date.now() < until ? 'answer' : 'open' });
+      return;
+    }
     send('call-action', { accountId: call.accountId, action });
   } else if (action === 'decline') {
     send('call-action', { accountId: call.accountId, action });
@@ -1986,6 +2163,7 @@ app.whenReady().then(() => {
   // Installed builds take their icon from the app bundle; this covers `npm start`.
   const devIcon = path.join(__dirname, 'assets', 'icon.png');
   if (IS_MAC && !app.isPackaged && fs.existsSync(devIcon)) app.dock.setIcon(devIcon);
+  appLock.start({ inBackground: startHidden });
   buildMenu();
   createWindow();
   createTray();

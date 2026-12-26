@@ -1,0 +1,324 @@
+// Run by lock.test.js: the real app (src/main.js) with a PIN, stand-in pages for
+// the chat sites, and stand-ins for notifications, links and message boxes, which
+// are written down. LOCK_STEP says which of the test's starts this is.
+const Module = require('module');
+const electron = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, session, shell, webContents } = electron;
+const fs = require('fs');
+const path = require('path');
+
+const notes = [];
+class FakeNotification extends require('events') {
+  static isSupported() { return true; }
+  constructor(options) { super(); this.options = options; this.closed = false; notes.push(this); }
+  show() {}
+  close() { this.closed = true; }
+}
+const load = Module._load;
+Module._load = (name, ...rest) => (name === 'electron' ? Object.create(electron, { Notification: { value: FakeNotification } }) : load(name, ...rest));
+
+const CHAT = `<!doctype html><title>Chat</title><body><input id="box" autofocus><script>
+  window.clicked = []; window.pressed = []; window.beat = 0; setInterval(() => beat++, 50);
+  const note = (title, body) => { const n = new Notification(title, { body }); n.onclick = () => clicked.push(title); return n; };
+</script><button aria-label="Answer" onclick="pressed.push('answer')">Answer</button><button aria-label="Decline" onclick="pressed.push('decline')">Decline</button>`;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, check, ms = 10000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const value = await check();
+    if (value) return value;
+    await sleep(50);
+  }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+const errors = [];
+process.on('uncaughtException', (err) => errors.push(String(err.stack)));
+process.on('unhandledRejection', (err) => errors.push(String(err && err.stack)));
+const opened = [];
+shell.openExternal = async (url) => { opened.push(url); };
+// The check for an unused computer runs every 15 seconds; here it is called by hand.
+let checkIdle = null;
+const every = global.setInterval;
+global.setInterval = (fn, ms, ...rest) => {
+  if (ms === 15000) checkIdle = fn;
+  return every(fn, ms, ...rest);
+};
+let idleSeconds = 0;
+const boxes = [];
+dialog.showMessageBox = (_w, options) => new Promise((resolve) => {
+  boxes.push(options.message);
+  options.signal.addEventListener('abort', () => resolve({ response: options.cancelId }));
+});
+let trayMenu = null;
+let trayTip = '';
+Tray.prototype.setContextMenu = (menu) => { trayMenu = menu; };
+Tray.prototype.setToolTip = (text) => { trayTip = text; };
+
+const IDS = ['acc-1', 'acc-2'];
+app.whenReady().then(() => IDS.forEach((id) => {
+  session.fromPartition(`persist:${id}`).protocol.handle('https', () => new Response(CHAT, { headers: { 'content-type': 'text/html' } }));
+}));
+require('../../src/main.js');
+
+const saved = (name) => JSON.parse(fs.readFileSync(path.join(process.env.CHAT_MANAGER_DATA, name), 'utf8'));
+const labels = (menu) => menu.items.flatMap((i) => [i.label, ...(i.submenu ? labels(i.submenu) : [])]).filter(Boolean);
+const items = (menu) => menu.items.flatMap((i) => (i.submenu ? items(i.submenu) : [i])).filter((i) => i.type !== 'separator');
+const lockScreen = () => webContents.getAllWebContents().find((c) => c.getURL().endsWith('/lock.html') && !c.isLoading());
+const mainWindow = () => BrowserWindow.getAllWindows().find((w) => /index\.html$|about:blank/.test(w.webContents.getURL()));
+// The page in front of the person: the window's own, or the lock screen.
+const showing = (win) => win.contentView.webContents?.getURL().split('/').pop() || 'app';
+const page = (id) => webContents.getAllWebContents().find((c) => c.getType() === 'webview' && c.session === session.fromPartition(`persist:${id}`) && !c.isLoading());
+const type = async (pin) => {
+  const c = lockScreen();
+  await c.executeJavaScript(`document.getElementById('pin').value = ${JSON.stringify(pin)}; document.getElementById('unlock').requestSubmit(); 0`, true);
+  await sleep(900);
+};
+const message = () => lockScreen().executeJavaScript(`document.getElementById('message').textContent`);
+
+const STEPS = {
+  async first() {
+    const r = {};
+    const win = await until('the window', mainWindow);
+    const inWindow = (code) => win.webContents.executeJavaScript(code, true);
+    const work = await until('the first account', () => page('acc-1'));
+    await until('the second account', () => page('acc-2'));
+    const inPage = (code, c = work) => c.executeJavaScript(code, true);
+    await sleep(500);
+    r.before = { showing: showing(win), lockItem: labels(Menu.getApplicationMenu()).find((l) => /lock/i.test(l)) };
+
+    // Setting the PIN on the Settings page.
+    Menu.getApplicationMenu().items[0].submenu.items.find((i) => /Set Up App Lock/.test(i.label)).click();
+    await sleep(500);
+    const submit = (...values) => inWindow(`(() => { const f = document.querySelector('.pin-form'); [...f.querySelectorAll('input')].forEach((el, i) => { el.value = ${JSON.stringify(values)}[i]; }); f.requestSubmit(); })()`);
+    const button = (label) => inWindow(`[...document.querySelectorAll('#settings-privacy button')].find((b) => !b.hidden && b.textContent.startsWith('${label}')).click()`);
+    const note = () => inWindow(`document.querySelector('.pin-note').textContent`);
+    await button('Set a PIN');
+    await submit('123', '123');
+    r.short = await note();
+    await submit('1234', '1235');
+    r.mismatch = await note();
+    await submit('1234', '1234');
+    await sleep(500);
+    r.set = await note();
+    await button('Change PIN');
+    await submit('9999', '5678', '5678');
+    await sleep(500);
+    r.changeWrong = await note();
+    r.removeWrong = await inWindow(`api.removePin('0000')`);
+    await submit('1234', '2468', '2468');
+    await sleep(500);
+    r.changed = await note();
+    r.settingsView = await inWindow('api.getSettings()');
+    r.storedKeys = Object.keys(saved('settings.json').appLock);
+    await inWindow(`api.setSetting('lockAtStart', false); Settings.leave()`);
+    await sleep(300);
+
+    // Things that are open when the lock comes on.
+    await inPage(`note('Ann', 'Secret text'); 0`);
+    await inPage(`window.open('https://web.whatsapp.com/pop', '', 'width=300,height=300'); 0`);
+    const popup = await until('the popup', () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/pop')));
+    await inWindow(`setUnread('acc-1', 'title', 3)`);
+    await sleep(500);
+    r.titleOpen = win.getTitle();
+    r.noteOpen = notes.at(-1).options.title;
+    const oldMenu = Menu.getApplicationMenu();
+    const oldTray = trayMenu;
+    r.trayHadNames = labels(oldTray).some((l) => l.includes('Workplace'));
+    win.webContents.openDevTools({ mode: 'detach' });
+    await until('the developer tools', () => win.webContents.isDevToolsOpened());
+
+    oldMenu.items[0].submenu.items.find((i) => /^Lock/.test(i.label)).click();
+    await until('the lock screen', lockScreen);
+    await sleep(700);
+    const state = async () => ({
+      showing: showing(win), title: win.getTitle(), popup: popup.isVisible(), devtools: win.webContents.isDevToolsOpened(),
+      menus: labels(Menu.getApplicationMenu()), tray: labels(trayMenu), tip: trayTip, saved: saved('settings.json').locked,
+    });
+    r.locked = await state();
+    r.oldNoteClosed = notes[0].closed;
+    const beat = await inPage('beat');
+    await sleep(500);
+    r.keepsRunning = (await inPage('beat')) > beat;
+
+    // The keyboard: a page takes the focus and keys are pressed.
+    await inWindow(`document.querySelector('webview.active').focus()`);
+    work.focus();
+    await sleep(200);
+    for (const c of [win.webContents, work]) for (const [keyCode, modifiers] of [['x', []], ['P', ['control']], ['F', ['control']], ['Tab', ['control']], ['I', ['control', 'shift']], ['F10', []]]) {
+      c.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+      if (keyCode === 'x') c.sendInputEvent({ type: 'char', keyCode });
+      c.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+    }
+    await sleep(400);
+    const windowState = () => inWindow(`({ active: activeId, dialogs: document.querySelectorAll('dialog[open]').length, find: document.querySelector('.find:not([hidden]), #find:not([hidden])') !== null,
+      pages: [...document.querySelectorAll('#views > section')].filter((s) => !s.hidden).length, menu: MenuUI.isOpen(), accounts: accounts.map((a) => a.name) })`);
+    r.typed = await inPage(`document.getElementById('box').value`);
+    r.focusBack = lockScreen().isFocused() || !win.isFocused();
+    r.afterKeys = await windowState();
+
+    // Every item of the menus from before, and every function the window has.
+    const files = () => JSON.stringify([saved('accounts.json'), saved('settings.json')]);
+    const filesBefore = files();
+    const zoom = work.getZoomLevel();
+    for (const item of [...items(oldMenu), ...items(oldTray)]) {
+      if (item.role || /Quit|Close Window|Maximize/.test(item.label)) continue; // roles: see devtools below
+      item.click(item, win, {});
+    }
+    win.webContents.openDevTools({ mode: 'detach' }); // as the "Toggle Developer Tools" item does
+    await inWindow(`Promise.allSettled([
+      ...accounts.flatMap((a) => [api.wipe(a.id), api.googleSignIn(a.id)]),
+      api.save([]), api.save(accounts.map((a) => ({ ...a, name: 'Changed' }))),
+      api.exportBackup(), api.chooseBackup(), api.restoreBackup({ settings: true }), api.setPin('2468', '0000'), api.removePin('2468'),
+      ...['setTheme', 'checkUpdates', 'startUpdate', 'restartToUpdate', 'skipUpdate', 'updateNotes', 'shareApp', 'micSilent', 'sleepExplained'].map((f) => api[f]('dark')),
+      api.setMuteAll(true), api.copyText('stolen'), api.openLink('https://elsewhere.example/'), api.setSetting('lockOnSleep', false), api.setSetting('muteAll', true),
+      api.renameWorkHoursGroup('a', 'b'), api.runMenuItem('File/Add Account'),
+    ].map((p) => Promise.resolve(p))).then((all) => all.map((x) => x.status))`);
+    await sleep(700);
+    r.refused = { files: files() === filesBefore, opened, boxes: [...boxes], state: await windowState(), zoom: work.getZoomLevel() === zoom, devtools: win.webContents.isDevToolsOpened(), showing: showing(win) };
+    r.savesMutes = await inWindow(`api.save(accounts.map((a) => ({ ...a, mutedUntil: 0 }))).then(() => 'saved', () => 'refused')`);
+
+    // Another start, the Dock and the tray bring up the lock screen.
+    win.hide();
+    app.emit('second-instance');
+    app.emit('activate');
+    trayMenu.items[0].click();
+    await sleep(300);
+    r.shownAgain = { visible: win.isVisible(), showing: showing(win), popup: popup.isVisible() };
+    popup.show();
+    await sleep(200);
+    r.popupForced = popup.isVisible();
+    await inPage(`window.open('https://web.whatsapp.com/late', '', 'width=300,height=300'); 0`);
+    const late = await until('the late popup', () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/late')));
+    await sleep(300);
+    r.latePopup = late.isVisible();
+
+    // Messages: one from a chat with Reply, one from a page that shows its own.
+    const from = notes.length;
+    await inPage(`note('Ann', 'More secrets'); 0`);
+    await until('its notification', () => notes.length > from);
+    r.note = notes.at(-1).options;
+    r.inbox = await inWindow(`inbox.all().some((e) => e.body === 'More secrets')`);
+    notes.at(-1).emit('reply', { reply: 'sent while locked' });
+    notes.at(-1).emit('click');
+    await sleep(300);
+    r.afterNoteClick = { showing: showing(win), clicked: await inPage('clicked') };
+
+    // A call.
+    await inPage(`window.ring = new Notification('Ann', { body: 'Incoming video call' }); 0`);
+    const callWin = await until('the call popup', () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/call.html') && w.isVisible()));
+    await sleep(500);
+    const callText = () => callWin.webContents.executeJavaScript(`document.body.innerText + '|' + document.title`);
+    r.callLocked = await callText();
+    const press = (id) => callWin.webContents.executeJavaScript(`document.getElementById('${id}').click()`).catch(() => {});
+    await press('decline');
+    await sleep(600);
+    r.declined = await inPage('pressed');
+    await inPage(`window.ring = new Notification('Ann', { body: 'Incoming video call' }); 0`);
+    await sleep(500);
+    await press('answer');
+    await sleep(600);
+    r.answeredWhileLocked = { pressed: await inPage('pressed'), showing: showing(win) };
+
+    // Unlocking.
+    await type('12');
+    r.tooShort = saved('settings.json').lockTries || null;
+    await type('1234');
+    r.wrong = { message: await message(), showing: showing(win), tries: saved('settings.json').lockTries.count };
+    await type('٢٤٦٨');
+    await sleep(700);
+    r.unlocked = { ...(await state()), pressed: await inPage('pressed'), active: (await windowState()).active };
+    delete r.unlocked.menus;
+    r.menuBack = labels(Menu.getApplicationMenu()).some((l) => l.includes('Workplace'));
+    r.lateShown = late.isVisible();
+    popup.destroy();
+    late.destroy();
+
+    // A page of a service without Reply, and a click that waits for the PIN.
+    electron.powerMonitor.emit('lock-screen');
+    await sleep(500);
+    r.lockedBySystem = showing(win);
+    await inPage(`note('Bob', 'Hidden'); 0`, page('acc-2'));
+    await sleep(400);
+    r.secondNote = notes.at(-1).options.body;
+    notes.at(-1).emit('click');
+    await type('2468');
+    await sleep(500);
+    r.wentToChat = { active: (await windowState()).active, clicked: await inPage('clicked', page('acc-2')) };
+
+    // Nobody uses the computer: it locks, but not during a call.
+    electron.powerMonitor.getSystemIdleTime = () => idleSeconds;
+    await inWindow(`api.setSetting('lockAfter', '5')`);
+    await sleep(200);
+    const idle = async (seconds, call) => {
+      idleSeconds = seconds;
+      await inPage(`window.__chatMgrInCall = () => ${call}; 0`);
+      await checkIdle();
+      return showing(win);
+    };
+    r.idle = [await idle(200, false), await idle(400, true), await idle(400, false)];
+    idleSeconds = 0;
+    await sleep(500);
+    await type('2468');
+    // Closed to the tray.
+    await inWindow(`api.setSetting('lockOnHide', true)`);
+    await sleep(200);
+    win.close();
+    await sleep(500);
+    r.closedToTray = showing(win);
+    app.emit('activate');
+    await type('2468');
+    await inWindow(`api.setSetting('lockOnHide', false); api.setSetting('savedReplies', [{ title: 'Rates', text: 'PRIVATE-REPLY' }]); activate('acc-1')`);
+    await sleep(300);
+
+    // A message box that is open is closed; one that comes meanwhile waits.
+    const answer = inWindow(`api.googleSignIn('acc-1')`);
+    await sleep(300);
+    win.webContents.focus();
+    page('acc-1').sendInputEvent({ type: 'keyDown', keyCode: 'L', modifiers: ['control'] });
+    await sleep(500);
+    r.shortcut = showing(win);
+    r.boxClosed = await Promise.race([answer, sleep(1000).then(() => 'open')]);
+
+    // Wrong tries, up to the wait.
+    for (let i = 0; i < 5; i++) await type(`000${i}`);
+    r.wait = { message: await message(), tries: saved('settings.json').lockTries.count, disabled: await lockScreen().executeJavaScript(`document.getElementById('pin').disabled`) };
+    r.rightButWaiting = await lockScreen().executeJavaScript(`lock.unlock('2468')`);
+    r.stillLocked = showing(win);
+    return r;
+  },
+
+  // Locked when it was closed, though "Lock when InboxHub starts" is off.
+  async second() {
+    const r = {};
+    const win = await until('the window', () => mainWindow());
+    await until('the lock screen', lockScreen);
+    await until('it to be shown', () => win.isVisible());
+    await until('the accounts', () => page('acc-1') && page('acc-2'));
+    r.start = { showing: showing(win), title: win.getTitle(), menus: labels(Menu.getApplicationMenu()), tray: labels(trayMenu) };
+    r.waitKept = (await lockScreen().executeJavaScript(`lock.unlock('2468')`)).waitMs > 0;
+    await sleep(500);
+    await page('acc-1').executeJavaScript(`note('Ann', 'After a restart'); localStorage.setItem('login', 'yes'); 0`);
+    await sleep(500);
+    r.note = notes.at(-1).options.body;
+    r.wrongWord = await lockScreen().executeJavaScript(`lock.reset('yes')`);
+    r.accountsBefore = saved('accounts.json').length;
+    const replyKept = () => ['settings.json', 'settings.json.bak'].filter((f) => JSON.stringify(saved(f)).includes('PRIVATE-REPLY')).length;
+    r.replyBefore = replyKept() > 0;
+    // Forgot the PIN.
+    await lockScreen().executeJavaScript(`document.getElementById('forgot').click(); document.getElementById('confirm').value = 'remove';
+      document.getElementById('confirm').dispatchEvent(new Event('input')); document.getElementById('reset').requestSubmit(); 0`);
+    await until('the reset', () => showing(win) === 'app', 15000);
+    await until('the start screen', () => win.webContents.executeJavaScript(`typeof accounts !== 'undefined' && !document.getElementById('add-page').hidden`).catch(() => false));
+    r.reset = { replies: replyKept(), accounts: saved('accounts.json'), backup: saved('accounts.json.bak'), pin: 'appLock' in saved('settings.json'), locked: 'locked' in saved('settings.json'),
+      webviews: webContents.getAllWebContents().filter((c) => c.getType() === 'webview').length };
+    const probe = new BrowserWindow({ show: false, webPreferences: { partition: 'persist:acc-1' } });
+    await probe.loadURL('https://web.whatsapp.com/');
+    r.reset.login = await probe.webContents.executeJavaScript(`localStorage.getItem('login')`);
+    return r;
+  },
+};
+
+app.whenReady().then(STEPS[process.env.LOCK_STEP]).then((r) => ({ ...r, errors }), (err) => ({ error: String(err && err.stack), errors })).then((result) => {
+  process.stdout.write(`\nRESULT ${JSON.stringify(result)}\n`, () => app.exit(0));
+});

@@ -56,8 +56,9 @@ const Settings = (() => {
     refresh();
   }
 
-  async function open() {
-    if (isOpen()) return;
+  // section: the id of a section to go to.
+  async function open(section) {
+    if (isOpen()) return goTo(section);
     MenuUI.close();
     closeAddPage();
     closeInbox();
@@ -70,6 +71,14 @@ const Settings = (() => {
     page.scrollTop = 0;
     heading.focus();
     update(await window.api.getSettings());
+    goTo(section);
+  }
+
+  function goTo(section) {
+    const el = typeof section === 'string' && document.getElementById(`settings-${section}`);
+    if (!el) return;
+    el.scrollIntoView();
+    el.querySelector('button, input')?.focus({ preventScroll: true });
   }
 
   // Hides the page; whoever calls this shows something else.

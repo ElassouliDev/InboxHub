@@ -1625,6 +1625,10 @@ window.api.on('notify-reply', ({ accountId, id, load, text }) => {
   if (noteReplies.size > 20) noteReplies.delete(noteReplies.keys().next().value);
   try { views[accountId]?.send('chat-mgr:notify-reply', { id, load, text }); } catch {}
 });
+// Unlocked (app-lock.js): carry on typing in the account that is open.
+window.api.on('unlocked', () => {
+  if (!isPageOpen() && !document.querySelector('dialog[open]')) views[activeId]?.focus();
+});
 window.api.on('reload-current', () => activeId && views[activeId]?.reload());
 
 // ---------- boot ----------

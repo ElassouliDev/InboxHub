@@ -30,7 +30,7 @@ const asked = [];
 let menu = null;
 let answer = 0; // the button pressed: 0 Allow, 1 Block, 2 Not Now
 shell.openExternal = async (url) => { opened.push(url); };
-dialog.showMessageBox = async (_w, options) => { asked.push(options.message); return { response: answer }; };
+dialog.showMessageBox = async (_w, options) => { asked.push(options.message); if (/screen/.test(options.message)) await sleep(1200); return { response: answer }; };
 Menu.prototype.popup = function () { menu = this; };
 require('../../src/main.js');
 
