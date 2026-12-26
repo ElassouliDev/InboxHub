@@ -39,7 +39,7 @@ async function openApp(t, dir) {
 test('keys switch accounts from inside a page, and Slack keeps its Ctrl+K', { timeout: 60000 }, async (t) => {
   const { win, state, becomes } = await openApp(t, dataFolder(t).dir);
   const slack = await win.page('app.slack.com');
-  await until('the page to load', () => slack.run(`document.readyState === 'complete' && Boolean(window.keys)`));
+  await slack.drawn();
   await slack.run(`document.querySelector('textarea').focus()`);
 
   await slack.press('k', 'KeyK', 75, MOD);
@@ -57,6 +57,7 @@ test('keys switch accounts from inside a page, and Slack keeps its Ctrl+K', { ti
   await slack.press('Tab', 'Tab', 9, CTRL);
   await becomes('the next account', (s) => s.active === 'acc-2');
   const mail = await win.page('mail.google.com');
+  await mail.drawn();
   if (IS_MAC) await mail.press('p', 'KeyP', 80, MOD);
   else await mail.press('k', 'KeyK', 75, MOD);
   await becomes('the switcher', (s) => s.open);
@@ -67,6 +68,7 @@ test('keys switch accounts from inside a page, and Slack keeps its Ctrl+K', { ti
 
   const chat = await win.page('web.whatsapp.com');
   await until('its notice to go', () => win.run(`!document.querySelector('.waking')`));
+  await chat.drawn();
   await chat.press('Tab', 'Tab', 9, CTRL | SHIFT);
   await becomes('the account before', (s) => s.active === 'acc-2');
 });
