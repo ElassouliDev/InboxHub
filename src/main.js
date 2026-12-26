@@ -4,6 +4,7 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { SERVICES, SIGN_IN_HOSTS, SHARE } = require('./services');
 const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
+const { createStore, isAccountList, isObject, rebuildAccounts } = require('./storage');
 const { findUpdate, downloadUpdate } = require('./updates');
 const { spawn, execFile } = require('child_process');
 
@@ -59,7 +60,8 @@ if (!app.requestSingleInstanceLock()) {
 // logged-in sessions over so nobody has to scan QR codes again.
 function migrateFromOldName() {
   const target = app.getPath('userData');
-  if (fs.existsSync(path.join(target, 'accounts.json'))) return;
+  // With only the backup left, the accounts come back from that (storage.js).
+  if (['accounts.json', 'accounts.json.bak'].some((f) => fs.existsSync(path.join(target, f)))) return;
   for (const old of ['Multi WhatsApp', 'multi-whatsapp']) {
     const src = path.join(app.getPath('appData'), old);
     if (!fs.existsSync(path.join(src, 'accounts.json'))) continue;
@@ -101,27 +103,27 @@ const DATA = app.getPath('userData');
 const STORE = path.join(DATA, 'accounts.json');
 const SETTINGS = path.join(DATA, 'settings.json');
 
-function readJson(file, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJson(file, value) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2));
-}
+const accountStore = createStore(STORE, isAccountList);
+const settingsStore = createStore(SETTINGS, isObject);
 
 function loadAccounts() {
-  const accounts = readJson(STORE, null);
-  if (!accounts) return [{ id: 'acc-' + Date.now(), name: 'Account 1', color: '#25D366', service: 'whatsapp', mutedUntil: 0 }];
+  const firstRun = () => [{ id: 'acc-' + Date.now(), name: 'Account 1', color: '#25D366', service: 'whatsapp', mutedUntil: 0 }];
+  const accounts = accountStore.load(firstRun, () => {
+    const rebuilt = rebuildAccounts(path.join(DATA, 'Partitions'));
+    return rebuilt.length ? rebuilt : firstRun();
+  });
   return accounts.map((a) => ({ service: 'whatsapp', mutedUntil: 0, ...a }));
 }
 
-const settings = readJson(SETTINGS, {});
-const saveSettings = () => writeJson(SETTINGS, settings);
+const settings = settingsStore.load(() => ({}));
+function saveSettings() {
+  try {
+    settingsStore.save(settings);
+  } catch (err) {
+    // The choice still applies until the app quits.
+    console.error('Could not save settings:', err);
+  }
+}
 
 // ---------- theme ----------
 // nativeTheme drives prefers-color-scheme for our sidebar and for the
@@ -1262,7 +1264,7 @@ ipcMain.handle('accounts:load', () => {
 
 ipcMain.handle('accounts:save', (_e, accounts) => {
   accounts.forEach((a) => configurePartition(`persist:${a.id}`, a.service));
-  writeJson(STORE, accounts);
+  accountStore.save(accounts);
 });
 
 ipcMain.handle('accounts:wipe', async (_e, id) => {
