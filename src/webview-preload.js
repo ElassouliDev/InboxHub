@@ -489,27 +489,58 @@ ipcRenderer.on('chat-mgr:notify-reply', (_e, { id, text }) => {
   window.postMessage({ __chatMgrHost: { notifyReply: { id: id | 0, text: String(text || '').slice(0, 4000) } } }, '*');
 });
 
+// Find in page (find.js) takes the caret out of the message box while it
+// highlights its matches. Remember where it was, and put it back at the end.
+let caretBeforeFind = null;
+ipcRenderer.on('chat-mgr:find', (_e, state) => {
+  const selection = window.getSelection();
+  const active = document.activeElement;
+  if (state === 'start') {
+    caretBeforeFind = active && active !== document.body
+      ? { el: active, range: active.isContentEditable && selection.rangeCount ? selection.getRangeAt(0).cloneRange() : null }
+      : null;
+    return;
+  }
+  const { el, range } = caretBeforeFind || {};
+  caretBeforeFind = null;
+  // Gone (another chat is open), or you have clicked somewhere else since.
+  if (!el || !el.isConnected || (active && active !== document.body && active !== el)) return;
+  el.focus({ preventScroll: true });
+  if (range && el.contains(range.startContainer)) {
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+});
+
 // Answer or Decline from the call popup: press the service's own button.
 // Labels cover WhatsApp, Telegram, Teams, Messenger, Slack and Discord in
 // English and Arabic. If no button turns up within a few seconds, the window
 // shows the account so the call can be handled there.
-const CALL_BUTTONS = {
-  answer: /^(accept|answer|join|pick up|قبول|رد|الرد|انضمام)\b/i,
-  decline: /^(decline|reject|ignore|dismiss call|end call|hang up|رفض|تجاهل|إنهاء)\b/i,
-};
+// A label counts when it starts with one of these words, whole: \b only knows
+// Latin letters, so the end of a word is checked by hand, and vowel marks may
+// follow it ("ردّ"). "رد" is also Reply, so "رد على" counts only for a call.
+function callButtonMatch(action, label) {
+  const WORDS = {
+    answer: 'accept|answer|join|pick up|قبول|الرد|رد(?! على (?!(?:ال)?(?:مكالمة|اتصال)))|انضمام',
+    decline: 'decline|reject|ignore|dismiss call|end call|hang up|رفض|تجاهل|إنهاء',
+  }[action];
+  return Boolean(WORDS) && new RegExp(`^(?:${WORDS})\\p{M}*(?![\\p{L}\\p{M}\\p{N}_])`, 'iu').test(String(label || '').trim());
+}
 
 function findCallButton(action) {
-  const re = CALL_BUTTONS[action];
-  const candidates = document.querySelectorAll('button, [role="button"]');
-  for (const el of candidates) {
-    const label = (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim();
-    if (re.test(label) && el.getClientRects().length > 0) return el;
+  let reply = null;
+  for (const el of document.querySelectorAll('button, [role="button"]')) {
+    const label = el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent;
+    if (!callButtonMatch(action, label) || !el.getClientRects().length) continue;
+    // A bare "رد" may be a message's Reply button: only if nothing else fits.
+    if (!/^\s*ردّ?\s*$/.test(label)) return el;
+    reply ||= el;
   }
-  return null;
+  return reply;
 }
 
 ipcRenderer.on('chat-mgr:call-action', (_e, action) => {
-  if (!CALL_BUTTONS[action]) return;
+  if (action !== 'answer' && action !== 'decline') return;
   const started = Date.now();
   const tryPress = () => {
     const el = findCallButton(action);

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, Notification, clipboard, systemPreferences, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, screen, dialog, Notification, clipboard, systemPreferences, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -6,6 +6,10 @@ const { SERVICES, SIGN_IN_HOSTS, SHARE } = require('./services');
 const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
 const { createStore, isAccountList, isObject, rebuildAccounts } = require('./storage');
 const { findUpdate, downloadUpdate } = require('./updates');
+const { attachChatMenu } = require('./chat-menu');
+const { setUpSpelling } = require('./spelling');
+const { findShortcut } = require('./find-keys');
+const { createScreenShare } = require('./screen-share');
 const { spawn, execFile } = require('child_process');
 
 const APP_NAME = 'InboxHub';
@@ -199,6 +203,7 @@ const startHidden = process.argv.includes('--hidden') || (IS_MAC && app.getLogin
 
 // Which service each account session belongs to, for the link rules below.
 const serviceBySession = new Map();
+const accountBySession = new Map(); // session -> account id
 
 // Google refuses to sign in inside apps ("This browser or app may not be
 // secure"), for Gmail and Google Chat and for "Continue with Google" on
@@ -513,14 +518,31 @@ async function confirmMediaReset() {
   if (response === 0) resetMediaAccessAndRestart();
 }
 
+// Screen sharing in calls: a picker, saying which account asks (screen-share.js).
+const screenShare = createScreenShare({
+  account: (ses) => status.accounts.find((a) => a.id === accountBySession.get(ses)),
+  ownSite: (ses, origin) => onHost(origin, (serviceBySession.get(ses) || {}).hosts || []),
+  bringUp: (parent) => {
+    if (parent === win) return showWindow({ steal: true });
+    if (parent.isMinimized()) parent.restore();
+    parent.show();
+  },
+});
+
 function configurePartition(partition, service) {
   const ses = session.fromPartition(partition);
   serviceBySession.set(ses, SERVICES[service] || SERVICES.whatsapp);
+  accountBySession.set(ses, partition.replace(/^persist:/, ''));
+  setUpSpelling(ses, { preferred: app.getPreferredSystemLanguages(), isMac: IS_MAC });
   ses.setUserAgent(CHROME_UA);
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
     // whatsapp://, tg://, fb-messenger:// and mailto: links ask to open another app.
     if (permission === 'openExternal' && wc && details && details.externalURL && offerShare(wc, details.externalURL)) return cb(false);
     if (!ALLOWED_PERMISSIONS.has(permission)) return cb(false);
+    if (permission === 'display-capture') {
+      screenShare.allow(wc, details).then(cb, () => cb(false));
+      return;
+    }
     // Microphone and camera also need macOS's own permission for InboxHub.
     if (permission === 'media' && IS_MAC) {
       macMediaAccess((details && details.mediaTypes) || []).then(cb, () => cb(false));
@@ -534,20 +556,8 @@ function configurePartition(partition, service) {
   ses.webRequest.onBeforeRequest({ urls: ['https://accounts.google.com/*'] }, (details, callback) => {
     holdForBrowserSignIn(ses, details).then(callback, () => callback({}));
   });
-  // Screen sharing in calls. On macOS 15+ the system picker lets you choose a
-  // window or screen; elsewhere the main screen is shared.
-  ses.setDisplayMediaRequestHandler(
-    (_request, callback) => {
-      desktopCapturer
-        .getSources({ types: ['screen'] })
-        .then((sources) => {
-          if (!sources.length) return callback({});
-          callback(IS_WIN ? { video: sources[0], audio: 'loopback' } : { video: sources[0] });
-        })
-        .catch(() => callback({}));
-    },
-    { useSystemPicker: true },
-  );
+  // On macOS 15+ the system's own picker asks instead, and this isn't called.
+  ses.setDisplayMediaRequestHandler(screenShare.give, { useSystemPicker: true });
 }
 
 function createWindow() {
@@ -985,6 +995,44 @@ function refreshAccountMenu() {
   buildMenu();
 }
 
+// The usual Edit menu, plus find in page. In a chat page the keys are caught
+// earlier (watchFindKeys); these entries answer them everywhere else.
+function editMenuItems() {
+  const find = (action) => (_item, focused) => {
+    // A call or sign-in window has no find bar.
+    if (!focused || focused === win) send('find', action);
+  };
+  return [
+    { role: 'undo' }, { role: 'redo' },
+    { type: 'separator' },
+    { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
+    ...(IS_MAC ? [{ role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }] : [{ role: 'delete' }, { type: 'separator' }, { role: 'selectAll' }]),
+    { type: 'separator' },
+    { label: 'Find in Page…', accelerator: 'CmdOrCtrl+F', click: find('open') },
+    { label: 'Find Next', accelerator: IS_MAC ? 'Cmd+G' : 'F3', click: find('next') },
+    { label: 'Find Previous', accelerator: IS_MAC ? 'Cmd+Shift+G' : 'Shift+F3', click: find('previous') },
+    ...(IS_MAC
+      ? [
+          { type: 'separator' },
+          { label: 'Substitutions', submenu: [{ role: 'showSubstitutions' }, { type: 'separator' }, { role: 'toggleSmartQuotes' }, { role: 'toggleSmartDashes' }, { role: 'toggleTextReplacement' }] },
+          { label: 'Speech', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
+        ]
+      : []),
+  ];
+}
+
+// Slack, Discord, Gmail, WhatsApp and others use Ctrl/Cmd+F for their own
+// search. Here the app's find wins, so the same keys do the same thing in every
+// account; the services' search stays a click away on their page.
+function watchFindKeys(contents) {
+  contents.on('before-input-event', (e, input) => {
+    const action = findShortcut(input, IS_MAC);
+    if (!action) return;
+    e.preventDefault(); // neither the page nor the menu gets the key as well
+    send('find', action);
+  });
+}
+
 function buildMenu() {
   const template = [
     ...(IS_MAC
@@ -1013,7 +1061,7 @@ function buildMenu() {
         ...(IS_MAC ? [] : [{ label: 'Quit', accelerator: 'Ctrl+Q', click: () => app.quit() }]),
       ],
     },
-    { role: 'editMenu' },
+    { role: 'editMenu', submenu: editMenuItems() },
     {
       label: 'Accounts',
       submenu: [
@@ -1177,6 +1225,7 @@ const CALL_NETWORK_POLICY = 'default_public_and_private_interfaces';
 app.on('web-contents-created', (_e, contents) => {
   contents.setWebRTCIPHandlingPolicy(CALL_NETWORK_POLICY);
   watchForGoogleRefusal(contents);
+  attachChatMenu(contents, { isChat: () => serviceBySession.has(contents.session), sessions: () => serviceBySession.keys() });
   if (contents.getType() === 'window') {
     // Keep background accounts fully awake so their messages and calls arrive on time.
     contents.on('will-attach-webview', (_ev, webPreferences) => {
@@ -1207,6 +1256,7 @@ app.on('web-contents-created', (_e, contents) => {
     return;
   }
   if (contents.getType() !== 'webview') return;
+  watchFindKeys(contents);
   const svc = () => serviceBySession.get(contents.session);
 
   // Links that open a new window go to the default browser, except sign-in
