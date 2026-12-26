@@ -83,7 +83,7 @@ const Settings = (() => {
   // Back to the account that was open before, or to the start screen without any.
   function leave() {
     if (!isOpen()) return;
-    if (accounts.length) activate(views[activeId] ? activeId : accounts[0].id);
+    if (accounts.length) activate(accounts.some((a) => a.id === activeId) ? activeId : accounts[0].id);
     else openAddPage();
   }
 

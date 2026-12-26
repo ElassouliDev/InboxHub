@@ -31,6 +31,7 @@ const cleanName = (v) => (typeof v === 'string' ? [...v.replace(/[\u0000-\u001f\
 const ACCOUNT_OPTIONS = {
   color: (v, { service }) => (/^#[0-9a-f]{6}$/i.test(v) ? v : SERVICES[service].color),
   group: (v) => cleanName(v) || undefined,
+  sleep: (v) => (v === true ? true : undefined),
   // Still muted, for good or until a time that hasn't passed.
   mutedUntil: (v, { now }) => (v === MUTE_FOREVER || (Number.isFinite(v) && v > now) ? v : 0),
 };

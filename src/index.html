@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="inbox.css" />
   <link rel="stylesheet" href="menus.css" />
   <link rel="stylesheet" href="find.css" />
+  <link rel="stylesheet" href="switcher.css" />
 </head>
 <body>
   <!-- title bar: the menus are filled in by titlebar.js, the system draws the window buttons -->
@@ -146,6 +147,13 @@
       <button type="button" id="share-cancel">Cancel</button>
     </div>
   </dialog>
+  <!-- Quick switcher: Ctrl/Cmd+P -->
+  <dialog id="switcher" class="switcher" aria-label="Switch account">
+    <input id="switcher-input" type="text" role="combobox" aria-expanded="true" aria-controls="switcher-list" aria-autocomplete="list"
+      aria-label="Search accounts" placeholder="Go to account…" autocomplete="off" spellcheck="false" />
+    <div id="switcher-list" role="listbox" aria-label="Accounts"></div>
+    <p id="switcher-empty" class="switcher-empty" role="status" hidden>No account matches your search.</p>
+  </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
 
   <!-- Help & contact -->
@@ -230,6 +238,9 @@
   <script src="inbox-book.js"></script>
   <script src="inbox.js"></script>
   <script src="find.js"></script>
+  <script src="account-switching.js"></script>
+  <script src="sleep.js"></script>
+  <script src="switcher.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

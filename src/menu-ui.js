@@ -25,6 +25,8 @@ const MenuUI = (() => {
     bottom: svg('<path d="M12 4v11.5M6.5 10l5.5 5.5 5.5-5.5M5 19.5h14"/>'),
     signIn: svg('<path d="M13.5 4.5h4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-4M4 12h10.5m-4-4 4 4-4 4"/>'),
     remove: svg('<path d="M4.5 7h15M9.5 7V4.5h5V7m3.5 0-.8 11.6a1.5 1.5 0 0 1-1.5 1.4H8.3a1.5 1.5 0 0 1-1.5-1.4L6 7m4 4v5m4-5v5"/>'),
+    sleep: svg('<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/>'),
+    wake: svg('<circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/>'),
     add: svg('<path d="M12 5v14M5 12h14"/>'),
     fold: svg('<path d="m6 15 6-6 6 6"/>'),
     unfold: svg('<path d="m6 9 6 6 6-6"/>'),

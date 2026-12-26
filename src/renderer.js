@@ -320,13 +320,13 @@ function renderTabs() {
     const muted = isMuted(acc);
     const b = document.createElement('div');
     b.className = 'tab' + (acc.id === activeId && !isPageOpen() ? ' active' : '') + (muted ? ' muted' : '') +
-      (loadProblem[acc.id] ? ' problem' : '');
+      (loadProblem[acc.id] ? ' problem' : '') + (asleep.has(acc.id) ? ' asleep' : '');
     b.dataset.id = acc.id;
     b.setAttribute('role', 'button');
     b.tabIndex = 0;
     b.style.background = acc.color;
     const keys = i < 9 ? `  (${mod}${i + 1})` : '';
-    b.title = `${acc.name} · ${serviceName(acc)}${acc.group ? ' · ' + acc.group : ''}${keys}${quietLabel(acc) && '\n' + quietLabel(acc)}\nDrag to reorder or into a group`;
+    b.title = `${acc.name} · ${serviceName(acc)}${acc.group ? ' · ' + acc.group : ''}${keys}${quietLabel(acc) && '\n' + quietLabel(acc)}${asleep.has(acc.id) ? '\nAsleep: no messages or calls until you open it' : ''}\nDrag to reorder or into a group`;
     b.append(initials(acc.name));
 
     const kind = document.createElement('span');
@@ -340,6 +340,12 @@ function renderTabs() {
       m.className = 'mute-mark';
       m.innerHTML = BELL_OFF; // static SVG defined above
       b.appendChild(m);
+    }
+    if (asleep.has(acc.id)) {
+      const z = document.createElement('span');
+      z.className = 'sleep-mark';
+      z.innerHTML = MOON; // static SVG from sleep.js
+      b.appendChild(z);
     }
 
     const badge = document.createElement('span');
@@ -633,6 +639,7 @@ function paintProblem(acc) {
 }
 
 function reportProblem(acc, kind, detail = '') {
+  if (!views[acc.id]) return; // put to sleep or removed meanwhile
   const p = (loadProblem[acc.id] ||= { tries: 0 });
   p.kind = kind;
   p.detail = detail;
@@ -727,14 +734,15 @@ window.addEventListener('offline', () => {
   });
 });
 
-function createView(acc) {
+function createView(acc, url = serviceOf(acc).url) {
   const svc = serviceOf(acc);
   const wv = document.createElement('webview');
   wv.setAttribute('partition', `persist:${acc.id}`);
   wv.setAttribute('useragent', userAgent);
   wv.setAttribute('preload', webviewPreload);
   wv.setAttribute('allowpopups', '');
-  wv.src = svc.url;
+  wv.src = url;
+  lastUsed[acc.id] = Date.now();
   quietUntil[acc.id] = Date.now() + LOAD_QUIET_MS;
   wv.addEventListener('did-navigate', () => { quietUntil[acc.id] = Date.now() + LOAD_QUIET_MS; });
   // The page that held the notifications is gone.
@@ -752,7 +760,7 @@ function createView(acc) {
     wv.addEventListener('console-message', (e) => {
       if (svc.reloadOn.test(e.message) && retries < 3) {
         retries += 1;
-        setTimeout(() => wv.reload(), 1500);
+        setTimeout(() => { if (views[acc.id] === wv) wv.reload(); }, 1500);
       }
     });
     wv.addEventListener('did-navigate', (e) => {
@@ -761,10 +769,11 @@ function createView(acc) {
   }
   if (svc.unread.includes('title')) {
     wv.addEventListener('page-title-updated', (e) => {
-      setUnread(acc.id, 'title', unreadFromTitle(svc, e.title));
+      if (views[acc.id] === wv) setUnread(acc.id, 'title', unreadFromTitle(svc, e.title));
     });
   }
   wv.addEventListener('ipc-message', (e) => {
+    if (views[acc.id] !== wv) return; // put to sleep or removed meanwhile
     if (e.channel === 'notification-click') {
       inboxOpened(acc.id, e.args[0]);
       window.api.focusWindow();
@@ -826,12 +835,17 @@ function createView(acc) {
   views[acc.id] = wv;
 }
 
-function activate(id) {
-  if (!views[id]) return;
+// delayWake: when passing through accounts, a sleeping one wakes only if you stop at it.
+function activate(id, { delayWake = false } = {}) {
+  if (!views[id] && !asleep.has(id)) return;
   closeAddPage();
   Settings.close();
   closeInbox();
+  const previousId = activeId;
   activeId = id;
+  recentIds = SWITCHING.touchRecent(recentIds, id);
+  window.api.accountShown(id);
+  sleepOnSwitch(id, previousId, delayWake);
   // Showing an account unfolds its group.
   const acc = accounts.find((a) => a.id === id);
   if (acc && acc.group && collapsedGroups.delete(acc.group)) saveCollapsed();
@@ -1019,7 +1033,7 @@ function closeAddPage() {
 function leaveAddPage() {
   if (!accounts.length) return;
   closeAddPage();
-  activate(views[activeId] ? activeId : accounts[0].id);
+  activate(accounts.some((a) => a.id === activeId) ? activeId : accounts[0].id);
 }
 
 async function confirmAdd() {
@@ -1078,6 +1092,8 @@ async function removeAccount(id) {
   delete lastShake[id];
   delete toldQuiet[id];
   inboxRemoveAccount(id);
+  forgetSleep(id);
+  recentIds = recentIds.filter((r) => r !== id);
   accounts = accounts.filter((a) => a.id !== id);
   await window.api.wipe(id);
   await persist();
@@ -1152,7 +1168,7 @@ function openMenu(e, id) {
       label: 'Reload',
       icon: 'reload',
       accel: acc.id === activeId ? (platform === 'darwin' ? '⌘R' : 'Ctrl+R') : '',
-      run: () => views[acc.id]?.reload(),
+      run: () => (views[acc.id] ? views[acc.id].reload() : wakeView(acc.id)),
     },
     {
       label: 'Rename…',
@@ -1185,6 +1201,7 @@ function openMenu(e, id) {
         ...(acc.group ? [{ label: `Remove from \u201c${acc.group}\u201d`, icon: 'ungroup', run: () => setGroup(acc, '') }] : []),
       ],
     },
+    ...sleepMenuItems(acc),
     moveMenuItem(at > 0, at < last, {
       toUp: () => moveAccount(acc.id, block[at - 1].id, false),
       toTop: () => moveAccount(acc.id, block[0].id, false),
@@ -1199,7 +1216,9 @@ function openMenu(e, id) {
       run: async () => {
         const result = await window.api.googleSignIn(acc.id);
         // Start the account over, now signed in to Google.
-        if (result === 'signed-in') views[acc.id]?.loadURL(serviceOf(acc).url);
+        if (result !== 'signed-in') return;
+        if (views[acc.id]) views[acc.id].loadURL(serviceOf(acc).url);
+        else wakeView(acc.id);
       },
     },
     SEPARATOR,
@@ -1270,7 +1289,7 @@ const shareCopyText = (share) => SHARE.shareText(share) || share.to || '';
 function shareTarget(acc, share) {
   const build = SHARE.SHARE_TO[acc.service];
   let origin = '';
-  try { origin = new URL(views[acc.id].getURL()).origin; } catch {}
+  try { origin = new URL(views[acc.id].getURL()).origin; } catch {} // none while it sleeps
   return build ? build(share, origin) : '';
 }
 
@@ -1354,16 +1373,19 @@ function openSharePicker(share) {
 
 function shareWith(acc, share) {
   shareDlg.close();
+  const target = shareTarget(acc, share);
+  const wasAsleep = asleep.has(acc.id);
+  if (wasAsleep) wakeView(acc.id, target || undefined); // loads the message straight away
   const wv = views[acc.id];
   if (!wv) return;
   activate(acc.id);
   window.api.focusWindow();
-  const target = shareTarget(acc, share);
   if (!target) {
     window.api.copyText(shareCopyText(share));
     toast(`Message copied. Open a chat in ${acc.name} and paste it (${platform === 'darwin' ? '⌘V' : 'Ctrl+V'}).`);
     return;
   }
+  if (wasAsleep) return;
   let now = '';
   try { now = wv.getURL(); } catch {}
   const strip = (u) => u.split('#')[0];
@@ -1558,8 +1580,9 @@ window.api.on('switch-index', (i) => accounts[i] && activate(accounts[i].id));
 window.api.on('switch-to', (id) => activate(id));
 // Answer / Decline / Open from the call popup.
 window.api.on('call-action', ({ accountId, action }) => {
-  if (!views[accountId]) return;
+  // A sleeping account wakes and shows itself, but the call popup's button has nothing to press there.
   if (action === 'answer' || action === 'open') activate(accountId);
+  if (!views[accountId]) return;
   if (action === 'answer' || action === 'decline') {
     try { views[accountId].send('chat-mgr:call-action', action); } catch {}
   }
@@ -1567,12 +1590,23 @@ window.api.on('call-action', ({ accountId, action }) => {
 // Clicks and replies on the notifications the app showed for a chat.
 // `load` says which load of the page showed it (see webview-preload.js).
 window.api.on('notify-click', ({ accountId, id, load }) => {
-  if (!views[accountId]) return;
+  // A page that slept since then doesn't know the notification any more: just open the account.
+  const wasAsleep = asleep.has(accountId);
   inboxOpened(accountId, { id, load });
   activate(accountId);
-  try { views[accountId].send('chat-mgr:notify-click', { id, load }); } catch {}
+  if (wasAsleep) return;
+  try { views[accountId]?.send('chat-mgr:notify-click', { id, load }); } catch {}
 });
 window.api.on('notify-reply', ({ accountId, id, load, text }) => {
+  if (asleep.has(accountId)) {
+    // Which chat it was for is gone with the page, so never guess: keep the text for you to paste.
+    activate(accountId);
+    window.api.focusWindow();
+    window.api.copyText(text);
+    toast('This account was asleep, so your reply wasn\u2019t sent. It\u2019s copied: open the chat and paste it.');
+    return;
+  }
+  lastUsed[accountId] = Date.now(); // don't fall asleep while sending it
   try { views[accountId]?.send('chat-mgr:notify-reply', { id, load, text }); } catch {}
 });
 window.api.on('reload-current', () => activeId && views[activeId]?.reload());
@@ -1591,9 +1625,12 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
   shakeOn = data.shakeOnMessage !== false;
   workHours = data.settings.workHours;
   Settings.update(data.settings);
-  accounts.forEach(createView);
+  recentIds = data.recent;
+  sleepExplained = data.sleepExplained;
+  const first = accounts.find((a) => a.id === recentIds[0]) || accounts[0];
+  accounts.forEach((acc) => (acc.sleep === true && acc !== first ? startAsleep(acc) : createView(acc)));
   showMuteAll(data.muteAll);
   await persist();
-  if (accounts[0]) activate(accounts[0].id);
+  if (first) activate(first.id);
   else openAddPage();
 })();

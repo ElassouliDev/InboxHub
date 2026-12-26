@@ -14,6 +14,8 @@ const { attachChatMenu } = require('./chat-menu');
 const { setUpSpelling } = require('./spelling');
 const { findShortcut } = require('./find-keys');
 const { createScreenShare } = require('./screen-share');
+const { appKey, cleanRecent, touchRecent } = require('./account-switching');
+const { createSleepCheck } = require('./sleep-check');
 const { spawn, execFile } = require('child_process');
 
 const APP_NAME = 'InboxHub';
@@ -181,6 +183,30 @@ function setWorkHours(next) {
 }
 
 const settingsItem = () => ({ label: 'Settings\u2026', accelerator: 'CmdOrCtrl+,', click: () => { showWindow(); send('open-settings'); } });
+
+// ---------- recently used accounts ----------
+// Kept for the quick switcher; the first one is opened at the next start.
+// Switching accounts happens all the time, so it is written a while after the
+// last switch, and when the app quits.
+const RECENT_SAVE_MS = 10 * 1000;
+let accountIds = []; // the accounts there are now
+let recentTimer = null;
+
+function accountShown(id) {
+  if (!accountIds.includes(id)) return;
+  const recent = cleanRecent(settings.recentAccounts, accountIds);
+  if (recent[0] === id) return;
+  settings.recentAccounts = touchRecent(recent, id);
+  clearTimeout(recentTimer);
+  recentTimer = setTimeout(saveRecent, RECENT_SAVE_MS);
+}
+
+function saveRecent() {
+  if (!recentTimer) return; // nothing new
+  clearTimeout(recentTimer);
+  recentTimer = null;
+  saveSettings();
+}
 
 // ---------- theme ----------
 // nativeTheme drives prefers-color-scheme for our sidebar and for the
@@ -608,8 +634,16 @@ const screenShare = createScreenShare({
   },
 });
 
+// Before an account's page is unloaded: is it in the middle of something?
+const sleepCheck = createSleepCheck({
+  allContents: () => webContents.getAllWebContents(),
+  isRinging: (ses) => Boolean(currentCall) && session.fromPartition(`persist:${currentCall.accountId}`) === ses,
+  isSigningIn: (ses) => signingIn.has(ses) || autoSignIn.has(ses),
+});
+
 function configurePartition(partition, service) {
   const ses = session.fromPartition(partition);
+  sleepCheck.watch(ses);
   serviceBySession.set(ses, SERVICES[service] || SERVICES.whatsapp);
   accountBySession.set(ses, partition.replace(/^persist:/, ''));
   setUpSpelling(ses, { preferred: app.getPreferredSystemLanguages(), isMac: IS_MAC });
@@ -618,6 +652,7 @@ function configurePartition(partition, service) {
     // whatsapp://, tg://, fb-messenger:// and mailto: links ask to open another app.
     if (permission === 'openExternal' && wc && details && details.externalURL && offerShare(wc, details.externalURL)) return cb(false);
     if (!ALLOWED_PERMISSIONS.has(permission)) return cb(false);
+    if (/^(media|display-capture)$/.test(permission) && wc && details && details.isMainFrame === false) sleepCheck.frameAsksForMedia(wc);
     if (permission === 'display-capture') {
       screenShare.allow(wc, details).then(cb, () => cb(false));
       return;
@@ -689,6 +724,7 @@ function createWindow() {
   // Windows is shutting down or signing out: save the sign-in cookies first.
   win.on('session-end', () => {
     shuttingDown = true;
+    saveRecent();
     flushCookies();
   });
 }
@@ -1140,6 +1176,18 @@ function watchFindKeys(contents) {
   });
 }
 
+function openSwitcher() {
+  showWindow();
+  // The keyboard may be in an account's page, which is separate from the window's own.
+  if (win) win.webContents.focus();
+  send('switcher');
+}
+function switchBy(step) {
+  showWindow();
+  send('switch-by', step);
+}
+const APP_KEYS = { switcher: openSwitcher, next: () => switchBy(1), previous: () => switchBy(-1) };
+
 function buildMenu() {
   const template = [
     ...(IS_MAC
@@ -1175,6 +1223,13 @@ function buildMenu() {
       label: 'Accounts',
       submenu: [
         ...accountMenuItems(),
+        { type: 'separator' },
+        { label: 'Switch Account…', accelerator: 'CmdOrCtrl+P', click: openSwitcher },
+        // The same on Ctrl/Cmd+K. As a menu shortcut it only gets the keys a page
+        // leaves alone, so Slack, Discord and Teams keep their own Ctrl/Cmd+K.
+        { label: 'Switch Account…', accelerator: 'CmdOrCtrl+K', visible: false, click: openSwitcher },
+        { label: 'Next Account', accelerator: 'Ctrl+Tab', click: () => switchBy(1) },
+        { label: 'Previous Account', accelerator: 'Ctrl+Shift+Tab', click: () => switchBy(-1) },
         { type: 'separator' },
         { label: 'Add Account…', click: () => { showWindow(); send('add-account'); } },
         { type: 'separator' },
@@ -1393,6 +1448,14 @@ app.on('web-contents-created', (_e, contents) => {
   watchFindKeys(contents);
   const svc = () => serviceBySession.get(contents.session);
 
+  // Keys for switching accounts work while you type in a chat, whatever the page does with them.
+  contents.on('before-input-event', (ev, input) => {
+    const key = appKey(input, IS_MAC);
+    if (!key) return;
+    ev.preventDefault(); // neither the page nor the menu gets it as well
+    APP_KEYS[key]();
+  });
+
   // Links that open a new window go to the default browser, except sign-in
   // popups and the service's own windows (calls, pop-outs).
   contents.setWindowOpenHandler(({ url }) => {
@@ -1436,8 +1499,11 @@ ipcMain.handle('accounts:load', () => {
   const accounts = loadAccounts();
   savedAccounts = accounts;
   accounts.forEach((a) => configurePartition(`persist:${a.id}`, a.service));
+  accountIds = accounts.map((a) => a.id);
   return {
     accounts,
+    recent: cleanRecent(settings.recentAccounts, accountIds),
+    sleepExplained: settings.sleepExplained === true,
     platform: process.platform,
     version: app.getVersion(),
     developer: DEVELOPER,
@@ -1457,12 +1523,24 @@ ipcMain.handle('accounts:save', (_e, accounts) => {
   // The last account left a group: its work hours go with it.
   const hours = keepGroups(workHours(), accounts.map((a) => a.group));
   if (hours.groups.length < workHours().groups.length) setWorkHours(hours);
+  accountIds = accounts.map((a) => a.id);
 });
 
 ipcMain.handle('accounts:wipe', async (_e, id) => {
   // Log the removed account out for good by deleting its stored session.
   await session.fromPartition(`persist:${id}`).clearStorageData();
+  if (Array.isArray(settings.recentAccounts) && settings.recentAccounts.includes(id)) {
+    settings.recentAccounts = settings.recentAccounts.filter((r) => r !== id);
+    saveSettings();
+  }
 });
+
+ipcMain.on('account:shown', (_e, id) => accountShown(id));
+ipcMain.on('sleep:explained', () => {
+  settings.sleepExplained = true;
+  saveSettings();
+});
+ipcMain.handle('account:busy-with', (_e, id) => (accountIds.includes(id) ? sleepCheck.busyWith(session.fromPartition(`persist:${id}`)) : ['unknown']));
 
 ipcMain.on('badge:set', (_e, next) => {
   const before = status.total;
@@ -1747,6 +1825,7 @@ app.on('before-quit', (e) => {
   quitting = true;
   if (cookiesSaved) return;
   e.preventDefault();
+  saveRecent();
   flushCookies().finally(() => {
     cookiesSaved = true;
     // A downloaded update installs now, when "Install Updates Automatically" is on.
@@ -1768,6 +1847,7 @@ app.whenReady().then(() => {
   // Shutting down or signing out of Windows/macOS closes the app without "before-quit".
   powerMonitor.on('shutdown', () => {
     shuttingDown = true;
+    saveRecent();
     flushCookies();
   });
   powerMonitor.on('suspend', () => { flushCookies(); });

@@ -182,6 +182,7 @@ function inboxSend(entry) {
   inboxSetReply(entry, { state: 'sending', reason: '', text, ref });
   try {
     if (!entry.canReply) throw new Error('gone');
+    lastUsed[entry.accountId] = Date.now(); // don't fall asleep while sending it
     views[entry.accountId].send('chat-mgr:notify-reply', { id: entry.id, load: entry.load, text, ref });
   } catch {
     inboxSetReply(entry, { state: 'failed', reason: 'gone' });
@@ -234,7 +235,7 @@ function closeInbox() {
 // Back to the account that was open before.
 function leaveInbox() {
   if (!accounts.length) return openAddPage();
-  activate(views[activeId] ? activeId : accounts[0].id);
+  activate(accounts.some((a) => a.id === activeId) ? activeId : accounts[0].id);
 }
 
 function inboxShown() {

@@ -455,6 +455,47 @@ webFrame.executeJavaScript(`
         });
     }
 
+    // Is this page in a call, or using the microphone, camera or screen? Asked
+    // by sleep-check.js before the account is put to sleep. Held weakly, so a
+    // microphone the page forgot about is still released.
+    const liveTracks = new Set();
+    const connections = new Set();
+    const keepWeakly = (set, x) => {
+      for (const ref of set) if (!ref.deref()) set.delete(ref);
+      if (![...set].some((ref) => ref.deref() === x)) set.add(new WeakRef(x));
+    };
+    for (const method of ['getUserMedia', 'getDisplayMedia']) {
+      const open = md && md[method] && md[method].bind(md);
+      if (!open) continue;
+      md[method] = (...args) =>
+        open(...args).then((stream) => {
+          stream.getTracks().forEach((track) => keepWeakly(liveTracks, track));
+          return stream;
+        });
+    }
+    const Track = window.MediaStreamTrack;
+    if (Track) {
+      const clone = Track.prototype.clone;
+      Track.prototype.clone = function () {
+        const copy = clone.call(this);
+        if ([...liveTracks].some((ref) => ref.deref() === this)) keepWeakly(liveTracks, copy);
+        return copy;
+      };
+    }
+    // A call you only listen to uses no microphone, but it has a connection.
+    const Peer = window.RTCPeerConnection;
+    if (Peer) {
+      const setLocal = Peer.prototype.setLocalDescription;
+      Peer.prototype.setLocalDescription = function (...args) {
+        keepWeakly(connections, this);
+        return setLocal.apply(this, args);
+      };
+    }
+    window.__chatMgrInCall = () =>
+      Date.now() < ringingUntil ||
+      [...liveTracks].some((ref) => ref.deref()?.readyState === 'live') ||
+      [...connections].some((ref) => ['connecting', 'connected'].includes(ref.deref()?.connectionState));
+
     // "Download the app" prompts: InboxHub already is the desktop app. Links
     // to app stores and download pages are hidden, along with the small panel
     // around them ("Download WhatsApp for Windows", "Get the app"). Links in
