@@ -2,15 +2,16 @@
 // (settings-page.js says how to add one from another file.)
 Settings.addSection({
   id: 'general',
-  title: 'General',
+  title: trKey('General'),
   order: 10,
   build(body) {
     body.append(
-      Settings.choice({ key: 'theme', label: 'Theme', options: [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] }),
+      Settings.choice({ key: 'theme', label: tr('Theme'), options: [['system', tr('System')], ['light', tr('Light')], ['dark', tr('Dark')]] }),
+      Settings.choice({ key: 'language', label: tr('Language'), options: [['system', tr('Same as computer')], ['en', 'English'], ['ar', 'العربية']] }),
       Settings.toggle({
         key: 'openAtLogin',
-        label: 'Open at login',
-        hint: 'InboxHub starts in the background when you sign in to your computer.',
+        label: tr('Open at login'),
+        hint: tr('InboxHub starts in the background when you sign in to your computer.'),
         show: (v) => v.canOpenAtLogin,
       }),
     );
@@ -19,20 +20,25 @@ Settings.addSection({
 
 Settings.addSection({
   id: 'notifications',
-  title: 'Notifications',
+  title: trKey('Notifications'),
   order: 20,
   build(body) {
     body.append(
-      Settings.toggle({ key: 'muteAll', label: 'Mute all notifications', hint: 'No notifications, sounds or shaking from any account. Calls still come through.' }),
-      Settings.toggle({ key: 'shakeOnMessage', label: 'Shake on new messages', hint: 'The account\u2019s icon shakes, and the Dock or taskbar icon asks for attention when you\u2019re in another app.' }),
+      Settings.toggle({ key: 'muteAll', label: tr('Mute all notifications'), hint: tr('No notifications, sounds or shaking from any account. Calls still come through.') }),
+      Settings.toggle({ key: 'shakeOnMessage', label: tr('Shake on new messages'), hint: tr('The account\u2019s icon shakes, and the Dock or taskbar icon asks for attention when you\u2019re in another app.') }),
     );
     buildWorkHours(body); // work-hours.js
   },
 });
 
+let shownUpdate = { phase: 'idle' };
+const setUpdate = (next) => { shownUpdate = next; Settings.refresh(); };
+window.api.on('update-state', setUpdate);
+window.api.updateState().then(setUpdate);
+
 Settings.addSection({
   id: 'updates',
-  title: 'Updates',
+  title: trKey('Updates'),
   order: 80,
   build(body) {
     const { el } = Settings;
@@ -42,7 +48,7 @@ Settings.addSection({
     const state = el('p', 'set-hint');
     text.append(name, state);
     const button = Settings.action('', () => {
-      const { phase } = update;
+      const { phase } = shownUpdate;
       if (['available', 'failed', 'paused'].includes(phase)) window.api.startUpdate();
       else if (phase === 'downloading') window.api.pauseUpdate();
       else if (phase === 'ready') window.api.restartToUpdate();
@@ -51,40 +57,34 @@ Settings.addSection({
     line.append(text, button);
     body.append(
       line,
-      Settings.toggle({ key: 'autoUpdateCheck', label: 'Check for updates automatically' }),
+      Settings.toggle({ key: 'autoUpdateCheck', label: tr('Check for updates automatically') }),
       Settings.toggle({
         key: 'autoInstallUpdates',
-        label: 'Install updates automatically',
-        hint: 'New versions download in the background and install when you quit or restart InboxHub.',
+        label: tr('Install updates automatically'),
+        hint: tr('New versions download in the background and install when you quit or restart InboxHub.'),
         show: (v) => v.canInstallUpdates,
       }),
     );
     // The same steps as the button at the bottom of the sidebar.
-    let update = { phase: 'idle' };
     const paint = () => {
-      const { phase, version: v, percent, inBrowser, preparing } = update;
+      const { phase, version, percent, inBrowser, preparing } = shownUpdate;
       name.textContent = `InboxHub ${appInfo.version}`;
       state.textContent = {
-        available: `InboxHub ${v} is available.`,
-        downloading: preparing ? `Checking InboxHub ${v}\u2026` : `Downloading InboxHub ${v}\u2026 ${percent}%`,
-        paused: `The InboxHub ${v} download is paused at ${percent}%.`,
-        ready: `InboxHub ${v} is ready to install.`,
-        installing: `Installing InboxHub ${v}\u2026`,
-        failed: `The update to InboxHub ${v} didn\u2019t finish.`,
+        available: tr('InboxHub {version} is available.', { version }),
+        downloading: preparing ? tr('Checking InboxHub {version}\u2026', { version }) : tr('Downloading InboxHub {version}\u2026 {percent}%', { version, percent }),
+        paused: tr('The InboxHub {version} download is paused at {percent}%.', { version, percent }),
+        ready: tr('InboxHub {version} is ready to install.', { version }),
+        installing: tr('Installing InboxHub {version}\u2026', { version }),
+        failed: tr('The update to InboxHub {version} didn\u2019t finish.', { version }),
       }[phase] || '';
       button.textContent = {
-        available: inBrowser ? 'Download' : 'Update', downloading: 'Pause', paused: 'Resume', ready: 'Restart to update', installing: 'Installing\u2026', failed: 'Try again',
-      }[phase] || 'Check now';
+        available: inBrowser ? tr('Download') : tr('Update'), downloading: tr('Pause'), paused: tr('Resume'), ready: tr('Restart to update'), installing: tr('Installing\u2026'), failed: tr('Try again'),
+      }[phase] || tr('Check now');
       button.disabled = phase === 'installing' || (phase === 'downloading' && Boolean(preparing));
     };
-    const show = (next) => { update = next; paint(); };
-    window.api.on('update-state', show);
-    window.api.updateState().then(show);
     Settings.onRefresh(paint);
   },
 });
-
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Adds the accounts of a backup next to the ones already here.
 async function addRestoredAccounts(restored) {
@@ -104,23 +104,23 @@ async function addRestoredAccounts(restored) {
 
 Settings.addSection({
   id: 'backup',
-  title: 'Backup',
+  title: trKey('Backup'),
   order: 90,
   build(body) {
     const { el } = Settings;
     const SETTING_NAMES = {
-      theme: 'theme', muteAll: 'notifications', shakeOnMessage: 'notifications',
-      autoUpdateCheck: 'updates', autoInstallUpdates: 'updates', workHours: 'work hours', savedReplies: 'saved replies',
+      theme: tr('theme'), language: tr('language'), muteAll: tr('notifications'), shakeOnMessage: tr('notifications'),
+      autoUpdateCheck: tr('updates'), autoInstallUpdates: tr('updates'), workHours: tr('work hours'), savedReplies: tr('saved replies'),
     };
-    const intro = el('p', 'set-intro', 'Save your list of accounts (names, services, colours, groups, order and mutes) and your settings to a file. Restore it here or on another computer.');
+    const intro = el('p', 'set-intro', tr('Save your list of accounts (names, services, colours, groups, order and mutes) and your settings to a file. Restore it here or on another computer.'));
     const warning = el('p', 'set-intro');
-    warning.append(el('strong', '', 'Sign-ins are not in the file. '), 'After restoring on another computer, you need to sign in to each account again. Messages and passwords aren\u2019t in it either.');
-    const exportBtn = Settings.action('Export a backup\u2026', async () => {
+    warning.append(el('strong', '', tr('Sign-ins are not in the file.')), ' ', tr('After restoring on another computer, you need to sign in to each account again. Messages and passwords aren\u2019t in it either.'));
+    const exportBtn = Settings.action(tr('Export a backup\u2026'), async () => {
       const r = await window.api.exportBackup();
       if (r.canceled) return;
-      say(r.error || `Saved ${plural(r.accounts, 'account')} and your settings to ${r.file}.`);
+      say(r.error || trn(r.accounts, 'Saved {n} account and your settings to {file}.', 'Saved {n} accounts and your settings to {file}.', { file: r.file }));
     });
-    const chooseBtn = Settings.action('Restore from a backup\u2026', async () => {
+    const chooseBtn = Settings.action(tr('Restore from a backup\u2026'), async () => {
       const r = await window.api.chooseBackup();
       if (r.canceled) return;
       if (r.error) say(r.error);
@@ -138,7 +138,7 @@ Settings.addSection({
     function preview({ file, add, same, unknown, unusable, settings }) {
       const box = el('div', 'backup-preview');
       box.tabIndex = -1;
-      box.append(el('h3', '', `Restore from ${file}?`));
+      box.append(el('h3', '', tr('Restore from {file}?', { file })));
       const list = (title, items) => {
         if (!items.length) return;
         box.append(el('p', 'backup-title', title));
@@ -146,28 +146,28 @@ Settings.addSection({
         items.forEach((text) => ul.append(el('li', '', text)));
         box.append(ul);
       };
-      const label = (a) => `${a.name} \u00b7 ${serviceOf(a).label}${a.group ? ` \u00b7 ${a.group}` : ''}`;
-      list(`${plural(add.length, 'account')} will be added:`, add.map(label));
-      list(`Already in InboxHub, so skipped (${same.length}):`, same.map(label));
-      list('Skipped, because this version of InboxHub doesn\u2019t have these services. Update InboxHub to add them:', unknown.map((a) => `${a.name} \u00b7 ${a.service}`));
-      list('Skipped, because the address of these websites can\u2019t be opened:', unusable);
-      if (!add.length) box.append(el('p', '', 'There are no new accounts in this file.'));
+      const label = (a) => [a.name, serviceOf(a).label, a.group].filter(Boolean).map(isolate).join(' \u00b7 ');
+      list(trn(add.length, '{n} account will be added:', '{n} accounts will be added:'), add.map(label));
+      list(tr('Already in InboxHub, so skipped ({n}):', { n: same.length }), same.map(label));
+      list(tr('Skipped, because this version of InboxHub doesn\u2019t have these services. Update InboxHub to add them:'), unknown.map((a) => `${isolate(a.name)} \u00b7 ${isolate(a.service)}`));
+      list(tr('Skipped, because the address of these websites can\u2019t be opened:'), unusable);
+      if (!add.length) box.append(el('p', '', tr('There are no new accounts in this file.')));
       let withSettings = null;
       if (settings.length) {
-        const names = [...new Set(settings.map((k) => SETTING_NAMES[k] || k))].join(', ');
+        const names = [...new Set(settings.map((k) => SETTING_NAMES[k] || k))].join(tr(', '));
         withSettings = el('input');
         withSettings.type = 'checkbox';
         withSettings.checked = true;
         const line = el('label', 'backup-settings');
-        line.append(withSettings, `Use the settings in this file too (${names})`);
+        line.append(withSettings, tr('Use the settings in this file too ({names})', { names }));
         box.append(line);
       }
-      box.append(el('p', 'set-hint', 'Your current accounts stay as they are, signed in. You need to sign in to each added account.'));
-      const restore = Settings.action('Restore', () => {
+      box.append(el('p', 'set-hint', tr('Your current accounts stay as they are, signed in. You need to sign in to each added account.')));
+      const restore = Settings.action(tr('Restore'), () => {
         restore.disabled = true;
         restoreNow(Boolean(withSettings && withSettings.checked));
       }, 'primary');
-      const cancel = Settings.action('Cancel', () => { result.replaceChildren(); chooseBtn.focus(); });
+      const cancel = Settings.action(tr('Cancel'), () => { result.replaceChildren(); chooseBtn.focus(); });
       const canRestore = () => { restore.disabled = !add.length && !(withSettings && withSettings.checked); };
       if (withSettings) withSettings.onchange = canRestore;
       canRestore();
@@ -183,11 +183,11 @@ Settings.addSection({
       try {
         const { accounts: added } = await window.api.restoreBackup({ settings });
         await addRestoredAccounts(added);
-        const text = added.length ? `Added ${plural(added.length, 'account')}. Click each one in the sidebar to sign in.` : '';
-        say([text, settings ? 'Your settings were restored.' : ''].filter(Boolean).join(' '));
+        const text = added.length ? trn(added.length, 'Added {n} account. Click it in the sidebar to sign in.', 'Added {n} accounts. Click each one in the sidebar to sign in.') : '';
+        say([text, settings ? tr('Your settings were restored.') : ''].filter(Boolean).join(' '));
       } catch (err) {
         console.error('Restore failed:', err);
-        say('The accounts couldn\u2019t be saved, so none were added. Check that the disk isn\u2019t full and try again.');
+        say(tr('The accounts couldn\u2019t be saved, so none were added. Check that the disk isn\u2019t full and try again.'));
       }
       chooseBtn.focus({ preventScroll: true });
     }

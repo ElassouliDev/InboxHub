@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'" />
-  <title>InboxHub</title>
+  <title translate="no">InboxHub</title>
   <link rel="stylesheet" href="lock.css" />
+  <link rel="stylesheet" href="arabic.css" />
 </head>
 <body>
   <div class="drag" aria-hidden="true"></div>
@@ -28,7 +29,7 @@
         <li>Your accounts themselves stay. Add them again and sign in to each one.</li>
       </ul>
       <p>This can’t be undone.</p>
-      <label for="confirm">Type REMOVE to confirm</label>
+      <label for="confirm" id="confirm-label" translate="no"></label>
       <input id="confirm" autocomplete="off" spellcheck="false" />
       <p id="reset-message" class="message" role="alert"></p>
       <div class="row">
@@ -37,6 +38,8 @@
       </div>
     </form>
   </main>
+  <script src="lang-ar.js"></script>
+  <script src="i18n.js"></script>
   <script src="lock.js"></script>
 </body>
 </html>

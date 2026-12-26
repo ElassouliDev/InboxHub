@@ -1,0 +1,9 @@
+/* What Arabic letters need, in every window. Left and right are not here: the
+   other style sheets use start and end, which follow the page's direction. */
+
+/* The letters join up, so extra space between them would tear words apart. */
+:root:lang(ar) * { letter-spacing: 0 !important; }
+/* There are no capitals, and "InboxHub" or "WhatsApp" in a heading keeps its own. */
+:root:lang(ar) :is(h2, h4, legend, .share-section) { text-transform: none !important; }
+/* Room beside the icon on the Add account page. */
+:root:lang(ar) .svc-note { font-size: 10px; inset-inline-end: 6px; }

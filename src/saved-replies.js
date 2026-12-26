@@ -8,17 +8,17 @@ const REPLY_KEYS = navigator.platform.startsWith('Mac') ? '\u2318;' : 'Ctrl+;';
 // ---------- Settings ----------
 Settings.addSection({
   id: 'replies',
-  title: 'Saved replies',
+  title: trKey('Saved replies'),
   order: 40,
   build(body) {
     const { el } = Settings;
     const { MAX_REPLIES, MAX_TITLE, MAX_TEXT } = REPLIES;
-    body.append(el('p', 'set-intro', `Texts you use often, ready in every account. Press ${REPLY_KEYS} while you write a message, or right-click the message box and choose Insert Saved Reply. InboxHub never sends them by itself.`));
+    body.append(el('p', 'set-intro', tr('Texts you use often, ready in every account. Press {shortcut} while you write a message, or right-click the message box and choose Insert Saved Reply. InboxHub never sends them by itself.', { shortcut: REPLY_KEYS })));
     const list = el('ol', 'reply-list');
     const live = el('p', 'inbox-sr');
     live.setAttribute('role', 'status');
-    const add = Settings.action('Add a saved reply', () => edit(-1));
-    const full = el('span', 'set-hint', `You have ${MAX_REPLIES} saved replies, which is the most there can be.`);
+    const add = Settings.action(tr('Add a saved reply'), () => edit(-1));
+    const full = el('span', 'set-hint', tr('You have {n} saved replies, which is the most there can be.', { n: MAX_REPLIES }));
     const bottom = el('div', 'set-actions');
     bottom.append(add, full);
     body.append(list, bottom, live);
@@ -38,13 +38,13 @@ Settings.addSection({
       const [one] = next.splice(at, 1);
       next.splice(at + step, 0, one);
       save(next);
-      live.textContent = `${one.title}, now ${at + step + 1} of ${next.length}`;
+      live.textContent = tr('{title}, now {n} of {total}', { title: one.title, n: at + step + 1, total: next.length });
       focusOn(at + step, step < 0 ? 'up' : 'down');
     }
 
     async function remove(at) {
       const one = savedReplies[at];
-      const res = await ask({ title: `Delete \u201c${one.title}\u201d?`, text: 'The saved reply is deleted. Messages you sent with it stay.', okLabel: 'Delete', danger: true });
+      const res = await ask({ title: tr('Delete \u201c{title}\u201d?', { title: one.title }), text: tr('The saved reply is deleted. Messages you sent with it stay.'), okLabel: tr('Delete'), danger: true });
       if (!res || savedReplies[at] !== one) return;
       save(savedReplies.filter((r) => r !== one));
       if (savedReplies.length) focusOn(Math.min(at, savedReplies.length - 1), 'edit');
@@ -64,16 +64,16 @@ Settings.addSection({
       const title = el('input');
       title.type = 'text';
       title.value = one.title;
-      title.placeholder = 'For example: Thanks, I\u2019ll get back to you';
+      title.placeholder = tr('For example: Thanks, I\u2019ll get back to you');
       const text = el('textarea');
       text.rows = 6;
       text.value = one.text;
       const count = el('span', 'set-hint reply-count');
-      const ok = Settings.action('Save', () => {}, 'primary');
+      const ok = Settings.action(tr('Save'), () => {}, 'primary');
       ok.type = 'submit';
       const check = () => {
         ok.disabled = !text.value.trim();
-        count.textContent = text.value.length > MAX_TEXT * 0.8 ? `${text.value.length} of ${MAX_TEXT} characters` : '';
+        count.textContent = text.value.length > MAX_TEXT * 0.8 ? tr('{n} of {total} characters', { n: text.value.length, total: MAX_TEXT }) : '';
       };
       text.oninput = check;
       check();
@@ -100,8 +100,8 @@ Settings.addSection({
         close();
       };
       const actions = el('div', 'set-actions');
-      actions.append(ok, Settings.action('Cancel', close), count);
-      form.append(field('Title', title, MAX_TITLE), field('Text', text, MAX_TEXT), actions);
+      actions.append(ok, Settings.action(tr('Cancel'), close), count);
+      form.append(field(tr('Title'), title, MAX_TITLE), field(tr('Text'), text, MAX_TEXT), actions);
       editing = { at, form };
       render(true);
       title.focus();
@@ -123,16 +123,16 @@ Settings.addSection({
         const b = Settings.action(mark, run);
         b.dataset.do = what;
         b.title = label;
-        b.setAttribute('aria-label', `${label}: ${reply.title}`);
+        b.setAttribute('aria-label', tr('{name}: {note}', { name: label, note: reply.title }));
         b.disabled = disabled;
         return b;
       };
       const actions = el('div', 'reply-actions');
       actions.append(
-        button('up', 'Move up', '\u2191', () => move(at, -1), at === 0),
-        button('down', 'Move down', '\u2193', () => move(at, 1), at === savedReplies.length - 1),
-        button('edit', 'Edit', 'Edit', () => edit(at)),
-        button('delete', 'Delete', 'Delete', () => remove(at)),
+        button('up', tr('Move up'), '\u2191', () => move(at, -1), at === 0),
+        button('down', tr('Move down'), '\u2193', () => move(at, 1), at === savedReplies.length - 1),
+        button('edit', tr('Edit'), tr('Edit'), () => edit(at)),
+        button('delete', tr('Delete'), tr('Delete'), () => remove(at)),
       );
       actions.querySelectorAll('button').forEach((b) => { b.disabled ||= Boolean(editing); });
       li.append(text, actions);
@@ -211,8 +211,8 @@ function renderReplies() {
     return row;
   }));
   repliesEmpty.hidden = found.length > 0;
-  repliesEmpty.textContent = savedReplies.length ? 'No saved reply matches your search.' : 'You have no saved replies yet.';
-  document.getElementById('replies-edit').textContent = savedReplies.length ? 'Edit saved replies' : 'Add a saved reply';
+  repliesEmpty.textContent = savedReplies.length ? tr('No saved reply matches your search.') : tr('You have no saved replies yet.');
+  document.getElementById('replies-edit').textContent = savedReplies.length ? tr('Edit saved replies') : tr('Add a saved reply');
   highlightReply(0);
 }
 
@@ -247,12 +247,12 @@ function pickReply(index) {
   if (key) {
     if (insertInInbox(key, savedReplies[index].text)) return;
     window.api.copyText(savedReplies[index].text);
-    toast('InboxHub couldn\u2019t put it in this reply, so it\u2019s copied.');
+    toast(tr('InboxHub couldn\u2019t put it in this reply, so it\u2019s copied.'));
     return;
   }
   if (isPageOpen()) { // the account is out of sight
     window.api.copyText(savedReplies[index].text);
-    toast('Copied. Click in a message box and paste it.');
+    toast(tr('Copied. Click in a message box and paste it.'));
     return;
   }
   views[activeId]?.focus(); // editors put the cursor back when they get the keyboard
@@ -264,8 +264,8 @@ function savedReplyButton(entryKey) {
   if (!savedReplies.length) return [];
   const b = inboxButton('reply-pick', undefined, `${entryKey}:saved`, () => openReplies(`${entryKey}:text`));
   b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M4 5.5h16v11h-8.5L7.5 20v-3.5H4ZM8 9.5h8M8 12.7h5"/></svg>'; // static
-  b.title = `Insert a saved reply (${REPLY_KEYS})`;
-  b.setAttribute('aria-label', 'Insert a saved reply');
+  b.title = tr('Insert a saved reply ({shortcut})', { shortcut: REPLY_KEYS });
+  b.setAttribute('aria-label', tr('Insert a saved reply'));
   return [b];
 }
 

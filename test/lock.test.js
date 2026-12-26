@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const rules = require('../src/lock-rules');
 const { cleanSetting, BACKUP_SETTINGS } = require('../src/app-settings');
+const { confirmsReset } = require('../src/i18n');
 const { makeBackup } = require('../src/backup');
 const { openPage } = require('./helpers/preload');
 
@@ -81,8 +82,9 @@ test('an unused computer: locks after the time, later during a call', () => {
 });
 
 test('the reset needs the word', () => {
-  assert.equal(rules.confirmsReset(' remove '), true);
-  for (const no of ['', 'yes', undefined, true]) assert.equal(rules.confirmsReset(no), false);
+  assert.equal(confirmsReset(' remove '), true);
+  for (const word of ['إزالة', ' ازالة', 'إِزالة', 'ازاله']) assert.equal(confirmsReset(word), true, word);
+  for (const no of ['', 'yes', 'حذف', undefined, true]) assert.equal(confirmsReset(no), false);
 });
 
 test('nothing about the lock goes into a backup', () => {

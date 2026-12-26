@@ -10,14 +10,19 @@ const findBar = (() => {
   bar.setAttribute('role', 'search');
   bar.hidden = true;
   // Static markup; what the user types only ever goes in the input box.
-  bar.innerHTML = `<input class="find-text" type="text" placeholder="Find in page" aria-label="Find in page" autocomplete="off" spellcheck="false" dir="auto" />
+  bar.innerHTML = `<input class="find-text" type="text" autocomplete="off" spellcheck="false" dir="auto" />
     <span class="find-count" role="status"></span>
-    <button type="button" class="find-previous" title="Previous (Shift+Enter)" aria-label="Previous match"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m7.4 15.4 4.6-4.6 4.6 4.6L18 14l-6-6-6 6 1.4 1.4Z"/></svg></button>
-    <button type="button" class="find-next" title="Next (Enter)" aria-label="Next match"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6 1.4-1.4Z"/></svg></button>
-    <button type="button" class="find-close" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.3 7.1 16.9 5.7 12 10.6 7.1 5.7 5.7 7.1l4.9 4.9-4.9 4.9 1.4 1.4 4.9-4.9 4.9 4.9 1.4-1.4-4.9-4.9 4.9-4.9Z"/></svg></button>`;
+    <button type="button" class="find-previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="m7.4 15.4 4.6-4.6 4.6 4.6L18 14l-6-6-6 6 1.4 1.4Z"/></svg></button>
+    <button type="button" class="find-next"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6 1.4-1.4Z"/></svg></button>
+    <button type="button" class="find-close"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.3 7.1 16.9 5.7 12 10.6 7.1 5.7 5.7 7.1l4.9 4.9-4.9 4.9 1.4 1.4 4.9-4.9 4.9 4.9 1.4-1.4-4.9-4.9 4.9-4.9Z"/></svg></button>`;
   const input = bar.querySelector('.find-text');
   const count = bar.querySelector('.find-count');
   const stepButtons = [bar.querySelector('.find-previous'), bar.querySelector('.find-next')];
+
+  trLive(input, { placeholder: trKey('Find in page'), 'aria-label': trKey('Find in page') });
+  trLive(stepButtons[0], { title: trKey('Previous (Shift+Enter)'), 'aria-label': trKey('Previous match') });
+  trLive(stepButtons[1], { title: trKey('Next (Enter)'), 'aria-label': trKey('Next match') });
+  trLive(bar.querySelector('.find-close'), { title: trKey('Close (Esc)'), 'aria-label': trKey('Close') });
 
   let page = null; // the <webview> being searched
   let searched = ''; // what is highlighted in it now
@@ -34,10 +39,10 @@ const findBar = (() => {
     try { wv.send('chat-mgr:find', state); } catch {}
   };
 
-  function showCount(text) {
+  function showCount(text, { none = false } = {}) {
     count.textContent = text;
-    bar.classList.toggle('none', text === 'No results');
-    stepButtons.forEach((b) => { b.disabled = !input.value || text === 'No results'; });
+    bar.classList.toggle('none', none);
+    stepButtons.forEach((b) => { b.disabled = !input.value || none; });
   }
 
   function listen(wv) {
@@ -47,8 +52,8 @@ const findBar = (() => {
       const r = e.result;
       // Answers to an earlier word can still come in while typing.
       if (wv !== page || !searched || r.requestId !== request) return;
-      if (r.matches > 0) showCount(`${r.activeMatchOrdinal} of ${r.matches}`);
-      else if (r.finalUpdate) showCount('No results');
+      if (r.matches > 0) showCount(tr('{n} of {total}', { n: r.activeMatchOrdinal, total: r.matches }));
+      else if (r.finalUpdate) showCount(tr('No results'), { none: true });
     });
     // Another page in the same account: nothing is highlighted in it yet.
     wv.addEventListener('did-navigate', () => {

@@ -5,7 +5,7 @@
 const addAddressField = document.getElementById('add-address-field');
 const addAddress = document.getElementById('add-address');
 
-const ADD_SITE = { label: 'Other website', color: '#607D8B', icon: SITES.GLOBE };
+const ADD_SITE = { get label() { return tr('Other website'); }, color: '#607D8B', icon: SITES.GLOBE };
 
 // ---------- adding one ----------
 // The address typed on the Add account page: { url, name } or { error }.
@@ -34,11 +34,11 @@ function showSiteNote(el) {
     const use = document.createElement('button');
     use.type = 'button';
     use.className = 'site-suggest';
-    use.textContent = `Use ${label}`;
+    use.textContent = tr('Use {service}', { service: label });
     use.onclick = () => { chooseService(known); addName.focus(); addName.select(); };
-    el.append(`InboxHub already has ${label}, which works better. `, use);
+    el.append(tr('InboxHub already has {service}, which works better.', { service: label }), ' ', use);
   } else {
-    el.textContent = url ? `Opens ${url}` : error || 'Type the address of the website. You sign in on its own page.';
+    el.textContent = url ? tr('Opens {url}', { url }) : error || tr('Type the address of the website. You sign in on its own page.');
   }
 }
 
@@ -65,11 +65,11 @@ function siteMayNot(acc, channel) {
 
 // ---------- the account's right-click menu ----------
 async function changeAddress(acc) {
-  const about = 'If it is another website, you sign in there anew, and it asks again before it may use your microphone, notifications and so on.';
+  const about = tr('If it is another website, you sign in there anew, and it asks again before it may use your microphone, notifications and so on.');
   let typed = acc.url || '';
   let text = about;
   for (;;) {
-    const res = await ask({ title: 'Change address', text, value: typed, okLabel: 'Save' });
+    const res = await ask({ title: tr('Change address'), text, value: typed, okLabel: tr('Save') });
     if (!res) return;
     typed = res.value;
     const { url, error } = SITES.readAddress(typed);
@@ -81,7 +81,7 @@ async function changeAddress(acc) {
       views[acc.id]?.loadURL(url).catch(() => {}); // a page that fails shows its own notice
       return;
     }
-    text = error || 'Type the address of the website.';
+    text = error || tr('Type the address of the website.');
   }
 }
 
@@ -93,17 +93,17 @@ siteDlg.addEventListener('click', (e) => { if (e.target === siteDlg) siteDlg.clo
 siteDlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.stopPropagation(); });
 
 const SITE_KINDS = [
-  ['notifications', 'Notifications'], ['microphone', 'Microphone'], ['camera', 'Camera'],
-  ['screen', 'Screen sharing'], ['clipboard', 'Reading the clipboard'],
+  ['notifications', trKey('Notifications')], ['microphone', trKey('Microphone')], ['camera', trKey('Camera')],
+  ['screen', trKey('Screen sharing')], ['clipboard', trKey('Reading the clipboard')],
 ];
 
 async function openSitePermissions(acc) {
   const sites = await window.api.sitePermissions(acc.id);
   const { el, row } = Settings;
-  const title = el('h3', '', `What ${acc.name} may use`);
+  const title = el('h3', '', tr('What {name} may use', { name: acc.name }));
   title.id = 'site-perms-title';
-  const parts = [title, el('p', '', 'With \u201cAsk\u201d, InboxHub asks you the first time the website wants it.')];
-  if (!sites.length) parts.push(el('p', '', 'This account has no usable address yet. Choose \u201cChange address\u2026\u201d in its menu.'));
+  const parts = [title, el('p', '', tr('With \u201cAsk\u201d, InboxHub asks you the first time the website wants it.'))];
+  if (!sites.length) parts.push(el('p', '', tr('This account has no usable address yet. Choose \u201cChange address\u2026\u201d in its menu.')));
   for (const { origin, answers } of sites) {
     const { host } = new URL(origin);
     const box = el('div', 'site-origin');
@@ -112,19 +112,19 @@ async function openSitePermissions(acc) {
     box.append(el('h4', '', host));
     for (const [kind, label] of SITE_KINDS) {
       const pick = el('select');
-      pick.append(new Option('Ask', 'ask'), new Option('Allow', 'allow'), new Option('Block', 'block'));
+      pick.append(new Option(tr('Ask'), 'ask'), new Option(tr('Allow'), 'allow'), new Option(tr('Block'), 'block'));
       pick.value = answers[kind] === true ? 'allow' : answers[kind] === false ? 'block' : 'ask';
       pick.onchange = () => window.api.setSitePermission(acc.id, origin, kind, pick.value);
-      box.append(row({ label, control: pick }));
+      box.append(row({ label: tr(label), control: pick }));
     }
     parts.push(box);
   }
   const actions = el('div', 'dlg-actions');
-  const reload = el('button', '', 'Close and reload');
+  const reload = el('button', '', tr('Close and reload'));
   reload.type = 'button';
-  reload.title = 'A page may notice a change only after it is reloaded';
+  reload.title = tr('A page may notice a change only after it is reloaded');
   reload.onclick = () => { siteDlg.close(); views[acc.id]?.reload(); };
-  const done = el('button', 'primary', 'Done');
+  const done = el('button', 'primary', tr('Done'));
   done.type = 'button';
   done.onclick = () => siteDlg.close();
   actions.append(...(sites.length ? [reload] : []), done);
@@ -133,6 +133,6 @@ async function openSitePermissions(acc) {
 }
 
 const siteMenuItems = (acc) => (SITES.isCustom(acc) ? [
-  { label: 'Change address\u2026', icon: 'website', run: () => changeAddress(acc) },
-  { label: 'Website permissions\u2026', icon: 'permissions', run: () => openSitePermissions(acc) },
+  { label: tr('Change address\u2026'), icon: 'website', run: () => changeAddress(acc) },
+  { label: tr('Website permissions\u2026'), icon: 'permissions', run: () => openSitePermissions(acc) },
 ] : []);

@@ -5,6 +5,7 @@ const { net } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { tr } = require('./i18n');
 
 const RELEASES_API = 'https://api.github.com/repos/ElassouliDev/InboxHub/releases?per_page=20';
 
@@ -83,7 +84,7 @@ async function downloadUpdate(update, dir, onProgress = () => {}, { signal } = {
     have = 0;
   }
   const res = await net.fetch(update.download, { cache: 'no-store', signal, headers: have ? { Range: `bytes=${have}-` } : {} });
-  if (!res.ok || !res.body) throw new Error(`The download failed (${res.status}).`);
+  if (!res.ok || !res.body) throw new Error(tr('The download failed ({status}).', { status: res.status }));
   if (have && res.status !== 206) have = 0; // the server sent the whole file again
   const hash = crypto.createHash('sha256');
   if (have) {
@@ -113,8 +114,8 @@ async function downloadUpdate(update, dir, onProgress = () => {}, { signal } = {
     fs.rmSync(part, { force: true });
     throw new Error(why);
   };
-  if (update.size && received !== update.size) fail('The download was incomplete.');
-  if (update.sha256 && hash.digest('hex') !== update.sha256) fail('The download was damaged.');
+  if (update.size && received !== update.size) fail(tr('The download was incomplete.'));
+  if (update.sha256 && hash.digest('hex') !== update.sha256) fail(tr('The download was damaged.'));
   fs.rmSync(file, { force: true });
   fs.renameSync(part, file);
   return file;

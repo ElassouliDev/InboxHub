@@ -64,10 +64,11 @@ const WHILE_LOCKED = new Set([
   'accounts:load', 'accounts:save', // starting up; only automatic changes are saved (onlyAutomaticChanges)
   'account:shown', 'account:busy-with', 'badge:set', 'inbox:icon', 'settings:get', 'menu:get', 'update:state',
   'call:incoming', 'call:ended', 'call:action', 'notify:show', 'notify:close', 'attention',
+  'language:get', // every window asks, as it loads
   'window:focus', // brings up the lock screen
 ]);
 // Messages to the main window that are sent while locked. None of them shows or opens anything.
-const TO_WINDOW_WHILE_LOCKED = new Set(['update-state', 'recheck-work-hours', 'full-screen', 'settings', 'theme', 'mute-all', 'call-action', 'site-notify']);
+const TO_WINDOW_WHILE_LOCKED = new Set(['update-state', 'recheck-work-hours', 'full-screen', 'settings', 'theme', 'language', 'mute-all', 'call-action', 'site-notify']);
 
 // Makes every handler registered from now on follow WHILE_LOCKED.
 function guardMessages(ipcMain, isLocked) {
@@ -104,11 +105,7 @@ function idleVerdict(after, idleMs) {
   return idleMs >= limit + CALL_MAX_MS ? 'lock' : 'call';
 }
 
-// ---------- the reset ----------
-const RESET_WORD = 'REMOVE';
-const confirmsReset = (text) => typeof text === 'string' && text.trim().toUpperCase() === RESET_WORD;
-
 module.exports = {
-  MIN_PIN, RESET_WORD, WHILE_LOCKED, TO_WINDOW_WHILE_LOCKED,
-  cleanPin, hashPin, pinFits, waitAfter, addTry, waitLeft, guardMessages, onlyAutomaticChanges, idleVerdict, confirmsReset,
+  MIN_PIN, WHILE_LOCKED, TO_WINDOW_WHILE_LOCKED,
+  cleanPin, hashPin, pinFits, waitAfter, addTry, waitLeft, guardMessages, onlyAutomaticChanges, idleVerdict,
 };

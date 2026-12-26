@@ -8,6 +8,7 @@
 //
 // Restoring only ever adds accounts. The ones already in the app stay, signed in.
 const crypto = require('crypto');
+const { tr } = require('./i18n');
 const { SERVICES } = require('./services');
 const { CUSTOM, readAddress, isCustom, serviceFor } = require('./custom-sites');
 const { cleanSetting, BACKUP_SETTINGS } = require('./app-settings');
@@ -88,22 +89,22 @@ function makeBackup({ accounts, settings, version, now }) {
 // the names of websites whose address is no good. Throws an Error whose
 // message can be shown when the file can't be used; nothing is half read.
 function readBackup(text, now) {
-  if (Buffer.byteLength(text) > MAX_BYTES) throw new Error('This file is too big to be an InboxHub backup.');
+  if (Buffer.byteLength(text) > MAX_BYTES) throw new Error(tr('This file is too big to be an InboxHub backup.'));
   let data;
   try {
     data = JSON.parse(text.replace(/^\ufeff/, '')); // some editors add a mark at the start
   } catch {
-    throw new Error('This file isn\u2019t an InboxHub backup, or it is damaged.');
+    throw new Error(tr('This file isn\u2019t an InboxHub backup, or it is damaged.'));
   }
   if (!isObject(data) || data.app !== APP || !Number.isInteger(data.format) || data.format < 1) {
-    throw new Error('This file isn\u2019t an InboxHub backup.');
+    throw new Error(tr('This file isn\u2019t an InboxHub backup.'));
   }
-  if (data.format > FORMAT) throw new Error('This backup was made by a newer version of InboxHub. Update InboxHub, then try again.');
+  if (data.format > FORMAT) throw new Error(tr('This backup was made by a newer version of InboxHub. Update InboxHub, then try again.'));
   const { accounts, settings = {} } = data;
   const whole = Array.isArray(accounts) && isObject(settings)
     && accounts.every((a) => isObject(a) && typeof a.service === 'string' && typeof a.name === 'string');
-  if (!whole) throw new Error('This backup is damaged, so nothing was restored.');
-  if (accounts.length > MAX_ACCOUNTS) throw new Error(`This backup lists more than ${MAX_ACCOUNTS} accounts, so it can\u2019t be restored.`);
+  if (!whole) throw new Error(tr('This backup is damaged, so nothing was restored.'));
+  if (accounts.length > MAX_ACCOUNTS) throw new Error(tr('This backup lists more than {n} accounts, so it can\u2019t be restored.', { n: MAX_ACCOUNTS }));
   return {
     accounts: accounts.filter((a) => knownService(a.service) && usable(a)).map((a) => cleanAccount(a, now)),
     unknown: accounts.filter((a) => !knownService(a.service)).map((a) => ({ name: cleanName(a.name), service: cleanName(a.service) })),

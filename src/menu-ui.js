@@ -85,6 +85,7 @@ const MenuUI = (() => {
     if (item.enabled === false) el.setAttribute('aria-disabled', 'true');
     const icon = document.createElement('span');
     icon.className = 'menu-icon';
+    icon.classList.toggle('flips', item.icon === 'signIn'); // its arrow goes the way you read
     // static SVGs defined above
     icon.innerHTML = checkable ? (item.checked ? (item.type === 'radio' ? RADIO : CHECK) : '') : ICONS[item.icon] || '';
     const label = document.createElement('span');

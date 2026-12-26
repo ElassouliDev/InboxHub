@@ -10,6 +10,7 @@
 // is asked there.
 const { app, BrowserWindow, desktopCapturer, nativeTheme, screen, shell, systemPreferences, webContents } = require('electron');
 const path = require('path');
+const { tr } = require('./i18n');
 const { canShareSound, chosenStreams, createTurns, describeSources, whoIsAsking } = require('./screen-share-rules');
 
 const SIZE = { width: 760, height: 580 };
@@ -110,7 +111,7 @@ function createScreenShare({
         minimizable: false,
         maximizable: false,
         fullscreenable: false,
-        title: 'Share your screen',
+        title: tr('Share your screen'),
         backgroundColor: nativeTheme.shouldUseDarkColors ? '#202c33' : '#ffffff',
         webPreferences: { preload: path.join(__dirname, 'screen-picker-preload.js'), contextIsolation: true, nodeIntegration: false },
       });

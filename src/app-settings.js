@@ -14,6 +14,7 @@ const oneOf = (...values) => (v) => (values.includes(v) ? v : undefined);
 // notes for itself (skippedVersion, trayHintShown, micCheckedOnce) aren't
 // settings and are never listed.
 const APP_SETTINGS = {
+  language: { clean: oneOf('system', 'en', 'ar'), backup: true },
   theme: { clean: oneOf('system', 'light', 'dark'), backup: true },
   muteAll: { clean: onOff, backup: true },
   shakeOnMessage: { clean: onOff, backup: true },

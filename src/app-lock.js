@@ -10,7 +10,8 @@
 // The files on the disk are not encrypted. The lock screen says so in Settings.
 const { app, BrowserWindow, WebContentsView, ipcMain, powerMonitor, systemPreferences, webContents } = require('electron');
 const path = require('path');
-const { cleanPin, hashPin, pinFits, addTry, waitLeft, idleVerdict, confirmsReset, guardMessages, MIN_PIN } = require('./lock-rules');
+const { cleanPin, hashPin, pinFits, addTry, waitLeft, idleVerdict, guardMessages, MIN_PIN } = require('./lock-rules');
+const { tr, confirmsReset } = require('./i18n');
 
 const IDLE_CHECK_MS = 15 * 1000;
 const ANSWER_MS = 1000;
@@ -203,7 +204,7 @@ function createAppLock({
   let asking = null;
   function unlockWithTouchId() {
     if (!locked || resetting || !touchIdOn()) return { ok: false };
-    asking ||= systemPreferences.promptTouchID('unlock InboxHub')
+    asking ||= systemPreferences.promptTouchID(tr('unlock InboxHub'))
       .then(() => { if (!resetting) unlock(); return { ok: true }; }, () => ({ ok: false })) // cancelled, or not recognised
       .finally(() => { asking = null; });
     return asking;
@@ -314,6 +315,8 @@ function createAppLock({
     canTouchId,
     lock,
     checkIdle,
+    // Another language: the lock screen is only shown again after locking, so it can simply load again.
+    languageChanged() { if (screen && !locked && !screen.webContents.isDestroyed()) load(); },
     windowHidden: lockIfSet('lockOnHide', false),
     focusScreen,
     // Before the window is created. Whatever the settings say, an app that was

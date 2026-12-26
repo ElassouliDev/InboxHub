@@ -1,6 +1,8 @@
 // What the right-click menu of a chat page offers, worked out from what was
 // clicked. No Electron in here, so the tests can run it; chat-menu.js shows the
 // menu and does the work.
+const { tr } = require('./i18n');
+
 const MAX_SUGGESTIONS = 5;
 const MAX_LABEL = 30;
 const MAX_SEARCH = 500;
@@ -30,16 +32,16 @@ function chatMenuGroups(params, replies = []) {
     groups.push(
       words.length
         ? words.map((word) => ({ id: 'replace', label: menuText(word), value: word }))
-        : [{ id: 'none', label: 'No Spelling Suggestions', enabled: false }],
-      [{ id: 'learn', label: 'Add to Dictionary', value: p.misspelledWord }],
+        : [{ id: 'none', label: tr('No Spelling Suggestions'), enabled: false }],
+      [{ id: 'learn', label: tr('Add to Dictionary'), value: p.misspelledWord }],
     );
   }
 
   if (canOpen(link)) {
     const mail = /^mailto:/i.test(link);
     groups.push([
-      { id: 'open-link', label: mail ? 'Open in Mail App' : 'Open Link in Browser', value: link },
-      { id: 'copy-text', label: mail ? 'Copy Email Address' : 'Copy Link Address', value: mail ? mailAddress(link) : link },
+      { id: 'open-link', label: mail ? tr('Open in Mail App') : tr('Open Link in Browser'), value: link },
+      { id: 'copy-text', label: mail ? tr('Copy Email Address') : tr('Copy Link Address'), value: mail ? mailAddress(link) : link },
     ]);
   }
 
@@ -47,41 +49,41 @@ function chatMenuGroups(params, replies = []) {
   const canFetch = /^(https?|blob|data):/i.test(src);
   if (p.mediaType === 'image' && p.hasImageContents) {
     groups.push([
-      { id: 'copy-image', label: 'Copy Image' },
-      ...(canFetch ? [{ id: 'save', label: 'Save Image As…', value: src }] : []),
+      { id: 'copy-image', label: tr('Copy Image') },
+      ...(canFetch ? [{ id: 'save', label: tr('Save Image As…'), value: src }] : []),
     ]);
   } else if ((p.mediaType === 'video' || p.mediaType === 'audio') && p.mediaFlags.canSave && canFetch) {
-    groups.push([{ id: 'save', label: p.mediaType === 'video' ? 'Save Video As…' : 'Save Audio As…', value: src }]);
+    groups.push([{ id: 'save', label: p.mediaType === 'video' ? tr('Save Video As…') : tr('Save Audio As…'), value: src }]);
   }
 
   const selection = flags.canCopy && p.formControlType !== 'input-password' ? oneLine(p.selectionText) : '';
   if (p.isEditable) {
     groups.push(
       [
-        { id: 'cut', label: 'Cut', enabled: Boolean(flags.canCut) },
-        { id: 'copy', label: 'Copy', enabled: Boolean(flags.canCopy) },
-        { id: 'paste', label: 'Paste', enabled: Boolean(flags.canPaste) },
+        { id: 'cut', label: tr('Cut'), enabled: Boolean(flags.canCut) },
+        { id: 'copy', label: tr('Copy'), enabled: Boolean(flags.canCopy) },
+        { id: 'paste', label: tr('Paste'), enabled: Boolean(flags.canPaste) },
         // In a plain text box both pastes do the same.
-        ...(flags.canEditRichly ? [{ id: 'paste-plain', label: 'Paste as Plain Text', enabled: Boolean(flags.canPaste) }] : []),
+        ...(flags.canEditRichly ? [{ id: 'paste-plain', label: tr('Paste as Plain Text'), enabled: Boolean(flags.canPaste) }] : []),
       ],
-      [{ id: 'select-all', label: 'Select All', enabled: Boolean(flags.canSelectAll) }],
+      [{ id: 'select-all', label: tr('Select All'), enabled: Boolean(flags.canSelectAll) }],
     );
     if (replies.length && p.formControlType !== 'input-password') {
       groups.push([{
         id: 'replies',
-        label: 'Insert Saved Reply',
+        label: tr('Insert Saved Reply'),
         submenu: [
           ...replies.map((r) => ({ id: 'insert-reply', label: menuText(r.title), value: r })),
           { id: 'separator' },
-          { id: 'manage-replies', label: 'Edit Saved Replies…' },
+          { id: 'manage-replies', label: tr('Edit Saved Replies…') },
         ],
       }]);
     }
   } else if (selection) {
-    groups.push([{ id: 'copy', label: 'Copy' }]);
+    groups.push([{ id: 'copy', label: tr('Copy') }]);
   }
   if (selection) {
-    groups.push([{ id: 'search', label: `Search Google for “${menuText(shorten(selection, MAX_LABEL))}”`, value: selection }]);
+    groups.push([{ id: 'search', label: tr('Search Google for “{text}”', { text: menuText(shorten(selection, MAX_LABEL)) }), value: selection }]);
   }
   return groups;
 }

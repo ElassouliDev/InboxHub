@@ -56,8 +56,8 @@ function share() {
 }
 
 window.picker.onShow(({ who, loading = false, problem = '', sources = [], sound = false }) => {
-  $('who').textContent = who.name;
-  $('site').textContent = who.site ? `The request comes from ${who.site}.` : '';
+  trRich($('who'), trKey('<b>{who}</b> wants to see your screen.'), { who: who.name });
+  $('site').textContent = who.site ? tr('The request comes from {site}.', { site: who.site }) : '';
   $('site').hidden = !who.site;
   $('loading').hidden = !loading;
   $('choose').hidden = Boolean(problem);

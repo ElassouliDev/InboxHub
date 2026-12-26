@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
-  <title>InboxHub</title>
+  <title translate="no">InboxHub</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="settings.css" />
   <link rel="stylesheet" href="inbox.css" />
@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="custom-sites.css" />
   <link rel="stylesheet" href="saved-replies.css" />
   <link rel="stylesheet" href="privacy.css" />
+  <link rel="stylesheet" href="arabic.css" />
 </head>
 <body>
   <!-- title bar: the menus are filled in by titlebar.js, the system draws the window buttons -->
@@ -23,7 +24,7 @@
     </div>
     <div class="tb-account">
       <span id="tb-dot" hidden></span>
-      <span id="tb-name">InboxHub</span>
+      <span id="tb-name" translate="no">InboxHub</span>
       <span id="tb-detail"></span>
     </div>
     <div class="tb-end"></div>
@@ -75,7 +76,7 @@
         <div class="add-fields">
           <label id="add-address-field" class="add-field" hidden>
             <span>Website address</span>
-            <input id="add-address" type="text" inputmode="url" dir="ltr" placeholder="chat.example.com" maxlength="2000"
+            <input id="add-address" translate="no" type="text" inputmode="url" dir="ltr" placeholder="chat.example.com" maxlength="2000"
               aria-describedby="add-site-note" autocomplete="off" autocapitalize="off" spellcheck="false" />
           </label>
           <label class="add-field">
@@ -180,7 +181,7 @@
     <header class="help-head">
       <img src="assets/icon.png" alt="" width="52" height="52" />
       <div>
-        <h3>InboxHub</h3>
+        <h3 translate="no">InboxHub</h3>
         <p class="help-version"><span id="help-version"></span> <button type="button" id="help-updates" class="link-btn">Check for updates</button></p>
       </div>
       <button type="button" id="help-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
@@ -195,7 +196,7 @@
           <li><b>Account options:</b> right-click an icon to reload it, rename it, change its colour, mute it, group it, move it or remove it.</li>
           <li><b>Reorder:</b> drag icons up or down.</li>
           <li><b>Menus:</b> on Windows they are at the top of the window; press Alt or F10 to reach them from the keyboard. On a Mac they are in the menu bar.</li>
-          <li><b>Settings:</b> click the gear at the bottom of the sidebar, or press ⌘, / Ctrl+,.</li>
+          <li><b>Settings:</b> click the gear at the bottom of the sidebar (⌘, / Ctrl+,).</li>
         </ul>
       </section>
       <section>
@@ -273,8 +274,8 @@
         <h4>Need help?</h4>
         <p>Questions, ideas or problems? Email me or message me on LinkedIn and I'll get back to you.</p>
         <div class="help-links">
-          <a id="help-mail" class="primary" target="_blank">elassoulidev@gmail.com</a>
-          <a id="help-linkedin" target="_blank">LinkedIn</a>
+          <a id="help-mail" translate="no" class="primary" target="_blank">elassoulidev@gmail.com</a>
+          <a id="help-linkedin" translate="no" target="_blank">LinkedIn</a>
           <a id="help-issues" target="_blank">Report a problem on GitHub</a>
         </div>
       </section>
@@ -286,9 +287,11 @@
         </div>
       </section>
     </div>
-    <footer class="help-foot">Powered by <a id="help-dev" target="_blank">Yehia Elassouli</a></footer>
+    <footer class="help-foot"><span>Powered by</span> <a id="help-dev" translate="no" target="_blank">Yehia Elassouli</a></footer>
   </dialog>
 
+  <script src="lang-ar.js"></script>
+  <script src="i18n.js"></script>
   <script src="services.js"></script>
   <script src="custom-sites.js"></script>
   <script src="menu-ui.js"></script>
@@ -308,5 +311,6 @@
   <script src="custom-sites-ui.js"></script>
   <script src="switcher.js"></script>
   <script src="renderer.js"></script>
+  <script src="language-switch.js"></script>
 </body>
 </html>

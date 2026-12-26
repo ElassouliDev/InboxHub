@@ -2,23 +2,26 @@
 // is only the frame; the sections come from other files, which are loaded
 // after this one and before renderer.js:
 //
-//   Settings.addSection({ id: 'language', title: 'Language', order: 15, build(body) {
-//     body.append(Settings.toggle({ key: 'someSetting', label: '…', hint: '…' }));
+//   Settings.addSection({ id: 'language', title: trKey('Language'), order: 15, build(body) {
+//     body.append(Settings.toggle({ key: 'someSetting', label: tr('…'), hint: tr('…') }));
 //   } });
 //
-// build runs once, the first time the page opens. `key` is a setting listed in
-// app-settings.js; a control tied to it changes it straight away and follows
-// changes made in the menus, the tray or the sidebar. For anything else, use
-// Settings.onRefresh((view) => …), called when the page opens and whenever a
-// setting or the accounts change. view is settingsView() from main.js.
+// build runs the first time the page opens, and again when the language changes.
+// `key` is a setting listed in app-settings.js; a control tied to it changes it
+// straight away and follows changes made in the menus, the tray or the sidebar.
+// For anything else, call Settings.onRefresh((view) => …) in build: it runs when
+// the page opens and whenever a setting or the accounts change. view is
+// settingsView() from main.js.
 const Settings = (() => {
   const page = document.getElementById('settings-page');
   const button = document.getElementById('settings');
   const heading = page.querySelector('h1');
   const sections = [];
-  const refreshers = [];
-  let built = false;
+  let refreshers = []; // { id: section, fn }
+  const built = new Map(); // section id -> { section, language }
+  let building = ''; // the section being built
   let view = {};
+  let count = 0; // of the controls, for their ids
 
   const isOpen = () => !page.hidden;
 
@@ -29,25 +32,51 @@ const Settings = (() => {
     return node;
   }
 
-  function build() {
-    if (built) return;
-    built = true;
-    const list = document.getElementById('settings-sections');
-    [...sections].sort((a, b) => a.order - b.order).forEach(({ id, title, build: fill }) => {
-      const section = el('section', 'set-section');
-      const head = el('h2', '', title);
-      section.id = `settings-${id}`;
-      head.id = `settings-${id}-title`;
-      section.setAttribute('aria-labelledby', head.id);
-      const body = el('div', 'set-card');
-      section.append(head, body);
-      list.append(section);
-      fill(body);
+  const onRefresh = (fn) => refreshers.push({ id: building, fn });
+
+  function buildSection({ id, title, build: fill }) {
+    building = id;
+    const section = el('section', 'set-section');
+    const head = el('h2', '', tr(title));
+    section.id = `settings-${id}`;
+    head.id = `settings-${id}-title`;
+    section.setAttribute('aria-labelledby', head.id);
+    const body = el('div', 'set-card');
+    section.append(head, body);
+    fill(body);
+    const old = built.get(id);
+    if (old) old.section.replaceWith(section);
+    else document.getElementById('settings-sections').append(section);
+    built.set(id, { section, language: I18N.language });
+  }
+
+  // Every section, in the current language. One with a half-written text in it
+  // stays as it is; with keepAnswers so does one that shows how something went
+  // (a restored backup can bring another language along).
+  const inUse = (section, keepAnswers) => [...section.querySelectorAll('textarea, input[type="text"], input[type="password"]')].some((f) => f.value)
+    || (keepAnswers && [...section.querySelectorAll('[role="status"]')].some((s) => s.textContent));
+  function build({ keepAnswers = false } = {}) {
+    [...sections].sort((a, b) => a.order - b.order).forEach((s) => {
+      const old = built.get(s.id);
+      if (old && (old.language === I18N.language || inUse(old.section, keepAnswers))) return;
+      refreshers = refreshers.filter((r) => r.id !== s.id);
+      buildSection(s);
     });
   }
 
+  // Another language, chosen here: the page keeps its place and the keyboard.
+  function rebuild() {
+    if (!isOpen()) return; // built when it opens
+    const top = page.scrollTop;
+    const { id } = document.activeElement;
+    build({ keepAnswers: true });
+    refresh();
+    page.scrollTop = top;
+    if (id) document.getElementById(id)?.focus({ preventScroll: true });
+  }
+
   function refresh() {
-    if (isOpen()) refreshers.forEach((fn) => fn(view));
+    if (isOpen()) refreshers.forEach(({ fn }) => fn(view));
   }
 
   // The latest settings, from the main process.
@@ -98,7 +127,6 @@ const Settings = (() => {
 
   // ---------- controls ----------
   // A line with a label (and a hint) on one side and a control on the other.
-  let count = 0;
   function row({ label, hint = '', control }) {
     const line = el('div', 'set-row');
     const text = el('div', 'set-text');
@@ -128,7 +156,7 @@ const Settings = (() => {
   function toggle({ key, label, hint, show = () => true }) {
     const box = switchBox((on) => window.api.setSetting(key, on));
     const line = row({ label, hint, control: box });
-    refreshers.push((v) => {
+    onRefresh((v) => {
       box.checked = v[key] === true;
       line.hidden = !show(v);
     });
@@ -146,13 +174,14 @@ const Settings = (() => {
       radio.type = 'radio';
       radio.name = `set-${key}`;
       radio.value = value;
+      radio.id = `set-${key}-${value}`;
       radio.onchange = () => window.api.setSetting(key, value);
       option.append(radio, el('span', '', text));
       list.append(option);
       return radio;
     });
     line.append(name, list);
-    refreshers.push((v) => radios.forEach((r) => { r.checked = r.value === v[key]; }));
+    onRefresh((v) => radios.forEach((r) => { r.checked = r.value === v[key]; }));
     return line;
   }
 
@@ -173,5 +202,5 @@ const Settings = (() => {
   window.api.on('open-settings', open);
   window.api.on('settings', update);
 
-  return { addSection: (s) => sections.push(s), onRefresh: (fn) => refreshers.push(fn), open, close, leave, isOpen, refresh, update, el, row, switchBox, toggle, choice, action };
+  return { addSection: (s) => sections.push(s), onRefresh, open, close, leave, isOpen, refresh, rebuild, update, el, row, switchBox, toggle, choice, action };
 })();
