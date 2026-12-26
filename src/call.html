@@ -32,13 +32,14 @@
       opacity: 0; animation: ring 1.6s ease-out infinite; }
     @keyframes ring { 0% { opacity: .9; transform: scale(.9); } 100% { opacity: 0; transform: scale(1.25); } }
     @media (prefers-reduced-motion: reduce) { .avatar::before { animation: none; opacity: .6; } }
-    .kind { position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid;
+    .kind { position: absolute; inset-inline-end: -4px; bottom: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid;
       place-items: center; color: #fff; border: 2px solid var(--card); }
+    .kind[hidden] { display: none; }
     .kind svg { width: 12px; height: 12px; }
     .who { min-width: 0; flex: 1; }
     .caller { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .what { margin-top: 3px; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .close { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border: none; border-radius: 50%;
+    .close { position: absolute; top: 8px; inset-inline-end: 8px; width: 22px; height: 22px; border: none; border-radius: 50%;
       background: none; color: var(--muted); font-size: 16px; line-height: 20px; cursor: pointer; -webkit-app-region: no-drag; }
     .close:hover { background: var(--chip); color: var(--text); }
     .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; -webkit-app-region: no-drag; }
@@ -51,6 +52,7 @@
     .answer { background: var(--answer); }
     button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   </style>
+  <link rel="stylesheet" href="arabic.css" />
 </head>
 <body>
   <div class="card" role="alertdialog" aria-labelledby="caller" aria-describedby="what">
@@ -67,7 +69,10 @@
       <button class="answer" id="answer"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2Z"/></svg>Answer</button>
     </div>
   </div>
+  <script src="lang-ar.js"></script>
+  <script src="i18n.js"></script>
   <script src="services.js"></script>
+  <script src="custom-sites.js"></script>
   <script src="call.js"></script>
 </body>
 </html>

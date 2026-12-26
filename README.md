@@ -9,13 +9,16 @@ Each account runs in its own isolated web session, so logins never mix.
 
 ## Install
 
-Download the latest installer from [Releases](https://github.com/ElassouliDev/InboxHub/releases/latest).
+Download the installer from [Releases](https://github.com/ElassouliDev/InboxHub/releases). Not every version has a file for both systems:
+
+- **Windows:** the [latest release](https://github.com/ElassouliDev/InboxHub/releases/latest).
+- **Mac:** the newest version with a Mac file is [1.14.0](https://github.com/ElassouliDev/InboxHub/releases/tag/v1.14.0). It is older than the Windows version, so some of what is described below isn't in it yet.
 
 The installers are not signed with a paid Apple or Microsoft publisher certificate yet, so the first time you open them your computer warns that the app is from an unknown developer. This happens only once.
 
 **Mac**
 
-1. Download `InboxHub-<version>-arm64.dmg` for Apple silicon (M1, M2, M3, M4) or `InboxHub-<version>-x64.dmg` for Intel Macs.
+1. From a release that has them, download `InboxHub-<version>-arm64.dmg` for Apple silicon (M1 and newer) or `InboxHub-<version>-x64.dmg` for Intel Macs.
 2. Open the `.dmg` and drag **InboxHub** into **Applications**.
 3. Open InboxHub. If macOS says it *"could not verify InboxHub is free of malware"*, click **Done**.
 4. Open **System Settings → Privacy & Security**, scroll down to *"InboxHub was blocked…"* and click **Open Anyway**. Enter your password, then click **Open**.
@@ -47,31 +50,56 @@ npm start
   - Gmail, Google Chat: your Google account (Gmail or Google Workspace).
   - Google sign-in (Gmail, Google Chat, or "Continue with Google" anywhere): Google doesn't allow signing in inside apps ("This browser or app may not be secure"), so InboxHub doesn't try. The first time an account needs Google, it goes straight to Google Chrome, Microsoft Edge or Brave: confirm once, a normal browser window with a temporary profile opens, you sign in there, and a few seconds after you're signed in it closes by itself and you're signed in inside the app (tick **Don't ask again** to skip the confirmation next time). Gmail or Google Chat then opens, or the "Continue with Google" window finishes the sign-in to the site. The temporary profile is deleted afterwards. Once an account is signed in to Google, Google pages open inside the app with no browser. If you cancel, the account shows Google's page inside the app for the rest of the session. You can also start this yourself: right-click the account → **Sign in to Google with browser…**, then use "Continue with Google" again.
   - Outlook: your Microsoft work, school, or personal account (Outlook.com, Hotmail, Live).
+  - **Other website:** any chat site that isn't in the list, by its address (https only). See [Other websites](#other-websites).
   - Links to other websites open in your normal browser.
 - Click an icon, or press Cmd/Ctrl+1 to 9, to switch accounts. A small marker on each icon shows which service it is.
-- **Drag an icon** up or down to reorder the sidebar (or right-click → Move up / down / to top / to bottom).
-- **Groups:** right-click an account → **Add to a new group…** (for example Work, Family or Clients). Drag accounts onto a group's name to add them, click the name to fold the group (a folded group shows its total unread count), drag the name to move the whole group, and right-click the name to add an account to it, rename it, move it up or down, or ungroup it.
+- **Find an account:** Cmd/Ctrl+P opens a list you can type in; Enter goes to the account. Cmd/Ctrl+K does the same unless the open page uses it itself (Slack, Discord and Teams do). Ctrl+Tab and Ctrl+Shift+Tab go to the next and previous account. InboxHub starts with the account you had open last.
+- **Drag an icon** up or down to reorder the sidebar (or right-click → **Move** → Up / Down / To top / To bottom).
+- **Groups:** right-click an account → **Group → New group…** (for example Work, Family or Clients). Drag accounts onto a group's name to add them, click the name to fold the group (a folded group shows its total unread count), drag the name to move the whole group, and right-click the name to add an account to it, rename it, move it up or down, or ungroup it.
 - Badges show unread counts per account; the total appears on the Dock/taskbar and in the tray.
 - Clicking a desktop notification jumps to the right account.
+- **Reply from the notification** (WhatsApp, Telegram, Messenger, Slack, Teams, Discord): the answer is sent only when InboxHub can see that the right chat is open. If it can't be sure, nothing is sent; it tells you and keeps your text.
+- **Inbox** (Cmd/Ctrl+Shift+J, or the tray at the top of the sidebar): the messages that arrived as notifications since you started InboxHub, from all accounts in one list. Search it, filter it, open a chat or reply right there, with the same rule for replies. Messages from muted accounts are listed but not counted. The list is never saved and is gone when you quit.
+- **In a chat page:** right-click for copy and paste, links, pictures and spelling corrections (pages with a menu of their own show that one). Cmd/Ctrl+F finds text in the page. Spelling uses your computer's languages and English; on Windows and Linux there is no dictionary for Arabic.
+- **Saved replies:** write answers you use often in **Settings → Saved replies**, then press Cmd/Ctrl+; to insert one in the chat. Nothing is sent until you send it.
 - **Sharing:** a "Share on WhatsApp / Telegram / Facebook / X / LinkedIn" button, a `wa.me` or `t.me` link, a mail link, or a page's own **Share** button opens a list of your accounts, with the ones for that service first. Pick one and the message opens there, ready to send. Services without a way to start a message (Messenger, Slack, Teams, Discord…) get it copied so you can paste it in a chat. **Open in browser** and **Copy message** are there too.
 - If an account's page doesn't load (no internet, the site is down), crashes, freezes or stays blank, a notice with **Retry now** covers it and its icon gets a red ring. InboxHub retries by itself (after 5 s, 15 s, 30 s, then every minute) and reloads right away when the internet comes back.
 - **Updates:** InboxHub looks for a new version on GitHub when it starts and every 6 hours. Nothing pops up: an **Update** button appears at the bottom of the sidebar. Click it and the update downloads in the background while the button shows the progress; then click **Restart** and InboxHub installs it and opens again, with your accounts still signed in. This works on Windows and on a Mac (when InboxHub is in a folder it can write to, such as Applications); elsewhere **Update** downloads the installer in your browser. Click it while it downloads to pause, and again to continue where it stopped. Right-click the button for what's new or **Skip this version**. The same steps are in the app menu (on Mac: **InboxHub → Update to…**) and the tray menu; turn the automatic check off with **Check for Updates Automatically**.
 - Hover an icon and click **×** to remove (log out) that account.
-- Right-click an icon to rename, recolour, **mute** (1 hour, 8 hours, 1 day, or until you unmute), reload, or reorder it.
+- Right-click an icon to reload, rename, recolour, **mute** (1 hour, 8 hours, 1 day, or until you unmute), group, or move it.
   A muted account shows no notifications and plays no sounds, and its unread count is left out of the total. Calls still come through.
 - **Mute all notifications:** click the bell at the bottom of the sidebar, or choose **Accounts → Mute All Notifications** (Cmd/Ctrl+Shift+M) or the tray menu, to silence every account at once. Click it again to turn notifications back on. Unread counts still update (shown in grey), and calls still come through. The setting is kept after a restart.
 - **New messages shake:** when a message arrives, the account's icon shakes (or its folded group). If you're in another app or InboxHub is in the tray, the Dock icon bounces (Mac) or the taskbar button flashes (Windows). Muted accounts stay still. Turn it off with **Accounts → Shake on New Messages**.
-- The **Accounts** menu in the menu bar lists your accounts by name and service, under their groups, with unread counts; Cmd/Ctrl+1 to 9 switch to the first nine.
-- Switch between **System**, **Light**, and **Dark** with the button at the bottom of the sidebar, or from **View → Theme** or the tray menu.
+- On Windows the menus are in the window's title bar, next to the name of the account you're in; press **Alt** or **F10** to reach them with the keyboard. On a Mac they are in the system menu bar.
+- The **Accounts** menu lists your accounts by name and service, under their groups, with unread counts; Cmd/Ctrl+1 to 9 switch to the first nine.
+- Switch between **System**, **Light**, and **Dark** with the button at the bottom of the sidebar, from **View → Theme**, the tray menu or Settings.
   WhatsApp and Telegram follow along when their own theme setting is "System default".
+
+### Settings
+
+Click the gear at the bottom of the sidebar or press Cmd/Ctrl+, (comma).
+
+- **Language:** English or Arabic (right to left), or the same as your computer. It changes at once, without reloading your accounts. The chat sites keep their own language.
+- **Work hours:** choose the days and times when notifications may appear. Outside them InboxHub is quiet; calls still come through. A group can follow the same hours, have its own or be always on.
+- **Backup:** saves your accounts (names, services, website addresses, colours, groups, order), your settings and your saved replies to a file, and restores them here or on another computer. The file has no messages, sign-ins or passwords, so you sign in to each account again. The app lock and what you allowed other websites to use are not in it. A website’s address is saved in a backup without the part after ? or #, so you may have to enter that part again. Restoring only adds accounts; it never removes one.
+- **App lock** (under Privacy): a PIN or passphrase that hides your chats from other people at this computer. Lock with Cmd/Ctrl+L, or let InboxHub lock when the computer locks or sleeps, when you close the window, when it starts, or when nobody uses the computer for a while; on a Mac you can unlock with Touch ID. While it is locked, notifications say only "New message" and calls only "Incoming call". The lock does **not** encrypt the files on the disk. A forgotten PIN can't be recovered: it can only be removed together with all accounts on this computer.
+
+### Sleeping accounts
+
+Each open account uses memory. Right-click one you rarely need and choose **Sleep when not used**: it is unloaded 15 minutes after you last opened it (not while it is in a call, plays sound or has a message you haven't sent). **Put to sleep now** does it at once. While an account sleeps it gets **no messages, notifications or calls**. It stays signed in, and a click wakes it.
+
+### Other websites
+
+**+ → Other website** adds any https address as an account with its own sign-in. Unlike the built-in services, such a site has to ask before it may show notifications, use the microphone or camera, share your screen or read the clipboard. You decide for each account and site, and can change it with right-click → **Website permissions…**.
 
 ### Runs in the background
 
 - Closing the window keeps InboxHub running in the tray (Windows) or menu bar (Mac), so notifications and calls still arrive. Quit from the tray menu, **Cmd+Q** on Mac, or **Ctrl+Q** on Windows.
 - An incoming call shows a **call popup** in the corner of the screen, like the WhatsApp and Telegram desktop apps, even while InboxHub is hidden. **Answer** opens the account and accepts the call; **Decline** rejects it without opening the app; clicking the caller opens the account; **×** hides the popup while the call keeps ringing. Call windows that a service opens separately (for example Messenger calls) stay inside the app.
+- **Screen sharing:** when you share your screen in a call, InboxHub asks which screen or window. Computer sound can be shared only on Windows, together with a whole screen. macOS 15 and newer show their own list. An older macOS asks once for permission: turn on InboxHub in **System Settings → Privacy & Security → Screen Recording**, then quit InboxHub and open it again.
 - **Calls with a VPN:** calls use the same connection as your chats, so with a VPN on they go through the VPN. If chats work but calls still don't connect, the VPN itself is probably blocking call traffic (UDP); ask whoever runs it to allow it.
 - Mac: if a chat says *"Allow microphone"* or voice messages, calls or video don't work, choose **Help → Fix Microphone and Camera Access…**, then click **Allow** when macOS asks.
-- Turn on **Open at login** in the tray menu to start InboxHub quietly in the background when you sign in.
+- Turn on **Open at login** in Settings or the tray menu to start InboxHub quietly in the background when you sign in.
 
 Upgrading from **Multi WhatsApp**: your accounts and logins are carried over automatically on first launch.
 

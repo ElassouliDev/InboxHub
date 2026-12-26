@@ -1,0 +1,17 @@
+/* Find in page: the bar over the open account (find.js) */
+.find-bar { position: absolute; z-index: 3; top: 10px; inset-inline-end: 22px; display: flex; align-items: center; gap: 2px;
+  max-width: calc(100% - 44px); padding: 5px 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--side);
+  color: var(--text); box-shadow: 0 8px 24px var(--shadow); }
+.find-bar[hidden] { display: none; }
+.find-text { width: 210px; min-width: 60px; padding: 6px 8px; border-radius: 6px; border: 1px solid transparent; background: var(--bg);
+  color: var(--text); font: inherit; font-size: 13px; outline: none; }
+.find-text:focus { border-color: var(--accent); }
+.find-count { flex: none; min-width: 66px; padding: 0 8px; text-align: center; font-size: 12px; color: var(--muted);
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.find-bar.none .find-count { color: var(--danger); }
+.find-bar button { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: none; border-radius: 6px;
+  background: none; color: var(--text); cursor: pointer; }
+.find-bar button:hover:not(:disabled) { background: var(--hover); }
+.find-bar button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.find-bar button:disabled { color: var(--muted); opacity: .5; cursor: default; }
+.find-bar svg { width: 18px; height: 18px; }

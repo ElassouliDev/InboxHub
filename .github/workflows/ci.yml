@@ -1,0 +1,94 @@
+name: CI
+
+# Tests run on every push and pull request. For a version tag (v1.2.3), or when
+# started by hand from the Actions tab, the installers are built as well and
+# kept with the run. Nothing is published: releases are made by hand.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # Electron needs a screen, even a pretend one.
+      - run: xvfb-run -a npm run test:app
+
+  mac:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      # There is no Apple certificate here, so don't look for one.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the apps
+        run: npm run dist:mac -- dir --arm64 --x64 --publish never
+      # Without a certificate electron-builder leaves the app with no valid
+      # signature: Apple silicon Macs won't open it, and InboxHub's own updater
+      # turns it down. An ad-hoc signature needs no certificate. The checks are
+      # the ones the updater makes (stageMacUpdate in src/main.js).
+      - name: Sign ad hoc
+        run: |
+          for app in dist/mac/InboxHub.app dist/mac-arm64/InboxHub.app; do
+            codesign --force --deep --sign - --entitlements build/entitlements.mac.plist "$app"
+            codesign --verify --deep --strict "$app"
+            codesign -dv "$app" 2>&1 | grep -x 'Identifier=com.local.chatmanager'
+          done
+      - name: Build the disk images
+        run: |
+          npm run dist:mac -- dmg --x64 --prepackaged dist/mac/InboxHub.app --publish never
+          npm run dist:mac -- dmg --arm64 --prepackaged dist/mac-arm64/InboxHub.app --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: InboxHub-mac
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist:win -- --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: InboxHub-windows
+          path: dist/InboxHub-Setup-*.exe
+          if-no-files-found: error

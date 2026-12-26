@@ -1,13 +1,16 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+contextBridge.exposeInMainWorld('appLanguage', ipcRenderer.sendSync('language:get')); // for i18n.js
+
 contextBridge.exposeInMainWorld('api', {
+  platform: process.platform,
   load: () => ipcRenderer.invoke('accounts:load'),
   save: (accounts) => ipcRenderer.invoke('accounts:save', accounts),
   wipe: (id) => ipcRenderer.invoke('accounts:wipe', id),
   setBadge: (status) => ipcRenderer.send('badge:set', status),
   focusWindow: () => ipcRenderer.send('window:focus'),
   incomingCall: (info) => ipcRenderer.send('call:incoming', info),
-  callEnded: (accountId) => ipcRenderer.send('call:ended', accountId),
+  callEnded: (accountId, call) => ipcRenderer.send('call:ended', accountId, call),
   setTheme: (theme) => ipcRenderer.send('theme:set', theme),
   googleSignIn: (id) => ipcRenderer.invoke('account:google-sign-in', id),
   checkUpdates: () => ipcRenderer.send('updates:check'),
@@ -22,13 +25,33 @@ contextBridge.exposeInMainWorld('api', {
   setMuteAll: (muted) => ipcRenderer.send('mute-all:set', muted),
   attention: () => ipcRenderer.send('attention'),
   notify: (info) => ipcRenderer.send('notify:show', info),
-  closeNotification: (accountId, id) => ipcRenderer.send('notify:close', { accountId, id }),
+  closeNotification: (accountId, id, load) => ipcRenderer.send('notify:close', { accountId, id, load }),
+  inboxIcon: (accountId, url) => ipcRenderer.invoke('inbox:icon', accountId, url),
   shareApp: () => ipcRenderer.send('app:share'),
   micSilent: () => ipcRenderer.send('media:silent'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSetting: (key, value) => ipcRenderer.send('settings:set', key, value),
+  renameWorkHoursGroup: (from, to) => ipcRenderer.send('work-hours:rename-group', from, to),
+  exportBackup: () => ipcRenderer.invoke('backup:export'),
+  chooseBackup: () => ipcRenderer.invoke('backup:choose'),
+  restoreBackup: (options) => ipcRenderer.invoke('backup:restore', options),
+  appMenu: () => ipcRenderer.invoke('menu:get'),
+  runMenuItem: (id, pageId) => ipcRenderer.send('menu:run', id, pageId),
+  accountShown: (id) => ipcRenderer.send('account:shown', id),
+  busyWith: (id) => ipcRenderer.invoke('account:busy-with', id),
+  sitePermissions: (id) => ipcRenderer.invoke('site:permissions', id),
+  setSitePermission: (id, origin, kind, value) => ipcRenderer.invoke('site:permission-set', id, origin, kind, value),
+  insertReply: (index, place) => ipcRenderer.invoke('replies:insert', index, place),
+  lockNow: () => ipcRenderer.send('lock:now'),
+  setPin: (current, next) => ipcRenderer.invoke('lock:set', current, next),
+  removePin: (current) => ipcRenderer.invoke('lock:remove', current),
+  sleepExplained: () => ipcRenderer.send('sleep:explained'),
   on: (channel, fn) => {
     const allowed = [
       'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-state', 'update-note',
-      'mute-all', 'shake-on-message', 'notify-click', 'notify-reply',
+      'mute-all', 'shake-on-message', 'notify-click', 'notify-reply', 'app-menu', 'focus-menu-bar', 'full-screen',
+      'settings', 'open-settings', 'work-hours-on', 'recheck-work-hours', 'show-inbox', 'find', 'switcher', 'switch-by', 'unlocked',
+      'saved-replies', 'site-notify', 'language',
     ];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },

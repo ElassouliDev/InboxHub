@@ -1,11 +1,35 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, Notification, clipboard, systemPreferences, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, screen, dialog, webContents, Notification, clipboard, systemPreferences, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { SERVICES, SIGN_IN_HOSTS, SHARE } = require('./services');
+const { isCustom, serviceFor, siteHosts, within } = require('./custom-sites');
+const { domainNow, findDomain } = require('./site-domain');
+const { KINDS, kindsOf, askingOrigin, originOf, cleanSites, sitesOfAccounts, createSitePermissions } = require('./site-permissions');
+const { cleanReplies } = require('./reply-list');
+const { insertReply, rememberBox } = require('./insert-reply');
 const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
+const { createStore, isAccountList, isObject, rebuildAccounts } = require('./storage');
 const { findUpdate, downloadUpdate } = require('./updates');
+const { noWorkHours, cleanWorkHours, renameGroup, keepGroups } = require('./quiet');
+const { cleanSetting } = require('./app-settings');
+const { setUpBackup } = require('./backup-files');
+const { serializeMenu, runMenuItem, watchMenuBarKeys } = require('./app-menu');
+const { attachChatMenu, closeChatMenu } = require('./chat-menu');
+const { setUpSpelling } = require('./spelling');
+const { findShortcut } = require('./find-keys');
+const { createScreenShare } = require('./screen-share');
+const { appKey, cleanRecent, touchRecent } = require('./account-switching');
+const { createSleepCheck } = require('./sleep-check');
+const { createAppLock } = require('./app-lock');
+const { TO_WINDOW_WHILE_LOCKED, onlyAutomaticChanges } = require('./lock-rules');
+const I18N = require('./i18n');
+const { named, withRoleWords } = require('./menu-words');
+const { createCaptureGuard } = require('./capture-guard');
+const { isSafePicture, readAtMost } = require('./picture-check');
 const { spawn, execFile } = require('child_process');
+
+const { tr, trKey } = I18N;
 
 const APP_NAME = 'InboxHub';
 // The app was called Chat Manager until 1.11. Its accounts and sign-ins stay
@@ -36,10 +60,10 @@ const RELEASES_PAGE = 'https://github.com/ElassouliDev/InboxHub/releases/latest'
 // "Share InboxHub…": the download page, sent from one of your own accounts.
 const SHARE_PAGE = 'https://github.com/ElassouliDev/InboxHub/releases/latest';
 const SUPPORT_MAIL = `mailto:${DEVELOPER.email}?subject=${encodeURIComponent(`${APP_NAME} help`)}`;
-app.setAboutPanelOptions({
+const setAboutPanel = () => app.setAboutPanelOptions({
   applicationName: APP_NAME,
   applicationVersion: app.getVersion(),
-  credits: `Powered by ${DEVELOPER.name}\n${DEVELOPER.email}\n${DEVELOPER.linkedin}`,
+  credits: `${tr('Powered by {name}', { name: DEVELOPER.name })}\n${DEVELOPER.email}\n${DEVELOPER.linkedin}`,
   copyright: `\u00a9 ${new Date().getFullYear()} ${DEVELOPER.name}`,
   website: DEVELOPER.github,
 });
@@ -59,7 +83,8 @@ if (!app.requestSingleInstanceLock()) {
 // logged-in sessions over so nobody has to scan QR codes again.
 function migrateFromOldName() {
   const target = app.getPath('userData');
-  if (fs.existsSync(path.join(target, 'accounts.json'))) return;
+  // With only the backup left, the accounts come back from that (storage.js).
+  if (['accounts.json', 'accounts.json.bak'].some((f) => fs.existsSync(path.join(target, f)))) return;
   for (const old of ['Multi WhatsApp', 'multi-whatsapp']) {
     const src = path.join(app.getPath('appData'), old);
     if (!fs.existsSync(path.join(src, 'accounts.json'))) continue;
@@ -101,52 +126,260 @@ const DATA = app.getPath('userData');
 const STORE = path.join(DATA, 'accounts.json');
 const SETTINGS = path.join(DATA, 'settings.json');
 
-function readJson(file, fallback) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJson(file, value) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2));
-}
+const accountStore = createStore(STORE, isAccountList);
+const settingsStore = createStore(SETTINGS, isObject);
 
 function loadAccounts() {
-  const accounts = readJson(STORE, null);
-  if (!accounts) return [{ id: 'acc-' + Date.now(), name: 'Account 1', color: '#25D366', service: 'whatsapp', mutedUntil: 0 }];
+  const firstRun = () => [{ id: 'acc-' + Date.now(), name: tr('Account 1'), color: '#25D366', service: 'whatsapp', mutedUntil: 0 }];
+  const accounts = accountStore.load(firstRun, () => {
+    const rebuilt = rebuildAccounts(path.join(DATA, 'Partitions'), cleanSites(settings.customSites));
+    return rebuilt.length ? rebuilt : firstRun();
+  });
   return accounts.map((a) => ({ service: 'whatsapp', mutedUntil: 0, ...a }));
 }
 
-const settings = readJson(SETTINGS, {});
-const saveSettings = () => writeJson(SETTINGS, settings);
+const settings = settingsStore.load(() => ({}));
+function saveSettings() {
+  try {
+    settingsStore.save(settings);
+  } catch (err) {
+    // The choice still applies until the app quits.
+    console.error('Could not save settings:', err);
+  }
+}
+
+// ---------- app lock ----------
+// Created before any message handler, so that all of them follow it (app-lock.js).
+const appLock = createAppLock({
+  settings,
+  save: () => settingsStore.save(settings),
+  getWindow: () => win,
+  isCallPopup: (w) => w === callWin,
+  background: () => windowBackground(),
+  accountPage: (contents) => accountBySession.has(contents.session),
+  frameUsesMedia: (contents) => sleepCheck.frameUsesMedia(contents),
+  removeAllAccounts,
+  reopen: () => win.loadFile(path.join(__dirname, 'index.html')),
+  changed: lockChanged,
+});
+
+let afterUnlock = null; // the notification or call that was clicked while locked
+
+function lockChanged() {
+  if (appLock.isLocked()) {
+    afterUnlock = null;
+    closeChatMenu();
+    // They show names and messages, also in the notification centre.
+    shownNotes.forEach((note) => note.close());
+    shownNotes.clear();
+  }
+  refreshCallPopup();
+  matchWindowButtons();
+  showCounts();
+  settingsChanged();
+  if (appLock.isLocked()) return;
+  const open = afterUnlock;
+  afterUnlock = null;
+  send('unlocked');
+  if (open) open();
+}
+
+// Forgot the PIN: signs every account out, deletes its data and empties the
+// list. The list goes last, so if anything fails it can be done again.
+async function removeAllAccounts() {
+  hideCallPopup();
+  BrowserWindow.getAllWindows().filter((w) => w !== win && accountBySession.has(w.webContents.session)).forEach((w) => w.destroy());
+  await win.loadURL('about:blank'); // closes their pages, which could store something again
+  for (const ses of accountBySession.keys()) {
+    await ses.clearStorageData();
+    await ses.clearCache();
+    await ses.clearAuthCache();
+  }
+  accountStore.save([]);
+  savedAccounts = [];
+  accountIds = [];
+  status = { total: 0, accounts: [] };
+  settings.recentAccounts = [];
+  settings.workHours = noWorkHours(); // names the groups
+  settings.savedReplies = [];
+  settings.customSites = {};
+}
+
+// A message box that waits until InboxHub is unlocked, and closes (as if
+// cancelled) when it is locked.
+async function showMessage(parent, options) {
+  const goOn = await appLock.whenUnlocked();
+  if (!goOn || !parent || parent.isDestroyed()) return { response: options.cancelId ?? 0, checkboxChecked: false };
+  return dialog.showMessageBox(parent, options); // closed by the lock, as every message box (app-lock.js)
+}
+
+const lockItem = () => (appLock.hasPin()
+  ? { ...named('Lock InboxHub'), accelerator: 'CmdOrCtrl+L', click: () => appLock.lock() }
+  : { ...named('Set Up App Lock\u2026'), click: () => { showWindow(); send('open-settings', 'privacy'); } });
+
+// ---------- settings page ----------
+// The Settings page, the menus, the tray and the sidebar all change the same
+// settings, through the setters below. Each one ends here, so that wherever a
+// setting is changed, the others show it at once.
+const workHours = () => cleanWorkHours(settings.workHours) || noWorkHours();
+const savedReplies = () => cleanReplies(settings.savedReplies) || [];
+
+const settingsView = () => ({
+  language: settings.language || 'system',
+  theme: nativeTheme.themeSource,
+  openAtLogin: isOpenAtLogin(),
+  muteAll: allMuted(),
+  shakeOnMessage: shakeOnMessage(),
+  autoUpdateCheck: autoUpdateCheck(),
+  autoInstallUpdates: autoInstallUpdates(),
+  workHours: workHours(),
+  savedReplies: savedReplies(),
+  canOpenAtLogin: IS_MAC || IS_WIN,
+  canInstallUpdates: canSelfInstall(),
+  hasPin: appLock.hasPin(),
+  canTouchId: appLock.canTouchId(),
+  lockOnSleep: settings.lockOnSleep !== false,
+  lockAfter: settings.lockAfter || 'off',
+  lockOnHide: settings.lockOnHide === true,
+  lockAtStart: settings.lockAtStart !== false,
+  lockTouchId: settings.lockTouchId !== false,
+});
+
+function settingsChanged() {
+  buildMenu();
+  updateTray();
+  send('settings', settingsView());
+}
+
+const SETTING_SETTERS = {
+  language: (v) => setLanguage(v),
+  theme: (v) => setTheme(v),
+  openAtLogin: (v) => setOpenAtLogin(v),
+  muteAll: (v) => setMuteAll(v),
+  shakeOnMessage: (v) => setShakeOnMessage(v),
+  autoUpdateCheck: (v) => setAutoUpdateCheck(v),
+  autoInstallUpdates: (v) => setAutoInstallUpdates(v),
+  workHours: (v) => setWorkHours(v),
+  savedReplies: (v) => {
+    settings.savedReplies = v;
+    saveSettings();
+    settingsChanged();
+  },
+  ...Object.fromEntries(['lockOnSleep', 'lockAfter', 'lockOnHide', 'lockAtStart', 'lockTouchId'].map((key) => [key, (v) => {
+    settings[key] = v;
+    saveSettings();
+    settingsChanged();
+  }])),
+};
+
+// From the Settings page or a backup file: only settings we know, with a value that makes sense.
+function applySetting(key, value) {
+  const clean = cleanSetting(key, value);
+  if (clean === undefined || JSON.stringify(clean) === JSON.stringify(settingsView()[key])) return;
+  SETTING_SETTERS[key](clean);
+}
+
+function setWorkHours(next) {
+  settings.workHours = next;
+  saveSettings();
+  settingsChanged();
+}
+
+const settingsItem = () => ({ ...named('Settings\u2026'), accelerator: 'CmdOrCtrl+,', click: () => { showWindow(); send('open-settings'); } });
+
+// ---------- recently used accounts ----------
+// Kept for the quick switcher; the first one is opened at the next start.
+// Switching accounts happens all the time, so it is written a while after the
+// last switch, and when the app quits.
+const RECENT_SAVE_MS = 10 * 1000;
+let accountIds = []; // the accounts there are now
+let recentTimer = null;
+
+function accountShown(id) {
+  if (!accountIds.includes(id)) return;
+  const recent = cleanRecent(settings.recentAccounts, accountIds);
+  if (recent[0] === id) return;
+  settings.recentAccounts = touchRecent(recent, id);
+  clearTimeout(recentTimer);
+  recentTimer = setTimeout(saveRecent, RECENT_SAVE_MS);
+}
+
+function saveRecent() {
+  if (!recentTimer) return; // nothing new
+  clearTimeout(recentTimer);
+  recentTimer = null;
+  saveSettings();
+}
+
+// ---------- language ----------
+// The window is translated where it stands (language-switch.js). Loading it
+// again would load every account again, and lose calls and half-written messages.
+function applyLanguage() {
+  const language = I18N.pickLanguage(settings.language, app.getPreferredSystemLanguages());
+  I18N.setLanguage({ language, locale: I18N.pickLocale(language, app.getLocaleCountryCode()) });
+  setAboutPanel();
+}
+
+function setLanguage(language) {
+  settings.language = language;
+  saveSettings();
+  applyLanguage();
+  send('language', languageView());
+  settingsChanged();
+  showCounts();
+  appLock.languageChanged();
+  if (callWin && !callWin.isDestroyed()) {
+    callWin.webContents.once('did-finish-load', refreshCallPopup);
+    callWin.webContents.reload();
+  }
+}
+
+// Asked by every window's preload while it loads, so the first thing on screen
+// is already in the right language.
+const languageView = () => ({ language: I18N.language, locale: I18N.locale });
+ipcMain.on('language:get', (e) => { e.returnValue = languageView(); });
 
 // ---------- theme ----------
 // nativeTheme drives prefers-color-scheme for our sidebar and for the
 // WhatsApp and Telegram pages (when their own theme is "System default").
 const THEMES = [
-  { id: 'system', label: 'System' },
-  { id: 'light', label: 'Light' },
-  { id: 'dark', label: 'Dark' },
+  { id: 'system', label: trKey('System') },
+  { id: 'light', label: trKey('Light') },
+  { id: 'dark', label: trKey('Dark') },
 ];
 nativeTheme.themeSource = THEMES.some((t) => t.id === settings.theme) ? settings.theme : 'system';
 
 const windowBackground = () => (nativeTheme.shouldUseDarkColors ? '#111b21' : '#f0f2f5');
+
+// The window draws its own title bar (titlebar.js); the system adds only the
+// window buttons on top, in the title bar's colours (--side and --text in
+// styles.css). The title bar is one pixel higher, for the line below it. The
+// lock screen has no title bar: there they are on its plain background.
+const TITLE_BAR_HEIGHT = 37;
+const windowButtons = () => (IS_MAC
+  ? { height: TITLE_BAR_HEIGHT }
+  : {
+      color: appLock.isLocked() ? windowBackground() : nativeTheme.shouldUseDarkColors ? '#202c33' : '#ffffff',
+      symbolColor: nativeTheme.shouldUseDarkColors ? '#e9edef' : '#111b21',
+      height: TITLE_BAR_HEIGHT,
+    });
+function matchWindowButtons() {
+  if (!IS_MAC && win && !win.isDestroyed()) win.setTitleBarOverlay(windowButtons());
+}
 
 function setTheme(theme) {
   if (!THEMES.some((t) => t.id === theme)) return;
   nativeTheme.themeSource = theme;
   settings.theme = theme;
   saveSettings();
-  buildMenu();
-  updateTray();
+  settingsChanged();
   send('theme', theme);
 }
 
 nativeTheme.on('updated', () => {
-  if (win && !win.isDestroyed()) win.setBackgroundColor(windowBackground());
+  if (!win || win.isDestroyed()) return;
+  win.setBackgroundColor(windowBackground());
+  matchWindowButtons();
 });
 
 // ---------- notifications for the whole app ----------
@@ -160,27 +393,40 @@ const shakeOnMessage = () => settings.shakeOnMessage !== false;
 function setMuteAll(muted) {
   settings.muteAll = Boolean(muted);
   saveSettings();
-  buildMenu();
-  updateTray();
+  settingsChanged();
   send('mute-all', settings.muteAll);
 }
 
 function setShakeOnMessage(enabled) {
   settings.shakeOnMessage = Boolean(enabled);
   saveSettings();
-  buildMenu();
-  updateTray();
+  settingsChanged();
   send('shake-on-message', settings.shakeOnMessage);
 }
 
 const notificationMenuItems = () => [
-  { label: 'Mute All Notifications', type: 'checkbox', accelerator: 'CmdOrCtrl+Shift+M', checked: allMuted(), click: (item) => setMuteAll(item.checked) },
-  { label: 'Shake on New Messages', type: 'checkbox', checked: shakeOnMessage(), click: (item) => setShakeOnMessage(item.checked) },
+  { ...named('Mute All Notifications'), type: 'checkbox', accelerator: 'CmdOrCtrl+Shift+M', checked: allMuted(), click: (item) => setMuteAll(item.checked) },
+  { ...named('Shake on New Messages'), type: 'checkbox', checked: shakeOnMessage(), click: (item) => setShakeOnMessage(item.checked) },
+  ...workHoursMenuItems(),
 ];
+
+// Outside work hours: "Quiet until Mon 09:00", and a way to turn notifications
+// on anyway. The window works this out (work-hours.js) and sends it with the counts.
+function workHoursMenuItems() {
+  const { note, action } = status.workHours || {};
+  if (!note) return [];
+  return [
+    { type: 'separator' },
+    { label: note, enabled: false },
+    action === 'follow'
+      ? { ...named('Follow Work Hours Again'), click: () => send('work-hours-on', false) }
+      : { ...named('Turn On Until Next Work Period'), click: () => send('work-hours-on', true) },
+  ];
+}
 
 const themeMenuItems = () =>
   THEMES.map((t) => ({
-    label: t.label,
+    ...named(t.label),
     type: 'radio',
     checked: nativeTheme.themeSource === t.id,
     click: () => setTheme(t.id),
@@ -197,6 +443,7 @@ const startHidden = process.argv.includes('--hidden') || (IS_MAC && app.getLogin
 
 // Which service each account session belongs to, for the link rules below.
 const serviceBySession = new Map();
+const accountBySession = new Map(); // session -> account id
 
 // Google refuses to sign in inside apps ("This browser or app may not be
 // secure"), for Gmail and Google Chat and for "Continue with Google" on
@@ -213,33 +460,32 @@ const signingIn = new WeakSet(); // sessions with a browser sign-in under way
 // Explains, opens the browser, and reports problems. Resolves to the result of
 // signInWithBrowser, or 'cancelled' / 'busy'.
 async function runBrowserSignIn(ses, parent, reason) {
+  if (!(await appLock.whenUnlocked())) return 'cancelled';
   if (signingIn.has(ses)) return 'busy';
   signingIn.add(ses);
   try {
     const browser = findBrowser();
     if (!browser) {
-      await dialog.showMessageBox(parent, {
+      await showMessage(parent, {
         type: 'info',
-        message: 'No browser for the Google sign-in',
+        message: tr('No browser for the Google sign-in'),
         detail:
-          `${APP_NAME} does the Google sign-in in Google Chrome, Microsoft Edge or Brave, but none of them is installed. ` +
-          'Install one of them and try again, or sign in to this service with its own email and password instead of Google.',
+          tr('InboxHub does the Google sign-in in Google Chrome, Microsoft Edge or Brave, but none of them is installed. Install one of them and try again, or sign in to this service with its own email and password instead of Google.'),
       });
       return 'no-browser';
     }
     // Asked once: after "Don't ask again" the browser opens straight away.
     if (!settings.browserSignInNoAsk) {
-      const { response, checkboxChecked } = await dialog.showMessageBox(parent, {
+      const { response, checkboxChecked } = await showMessage(parent, {
         type: 'info',
-        buttons: [`Sign in with ${browser.name}`, 'Cancel'],
+        buttons: [tr('Sign in with {browser}', { browser: browser.name }), tr('Cancel')],
         defaultId: 0,
         cancelId: 1,
         message: reason,
         detail:
-          `${APP_NAME} will open Google\u2019s sign-in in a private ${browser.name} window. Sign in there as usual. ` +
-          `A few seconds after you\u2019re signed in, ${browser.name} closes by itself and you\u2019re signed in here.\n\n` +
-          `The window uses a temporary profile that is deleted afterwards; your own ${browser.name} profile isn\u2019t touched.`,
-        checkboxLabel: 'Don\u2019t ask again',
+          `${tr('InboxHub will open Google\u2019s sign-in in a private {browser} window. Sign in there as usual. A few seconds after you\u2019re signed in, {browser} closes by itself and you\u2019re signed in here.', { browser: browser.name })}\n\n` +
+          tr('The window uses a temporary profile that is deleted afterwards; your own {browser} profile isn\u2019t touched.', { browser: browser.name }),
+        checkboxLabel: tr('Don\u2019t ask again'),
       });
       if (response !== 0) return 'cancelled';
       if (checkboxChecked) {
@@ -253,10 +499,10 @@ async function runBrowserSignIn(ses, parent, reason) {
       if (parent && parent !== win && !parent.isDestroyed()) parent.focus();
       else showWindow({ steal: true });
     } else if (result === 'failed') {
-      await dialog.showMessageBox(parent, {
+      await showMessage(parent, {
         type: 'warning',
-        message: 'The sign-in didn\u2019t come through',
-        detail: `Signing in with ${browser.name} didn\u2019t finish. Try again, or use the service\u2019s own email and password.`,
+        message: tr('The sign-in didn\u2019t come through'),
+        detail: tr('Signing in with {browser} didn\u2019t finish. Try again, or use the service\u2019s own email and password.', { browser: browser.name }),
       });
     }
     return result;
@@ -278,7 +524,7 @@ function continueUrl(url) {
 // where the sign-in started (the account chooser, Gmail, ...).
 async function offerBrowserSignIn(contents, url) {
   const parent = BrowserWindow.fromWebContents(contents) || win;
-  const result = await runBrowserSignIn(contents.session, parent, 'Google doesn\u2019t allow signing in inside apps');
+  const result = await runBrowserSignIn(contents.session, parent, tr('Google doesn\u2019t allow signing in inside apps'));
   if (result !== 'signed-in' || contents.isDestroyed()) return;
   const next = continueUrl(url);
   if (next) contents.loadURL(next).catch(() => {});
@@ -355,7 +601,7 @@ async function holdForBrowserSignIn(ses, { url, resourceType, webContents: conte
   if (await hasGoogleSignIn(ses)) return {};
   const svc = serviceBySession.get(ses);
   const parent = BrowserWindow.fromWebContents(contents) || win;
-  const result = await browserSignInOnce(ses, parent, `Sign in to Google for ${svc.label}`);
+  const result = await browserSignInOnce(ses, parent, tr('Sign in to Google for {service}', { service: svc.label }));
   if (result !== 'signed-in' || contents.isDestroyed()) return {};
   const host = BrowserWindow.fromWebContents(contents);
   if (host && host !== win) host.focus();
@@ -438,19 +684,22 @@ function checkMicrophoneOnFirstLaunch() {
   if (status === 'denied' || status === 'restricted') offerMediaFix('microphone');
 }
 
+// For the sentences below.
+const deviceWords = (kind) => (kind === 'camera'
+  ? { device: tr('camera'), name: tr('Camera'), use: tr('video calls and video messages') }
+  : { device: tr('microphone'), name: tr('Microphone'), use: tr('voice messages and calls') });
+
 async function offerWinMediaFix(kind, { silent = false } = {}) {
-  const use = kind === 'camera' ? 'video calls and video messages' : 'voice messages and calls';
-  const name = kind === 'camera' ? 'Camera' : 'Microphone';
-  const { response } = await dialog.showMessageBox(win, {
+  const words = deviceWords(kind);
+  const { response } = await showMessage(win, {
     type: 'warning',
-    message: silent ? `${APP_NAME} hears nothing from the microphone` : `Windows is blocking the ${kind} for ${APP_NAME}`,
+    message: silent ? tr('InboxHub hears nothing from the microphone') : tr('Windows is blocking the {device} for InboxHub', words),
     detail:
-      `${APP_NAME} needs the ${kind} for ${use}.` +
-      (silent ? ' Voice messages and calls are recording silence.' : '') +
-      `\n\nOpen Settings \u2192 Privacy & security \u2192 ${name} and turn on \u201c${name} access\u201d and ` +
-      `\u201cLet desktop apps access your ${kind}\u201d. Then try again.` +
-      (silent ? '\n\nIf those are already on, check that the microphone isn\u2019t muted and is the one Windows uses (Settings \u2192 System \u2192 Sound).' : ''),
-    buttons: [`Open ${name} Settings`, 'Not Now'],
+      tr('InboxHub needs the {device} for {use}.', words) +
+      (silent ? ` ${tr('Voice messages and calls are recording silence.')}` : '') +
+      `\n\n${tr('Open Settings \u2192 Privacy & security \u2192 {name} and turn on \u201c{name} access\u201d and \u201cLet desktop apps access your {device}\u201d. Then try again.', words)}` +
+      (silent ? `\n\n${tr('If those are already on, check that the microphone isn\u2019t muted and is the one Windows uses (Settings \u2192 System \u2192 Sound).')}` : ''),
+    buttons: [tr('Open {name} Settings', words), tr('Not Now')],
     defaultId: 0,
     cancelId: 1,
   });
@@ -462,15 +711,15 @@ async function offerMediaFix(kind, options) {
   mediaFixOpen = true;
   try {
     if (IS_WIN) return await offerWinMediaFix(kind, options);
-    const use = kind === 'camera' ? 'video calls and video messages' : 'voice messages and calls';
-    const { response } = await dialog.showMessageBox(win, {
+    const words = deviceWords(kind);
+    const { response } = await showMessage(win, {
       type: 'warning',
-      message: `macOS is blocking the ${kind} for ${APP_NAME}`,
+      message: tr('macOS is blocking the {device} for InboxHub', words),
       detail:
-        `${APP_NAME} needs the ${kind} for ${use}.\n\n` +
-        `Open System Settings \u2192 Privacy & Security \u2192 ${kind === 'camera' ? 'Camera' : 'Microphone'} and turn on ${APP_NAME}.\n\n` +
-        `If ${APP_NAME} is already on there, or isn\u2019t in the list, choose \u201cAsk Again\u201d: ${APP_NAME} restarts and macOS asks you. Choose Allow.`,
-      buttons: ['Open System Settings', 'Ask Again (restarts the app)', 'Not Now'],
+        `${tr('InboxHub needs the {device} for {use}.', words)}\n\n` +
+        `${tr('Open System Settings \u2192 Privacy & Security \u2192 {name} and turn on InboxHub.', words)}\n\n` +
+        tr('If InboxHub is already on there, or isn\u2019t in the list, choose \u201cAsk Again\u201d: InboxHub restarts and macOS asks you. Choose Allow.'),
+      buttons: [tr('Open System Settings'), tr('Ask Again (restarts the app)'), tr('Not Now')],
       defaultId: 0,
       cancelId: 2,
     });
@@ -483,13 +732,12 @@ async function offerMediaFix(kind, options) {
 
 // Help > Fix Microphone and Camera Access… on Windows.
 async function openWinMediaSettings() {
-  const { response } = await dialog.showMessageBox(win, {
+  const { response } = await showMessage(win, {
     type: 'question',
-    message: 'Fix microphone and camera access?',
+    message: tr('Fix microphone and camera access?'),
     detail:
-      `If voice messages record silence, or calls and video don\u2019t work, Windows may be blocking ${APP_NAME}. ` +
-      'In Settings, turn on access and \u201cLet desktop apps access\u2026\u201d for the microphone and the camera.',
-    buttons: ['Open Microphone Settings', 'Open Camera Settings', 'Cancel'],
+      tr('If voice messages record silence, or calls and video don\u2019t work, Windows may be blocking InboxHub. In Settings, turn on access and \u201cLet desktop apps access\u2026\u201d for the microphone and the camera.'),
+    buttons: [tr('Open Microphone Settings'), tr('Open Camera Settings'), tr('Cancel')],
     defaultId: 0,
     cancelId: 2,
   });
@@ -498,27 +746,129 @@ async function openWinMediaSettings() {
 }
 
 async function confirmMediaReset() {
-  const { response } = await dialog.showMessageBox(win, {
+  const { response } = await showMessage(win, {
     type: 'question',
-    message: 'Fix microphone and camera access?',
+    message: tr('Fix microphone and camera access?'),
     detail:
-      `If voice messages, calls or video don\u2019t work, ${APP_NAME} can make macOS forget its microphone and camera answers. ` +
-      `${APP_NAME} then restarts, and macOS asks again the next time a page needs them. Choose Allow.`,
-    buttons: ['Restart and Ask Again', 'Cancel'],
+      tr('If voice messages, calls or video don\u2019t work, InboxHub can make macOS forget its microphone and camera answers. InboxHub then restarts, and macOS asks again the next time a page needs them. Choose Allow.'),
+    buttons: [tr('Restart and Ask Again'), tr('Cancel')],
     defaultId: 0,
     cancelId: 1,
   });
   if (response === 0) resetMediaAccessAndRestart();
 }
 
-function configurePartition(partition, service) {
+// Screen sharing in calls: a picker, saying which account asks (screen-share.js).
+const screenShare = createScreenShare({
+  account: (ses) => status.accounts.find((a) => a.id === accountBySession.get(ses)),
+  ownSite: (ses, origin) => onHost(origin, (serviceBySession.get(ses) || {}).hosts || []),
+  bringUp: (parent) => {
+    if (parent === win) return showWindow({ steal: true });
+    if (parent.isMinimized()) parent.restore();
+    parent.show();
+  },
+});
+
+// Before an account's page is unloaded: is it in the middle of something?
+const sleepCheck = createSleepCheck({
+  allContents: () => webContents.getAllWebContents(),
+  isRinging: (ses) => ringing.some((c) => session.fromPartition(`persist:${c.accountId}`) === ses),
+  isSigningIn: (ses) => signingIn.has(ses) || autoSignIn.has(ses),
+});
+
+// ---------- websites added by their address ----------
+// The question a website's page asks, answered once per account and site
+// (site-permissions.js). The built-in services never get here.
+const SITE_ASKS = {
+  notifications: trKey('show notifications'), microphone: trKey('use your microphone'), camera: trKey('use your camera'),
+  screen: trKey('share your screen'), clipboard: trKey('read what you copied (the clipboard)'),
+};
+const sitePermissions = createSitePermissions({
+  read: () => cleanSites(settings.customSites),
+  write: (sites) => {
+    settings.customSites = sites;
+    saveSettings();
+    send('site-notify', sitesMayNotify());
+  },
+  canAsk: (contents, id) => {
+    if (appLock.isLocked()) return false;
+    const host = BrowserWindow.fromWebContents(contents);
+    if (!host || !host.isVisible() || host.isMinimized()) return false;
+    return contents.getType() !== 'webview' || status.activeId === id;
+  },
+  ask: async ({ id, origin, kinds, contents }) => {
+    const acc = savedAccounts.find((a) => a.id === id) || {};
+    const { response } = await showMessage(BrowserWindow.fromWebContents(contents) || win, {
+      type: 'question',
+      message: tr('Let {site} {actions}?', { site: new URL(origin).host, actions: kinds.map((k) => tr(SITE_ASKS[k])).join(tr(' and ')) }),
+      detail:
+        tr('This website is open in your account \u201c{name}\u201d. InboxHub remembers your answer for this account. To change it later, right-click the account and choose \u201c{command}\u201d.', { name: acc.name || '', command: tr('Website permissions\u2026') }),
+      buttons: [tr('Allow'), tr('Block'), tr('Not Now')],
+      defaultId: 2, // Enter pressed while typing in the page gives nothing away
+      cancelId: 2,
+    });
+    if (appLock.isLocked()) return null; // the lock closed it: that was no answer
+    return ['allow', 'block', 'later'][response];
+  },
+});
+
+// Accounts of websites that may notify; the window ignores messages from the others.
+const sitesMayNotify = () => savedAccounts.filter((a) => isCustom(a) && sitePermissions.mayNotify(a.id)).map((a) => a.id);
+
+// New, changed and removed websites: their answers follow the accounts.
+function keepSites(accounts) {
+  const before = cleanSites(settings.customSites);
+  const now = sitesOfAccounts(before, accounts);
+  if (JSON.stringify(before) === JSON.stringify(now)) return;
+  settings.customSites = now;
+  saveSettings();
+}
+
+// Widens "chat.example.com" to all of example.com, so that a site may send you
+// to its own sign-in page. Meanwhile the account keeps to the host itself.
+async function widenSites(accounts) {
+  await Promise.all(accounts.filter(isCustom).map(async ({ id }) => {
+    const svc = serviceBySession.get(session.fromPartition(`persist:${id}`));
+    if (svc && svc.site) svc.hosts = siteHosts(await findDomain(svc.site), svc.port);
+  }));
+}
+
+// Only getDisplayMedia, where you choose what to share, may record the screen.
+const captureGuard = createCaptureGuard();
+ipcMain.on('capture:display', (e, started) => captureGuard.announced(e.sender, started));
+
+function configurePartition(partition, acc) {
   const ses = session.fromPartition(partition);
-  serviceBySession.set(ses, SERVICES[service] || SERVICES.whatsapp);
+  sleepCheck.watch(ses);
+  captureGuard.watch(ses);
+  const svc = serviceFor(acc);
+  if (svc.custom && svc.site) svc.hosts = siteHosts(domainNow(svc.site), svc.port);
+  const id = partition.replace(/^persist:/, '');
+  serviceBySession.set(ses, svc);
+  accountBySession.set(ses, id);
+  setUpSpelling(ses, { preferred: app.getPreferredSystemLanguages(), isMac: IS_MAC });
   ses.setUserAgent(CHROME_UA);
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
     // whatsapp://, tg://, fb-messenger:// and mailto: links ask to open another app.
     if (permission === 'openExternal' && wc && details && details.externalURL && offerShare(wc, details.externalURL)) return cb(false);
     if (!ALLOWED_PERMISSIONS.has(permission)) return cb(false);
+    // Electron asks this for every notification a page shows by itself, with its
+    // text. While locked the page hands them to us instead (webview-preload.js).
+    if (appLock.isLocked() && /^(notifications|display-capture)$/.test(permission)) return cb(false);
+    // Settled before any question to the person: the guard only listens for a moment.
+    const sharing = permission === 'display-capture' ? captureGuard.isDisplayMedia(wc) : null;
+    if (!svc.custom) return allow(wc, permission, cb, details, sharing);
+    const origin = wc ? askingOrigin({ requesting: (details && (details.securityOrigin || details.requestingUrl)) || '', page: wc.getURL() }, svc.hosts) : '';
+    sitePermissions.request({ id, origin, kinds: kindsOf(permission, details), contents: wc })
+      .then((yes) => (yes ? allow(wc, permission, cb, details, sharing) : cb(false)), () => cb(false));
+  });
+  // A page that may use this gets it, once the system and the screen picker agree.
+  const allow = (wc, permission, cb, details, sharing) => {
+    if (/^(media|display-capture)$/.test(permission) && wc && details && details.isMainFrame === false) sleepCheck.frameAsksForMedia(wc);
+    if (permission === 'display-capture') {
+      sharing.then((yes) => yes && !appLock.isLocked() && screenShare.allow(wc, details)).then(cb, () => cb(false));
+      return;
+    }
     // Microphone and camera also need macOS's own permission for InboxHub.
     if (permission === 'media' && IS_MAC) {
       macMediaAccess((details && details.mediaTypes) || []).then(cb, () => cb(false));
@@ -526,26 +876,19 @@ function configurePartition(partition, service) {
     }
     if (permission === 'media' && IS_WIN) winMediaAccess((details && details.mediaTypes) || []);
     cb(true);
+  };
+  ses.setPermissionCheckHandler((wc, permission, requesting, details = {}) => {
+    if (!ALLOWED_PERMISSIONS.has(permission)) return false;
+    if (!svc.custom) return true;
+    const origin = askingOrigin({ requesting, page: wc ? wc.getURL() : '', embedding: details.embeddingOrigin }, svc.hosts);
+    return sitePermissions.check({ id, origin, permission, mediaType: details.mediaType });
   });
-  ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
   // onBeforeRequest, not will-navigate: it also sees loadURL, server redirects and a popup's first page, and can hold the load.
   ses.webRequest.onBeforeRequest({ urls: ['https://accounts.google.com/*'] }, (details, callback) => {
     holdForBrowserSignIn(ses, details).then(callback, () => callback({}));
   });
-  // Screen sharing in calls. On macOS 15+ the system picker lets you choose a
-  // window or screen; elsewhere the main screen is shared.
-  ses.setDisplayMediaRequestHandler(
-    (_request, callback) => {
-      desktopCapturer
-        .getSources({ types: ['screen'] })
-        .then((sources) => {
-          if (!sources.length) return callback({});
-          callback(IS_WIN ? { video: sources[0], audio: 'loopback' } : { video: sources[0] });
-        })
-        .catch(() => callback({}));
-    },
-    { useSystemPicker: true },
-  );
+  // On macOS 15+ the system's own picker asks instead, and this isn't called.
+  ses.setDisplayMediaRequestHandler(screenShare.give, { useSystemPicker: true });
 }
 
 function createWindow() {
@@ -556,6 +899,8 @@ function createWindow() {
     minHeight: 600,
     show: false,
     title: APP_NAME,
+    titleBarStyle: IS_MAC ? 'hiddenInset' : 'hidden',
+    titleBarOverlay: windowButtons(),
     backgroundColor: windowBackground(),
     icon: IS_MAC ? undefined : path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: {
@@ -567,33 +912,50 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, 'index.html'));
+  // Locked: the window shows the lock screen, and its own page isn't ready to show until later.
+  const lockShown = appLock.attach(win);
+  if (lockShown) lockShown.then(() => { if (!startHidden) showWindow(); });
   win.once('ready-to-show', () => {
-    if (!startHidden) win.show();
+    if (!startHidden && !lockShown) win.show();
     setTimeout(checkMicrophoneOnFirstLaunch, 1500);
   });
+  win.on('minimize', appLock.windowHidden);
+  // A Mac also says "hide" when another window merely covers this one.
+  win.on('hide', () => { if (!IS_MAC || app.isHidden()) appLock.windowHidden(); });
 
   // Closing the window only hides it. Chats keep running in the background
   // so notifications and calls still arrive; quit from the tray or menu.
   win.on('close', (e) => {
     if (quitting) return;
     e.preventDefault();
-    win.hide();
+    hideWindow();
     if (IS_WIN && tray && !settings.trayHintShown) {
       tray.displayBalloon({
         iconType: 'info',
-        title: `${APP_NAME} is still running`,
-        content: 'You will keep getting messages and calls. Right-click this icon to quit.',
+        title: tr('InboxHub is still running'),
+        content: tr('You will keep getting messages and calls. Right-click this icon to quit.'),
       });
       settings.trayHintShown = true;
       saveSettings();
     }
   });
   win.on('focus', () => win.flashFrame(false));
+  for (const seen of ['show', 'restore']) win.on(seen, () => sitePermissions.recheck());
+  // In full screen there are no window buttons to leave room for.
+  win.on('enter-full-screen', () => send('full-screen', true));
+  win.on('leave-full-screen', () => send('full-screen', false));
+  watchMenuBarKeys(win.webContents, focusMenuBar);
   // Windows is shutting down or signing out: save the sign-in cookies first.
   win.on('session-end', () => {
     shuttingDown = true;
+    saveRecent();
     flushCookies();
   });
+}
+
+function hideWindow() {
+  win.hide();
+  appLock.windowHidden();
 }
 
 function showWindow({ steal = false } = {}) {
@@ -601,10 +963,12 @@ function showWindow({ steal = false } = {}) {
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
+  appLock.focusScreen();
   if (IS_MAC && steal) app.focus({ steal: true });
 }
 
 function send(channel, ...args) {
+  if (appLock.isLocked() && !TO_WINDOW_WHILE_LOCKED.has(channel)) return;
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
 }
 
@@ -615,16 +979,16 @@ function shareApp() {
   showWindow({ steal: true });
   send('share', {
     service: '',
-    text: `I use ${APP_NAME} to keep WhatsApp, Telegram, Gmail, Slack, Teams and more in one window. It\u2019s free for Windows and Mac:`,
+    text: tr('I use InboxHub to keep WhatsApp, Telegram, Gmail, Slack, Teams and more in one window. It\u2019s free for Windows and Mac:'),
     url: SHARE_PAGE,
     phone: '',
     chat: '',
     to: '',
-    subject: `Try ${APP_NAME}`,
+    subject: tr('Try InboxHub'),
     link: '',
   });
 }
-const shareAppItem = () => ({ label: `Share ${APP_NAME}\u2026`, click: shareApp });
+const shareAppItem = () => ({ ...named('Share InboxHub\u2026'), click: shareApp });
 
 // ---------- updates ----------
 // Looks for a newer version on GitHub Releases: at start-up, then every few
@@ -674,8 +1038,7 @@ function setAutoInstallUpdates(enabled) {
   settings.autoInstallUpdates = Boolean(enabled);
   saveSettings();
   scheduleUpdateChecks();
-  buildMenu();
-  updateTray();
+  settingsChanged();
   if (enabled && (upd.phase === 'available' || upd.phase === 'paused')) startUpdate();
   else if (enabled && upd.phase === 'idle') checkForUpdates({ manual: false });
 }
@@ -684,8 +1047,7 @@ function setAutoUpdateCheck(enabled) {
   settings.autoUpdateCheck = enabled;
   saveSettings();
   scheduleUpdateChecks();
-  buildMenu();
-  updateTray();
+  settingsChanged();
 }
 
 function scheduleUpdateChecks() {
@@ -755,16 +1117,16 @@ async function stageMacUpdate(dmg, version) {
     await runTool('/usr/bin/hdiutil', ['attach', dmg, '-nobrowse', '-noautoopen', '-readonly', '-mountpoint', mount]);
     try {
       const name = fs.readdirSync(mount).find((n) => n.endsWith('.app'));
-      if (!name) throw new Error('The download has no app in it.');
+      if (!name) throw new Error(tr('The download has no app in it.'));
       await runTool('/usr/bin/ditto', [path.join(mount, name), MAC_STAGED]);
     } finally {
       await runTool('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => {});
     }
     await runTool('/usr/bin/codesign', ['--verify', '--deep', '--strict', MAC_STAGED]);
     const [mine, theirs] = await Promise.all([macSigner(MAC_APP), macSigner(MAC_STAGED)]);
-    if (theirs.id !== mine.id || (mine.team && theirs.team !== mine.team)) throw new Error('The download isn’t signed like this copy of InboxHub.');
+    if (theirs.id !== mine.id || (mine.team && theirs.team !== mine.team)) throw new Error(tr('The download isn’t signed like this copy of InboxHub.'));
     const { stdout } = await runTool('/usr/bin/plutil', ['-extract', 'CFBundleShortVersionString', 'raw', path.join(MAC_STAGED, 'Contents', 'Info.plist')]);
-    if (stdout.trim() !== version) throw new Error(`The download is version ${stdout.trim()}, not ${version}.`);
+    if (stdout.trim() !== version) throw new Error(tr('The download is version {found}, not {version}.', { found: stdout.trim(), version }));
     return MAC_STAGED;
   } catch (err) {
     fs.rmSync(MAC_STAGED, { recursive: true, force: true });
@@ -809,8 +1171,8 @@ async function startUpdate() {
     const ready = IS_MAC ? await stageMacUpdate(file, update.version) : file;
     setUpdate({ phase: 'ready', percent: 100, file: ready, preparing: false });
     if ((!win || !win.isVisible()) && Notification.isSupported()) {
-      const body = autoInstallUpdates() ? `It installs when you quit ${APP_NAME}. Click to restart and update now.` : 'Click to restart and update.';
-      const note = new Notification({ title: `${APP_NAME} ${update.version} is ready`, body });
+      const body = autoInstallUpdates() ? tr('It installs when you quit InboxHub. Click to restart and update now.') : tr('Click to restart and update.');
+      const note = new Notification({ title: tr('InboxHub {version} is ready', { version: update.version }), body });
       note.on('click', () => restartToUpdate());
       note.show();
     }
@@ -874,9 +1236,9 @@ function skipUpdate() {
 async function checkForUpdates({ manual }) {
   if (['downloading', 'paused', 'ready', 'installing'].includes(upd.phase)) {
     if (manual) {
-      const v = upd.update.version;
-      if (upd.phase === 'paused') updateNote(`The ${APP_NAME} ${v} download is paused at ${upd.percent}%. Click the button at the bottom of the sidebar to continue.`);
-      else updateNote(upd.phase === 'downloading' ? (upd.preparing ? `Checking ${APP_NAME} ${v}…` : `Downloading ${APP_NAME} ${v}… ${upd.percent}%`) : `${APP_NAME} ${v} is ready. Click Restart at the bottom of the sidebar.`);
+      const at = { version: upd.update.version, percent: upd.percent };
+      if (upd.phase === 'paused') updateNote(tr('The InboxHub {version} download is paused at {percent}%. Click the button at the bottom of the sidebar to continue.', at));
+      else updateNote(upd.phase === 'downloading' ? (upd.preparing ? tr('Checking InboxHub {version}…', at) : tr('Downloading InboxHub {version}… {percent}%', at)) : tr('InboxHub {version} is ready. Click {button} at the bottom of the sidebar.', { ...at, button: tr('Restart') }));
     }
     return;
   }
@@ -886,7 +1248,7 @@ async function checkForUpdates({ manual }) {
     const update = await findUpdate(app.getVersion());
     if (!update) {
       if (upd.phase !== 'idle') setUpdate({ phase: 'idle', update: null, percent: 0, error: '' });
-      if (manual) updateNote(`You’re up to date. ${APP_NAME} ${app.getVersion()} is the newest version.`);
+      if (manual) updateNote(tr('You’re up to date. InboxHub {version} is the newest version.', { version: app.getVersion() }));
       return;
     }
     if (!manual && update.version === settings.skippedVersion) return;
@@ -895,21 +1257,21 @@ async function checkForUpdates({ manual }) {
     if (autoInstallUpdates() && canSelfInstall() && update.version !== settings.skippedVersion) {
       // Downloads quietly; installs when you quit or restart.
       startUpdate();
-      if (manual) updateNote(`${APP_NAME} ${update.version} is downloading. It installs the next time you quit or restart ${APP_NAME}.`);
+      if (manual) updateNote(tr('InboxHub {version} is downloading. It installs the next time you quit or restart InboxHub.', { version: update.version }));
       return;
     }
     if (manual) {
-      updateNote(`${APP_NAME} ${update.version} is available. Click Update at the bottom of the sidebar.`);
+      updateNote(tr('InboxHub {version} is available. Click {button} at the bottom of the sidebar.', { version: update.version, button: tr('Update') }));
     } else if ((!win || !win.isVisible()) && notifiedVersion !== update.version && Notification.isSupported()) {
       // In the tray with the window closed: one quiet notification.
       notifiedVersion = update.version;
-      const note = new Notification({ title: `${APP_NAME} ${update.version} is available`, body: 'Click to open InboxHub and update.' });
+      const note = new Notification({ title: tr('InboxHub {version} is available', { version: update.version }), body: tr('Click to open InboxHub and update.') });
       note.on('click', () => showWindow({ steal: true }));
       note.show();
     }
   } catch (err) {
     console.error('Update check failed:', err);
-    if (manual) updateNote('Couldn’t check for updates. Check your internet connection and try again.');
+    if (manual) updateNote(tr('Couldn’t check for updates. Check your internet connection and try again.'));
   } finally {
     checkingUpdates = false;
   }
@@ -917,41 +1279,42 @@ async function checkForUpdates({ manual }) {
 
 // The one update action that fits right now, for the app and tray menus.
 function updateActionItem() {
-  const v = upd.update ? upd.update.version : '';
+  const version = upd.update ? upd.update.version : '';
+  const { percent } = upd;
   switch (upd.phase) {
     case 'available':
-      return { label: canSelfInstall() ? `Update to ${APP_NAME} ${v}` : `Download ${APP_NAME} ${v}…`, click: startUpdate };
+      return { label: canSelfInstall() ? tr('Update to InboxHub {version}', { version }) : tr('Download InboxHub {version}…', { version }), click: startUpdate };
     case 'failed':
-      return { label: `Try Updating to ${v} Again`, click: startUpdate };
+      return { label: tr('Try Updating to {version} Again', { version }), click: startUpdate };
     case 'downloading':
-      return upd.preparing ? { label: 'Checking Update…', enabled: false } : { label: `Pause Update (${upd.percent}%)`, click: pauseUpdate };
+      return upd.preparing ? { ...named('Checking Update…'), enabled: false } : { label: tr('Pause Update ({percent}%)', { percent }), click: pauseUpdate };
     case 'paused':
-      return { label: `Resume Update (${upd.percent}%)`, click: startUpdate };
+      return { label: tr('Resume Update ({percent}%)', { percent }), click: startUpdate };
     case 'ready':
-      return { label: 'Restart to Update', click: restartToUpdate };
+      return { ...named('Restart to Update'), click: restartToUpdate };
     case 'installing':
-      return { label: 'Installing Update…', enabled: false };
+      return { ...named('Installing Update…'), enabled: false };
     default:
-      return { label: 'Check for Updates…', click: () => checkForUpdates({ manual: true }) };
+      return { ...named('Check for Updates…'), click: () => checkForUpdates({ manual: true }) };
   }
 }
 
 const updateMenuItems = () => [
-  updateActionItem(),
-  { label: 'Check for Updates Automatically', type: 'checkbox', checked: autoUpdateCheck(), click: (item) => setAutoUpdateCheck(item.checked) },
+  { id: `update-${upd.phase}`, ...updateActionItem() },
+  { ...named('Check for Updates Automatically'), type: 'checkbox', checked: autoUpdateCheck(), click: (item) => setAutoUpdateCheck(item.checked) },
   ...(canSelfInstall()
-    ? [{ label: 'Install Updates Automatically', type: 'checkbox', checked: autoInstallUpdates(), click: (item) => setAutoInstallUpdates(item.checked) }]
+    ? [{ ...named('Install Updates Automatically'), type: 'checkbox', checked: autoInstallUpdates(), click: (item) => setAutoInstallUpdates(item.checked) }]
     : []),
 ];
 
 // ---------- menus ----------
 // One line per account, as the window lists them: "Work · WhatsApp (3)".
 const accountLabel = (a) =>
-  `${a.name} · ${a.label}${a.unread > 0 ? `  (${a.unread > 99 ? '99+' : a.unread})` : a.unread < 0 ? '  •' : ''}${a.muted ? '  — muted' : ''}`;
+  `${I18N.isolate(a.name)} · ${I18N.isolate(a.label)}${a.unread > 0 ? `  (${a.unread > 99 ? '99+' : a.unread})` : a.unread < 0 ? '  •' : ''}${a.muted ? `  — ${tr('muted')}` : ''}`;
 
 // The accounts you added, under their group names; the first nine get Cmd/Ctrl+1-9.
 function accountMenuItems() {
-  if (!status.accounts.length) return [{ label: 'No accounts yet', enabled: false }];
+  if (!status.accounts.length) return [{ ...named('No accounts yet'), enabled: false }];
   const items = [];
   let group = null;
   status.accounts.forEach((a, i) => {
@@ -961,11 +1324,13 @@ function accountMenuItems() {
       group = a.group || null;
     }
     items.push({
+      id: `account-${a.id}`,
       label: accountLabel(a),
       type: 'checkbox',
       checked: a.id === status.activeId,
       accelerator: i < 9 ? `CmdOrCtrl+${i + 1}` : undefined,
-      click: () => {
+      click: (item) => {
+        item.checked = a.id === status.activeId; // the click unticked the account you're already in
         showWindow();
         send('switch-to', a.id);
       },
@@ -977,14 +1342,167 @@ function accountMenuItems() {
 // Rebuilding the menu bar only when what it shows changed.
 let accountMenuKey = '';
 function refreshAccountMenu() {
-  const key = JSON.stringify([status.activeId, status.accounts.map((a) => [a.id, a.name, a.label, a.group, a.muted, a.unread])]);
+  const key = JSON.stringify([status.activeId, status.workHours, status.accounts.map((a) => [a.id, a.name, a.label, a.group, a.muted, a.unread])]);
   if (key === accountMenuKey) return;
   accountMenuKey = key;
   buildMenu();
 }
 
+// Zooms the account you're in, or the sign-in or call window in front. Electron's
+// own zoom items go to the page it believes has the keyboard, but every account's
+// page says so, which made the shortcuts zoom an account you couldn't see.
+function zoomTarget() {
+  const front = BrowserWindow.getFocusedWindow();
+  if (front && front !== win) return front.webContents;
+  const ses = status.activeId ? session.fromPartition(`persist:${status.activeId}`) : null;
+  return (ses && webContents.getAllWebContents().find((c) => c.getType() === 'webview' && c.session === ses)) || win.webContents;
+}
+
+function zoomMenuItems() {
+  const zoom = (level) => () => {
+    const page = zoomTarget();
+    page.setZoomLevel(level(page.getZoomLevel()));
+  };
+  return [
+    { ...named('Actual Size'), accelerator: 'CmdOrCtrl+0', click: zoom(() => 0) },
+    { ...named('Zoom In'), accelerator: 'CmdOrCtrl+Plus', click: zoom((now) => now + 0.5) },
+    { ...named('Zoom Out'), accelerator: 'CmdOrCtrl+-', click: zoom((now) => now - 0.5) },
+  ];
+}
+
+// The usual Edit menu, plus find in page. In a chat page the keys are caught
+// earlier (watchFindKeys); these entries answer them everywhere else.
+function editMenuItems() {
+  const find = (action) => (_item, focused) => {
+    // A call or sign-in window has no find bar.
+    if (!focused || focused === win) send('find', action);
+  };
+  return [
+    { role: 'undo' }, { role: 'redo' },
+    { type: 'separator' },
+    { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
+    ...(IS_MAC ? [{ role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }] : [{ role: 'delete' }, { type: 'separator' }, { role: 'selectAll' }]),
+    { type: 'separator' },
+    { ...named('Find in Page…'), accelerator: 'CmdOrCtrl+F', click: find('open') },
+    { ...named('Find Next'), accelerator: IS_MAC ? 'Cmd+G' : 'F3', click: find('next') },
+    { ...named('Find Previous'), accelerator: IS_MAC ? 'Cmd+Shift+G' : 'Shift+F3', click: find('previous') },
+    { type: 'separator' },
+    { ...named('Insert Saved Reply…'), accelerator: 'CmdOrCtrl+;', click: openReplies },
+    ...(IS_MAC
+      ? [
+          { type: 'separator' },
+          { ...named('Substitutions'), submenu: [{ role: 'showSubstitutions' }, { type: 'separator' }, { role: 'toggleSmartQuotes' }, { role: 'toggleSmartDashes' }, { role: 'toggleTextReplacement' }] },
+          { ...named('Speech'), submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
+        ]
+      : []),
+  ];
+}
+
+// Slack, Discord, Gmail, WhatsApp and others use Ctrl/Cmd+F for their own
+// search. Here the app's find wins, so the same keys do the same thing in every
+// account; the services' search stays a click away on their page.
+function watchFindKeys(contents) {
+  contents.on('before-input-event', (e, input) => {
+    const action = findShortcut(input, IS_MAC);
+    if (!action) return;
+    e.preventDefault(); // neither the page nor the menu gets the key as well
+    send('find', action);
+  });
+}
+
+function openSwitcher() {
+  if (appLock.isLocked()) return;
+  showWindow();
+  // The keyboard may be in an account's page, which is separate from the window's own.
+  if (win) win.webContents.focus();
+  send('switcher');
+}
+function switchBy(step) {
+  showWindow();
+  send('switch-by', step);
+}
+
+// ---------- saved replies ----------
+// The list opens over the account; the text goes where you were typing.
+const accountPage = (id) => {
+  const ses = id && accountIds.includes(id) ? session.fromPartition(`persist:${id}`) : null;
+  return (ses && webContents.getAllWebContents().find((c) => c.getType() === 'webview' && c.session === ses)) || null;
+};
+// Where the cursor was each time the list was asked for: { frame, account or
+// popup }. Numbered, because asking again while the list is open only moves on
+// in it: the text still goes where it was opened.
+const replyPlaces = new Map();
+let replyPlaceSeq = 0;
+
+async function openReplies() {
+  // First of all: showing the window can take the keyboard from the page.
+  const focused = BrowserWindow.getFocusedWindow();
+  // A chat in a window of its own.
+  const popup = focused && focused !== win && accountBySession.has(focused.webContents.session) ? focused : null;
+  const account = status.activeId;
+  const page = popup ? popup.webContents : accountPage(account);
+  const frame = page && (page.focusedFrame || page.mainFrame);
+  const place = ++replyPlaceSeq;
+  replyPlaces.set(place, { frame, account, popup });
+  if (replyPlaces.size > 100) replyPlaces.delete(replyPlaces.keys().next().value);
+  if (frame) await rememberBox(frame);
+  showWindow();
+  if (win) win.webContents.focus();
+  send('saved-replies', 'pick', place);
+}
+
+const REPLY_COPIED = {
+  'no-box': trKey('Copied. Click in a message box and paste it.'),
+  failed: trKey('InboxHub couldn\u2019t type it in this box, so it\u2019s copied. If it isn\u2019t there, paste it.'),
+};
+async function insertReplyIn(frame, reply) {
+  const result = await insertReply(frame, reply.text);
+  if (REPLY_COPIED[result]) send('update-note', tr(REPLY_COPIED[result]));
+}
+ipcMain.handle('replies:insert', (e, index, place) => {
+  const reply = win && e.sender === win.webContents && savedReplies()[index];
+  const { frame, account, popup } = replyPlaces.get(place) || {};
+  replyPlaces.clear();
+  if (!reply) return undefined;
+  if (popup) {
+    if (!popup.isDestroyed()) popup.focus();
+    return insertReplyIn(frame, reply);
+  }
+  // Another account came on screen meanwhile: only copied, so that it can't end up in a chat you don't see.
+  return insertReplyIn(account === status.activeId ? frame : null, reply);
+});
+
+// Ctrl/Cmd+W closes the window you are in: a chat's own window for good, the
+// main one to the tray. The call popup has its own buttons.
+function closeWindow() {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused && focused === callWin) return;
+  if (focused && focused !== win) focused.close();
+  else if (win) hideWindow();
+}
+
+const APP_KEYS = { replies: openReplies, switcher: openSwitcher, next: () => switchBy(1), previous: () => switchBy(-1), lock: () => appLock.lock() };
+
+// While locked: no account names, and nothing that shows, changes or opens anything.
+function lockedMenu() {
+  const quit = IS_MAC ? { role: 'quit' } : { ...named('Quit'), accelerator: 'Ctrl+Q', click: () => app.quit() };
+  return [
+    ...(IS_MAC ? [{ label: APP_NAME, submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, quit] }] : []),
+    { ...named('File'), submenu: [{ ...named('Close Window'), accelerator: 'CmdOrCtrl+W', click: closeWindow }, ...(IS_MAC ? [] : [quit])] },
+    { ...named('Edit'), submenu: ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'].map((role) => ({ role })) },
+    { ...named('Window'), submenu: [{ role: 'minimize' }] },
+  ];
+}
+
+// A menu that was open when InboxHub was locked still has the old items.
+const unlessLocked = (items) => items.map((item) => ({
+  ...item,
+  ...(item.click ? { click: (...args) => { if (!appLock.isLocked()) item.click(...args); } } : {}),
+  ...(Array.isArray(item.submenu) ? { submenu: unlessLocked(item.submenu) } : {}),
+}));
+
 function buildMenu() {
-  const template = [
+  const template = appLock.isLocked() ? lockedMenu() : unlessLocked([
     ...(IS_MAC
       ? [{
           label: APP_NAME,
@@ -992,6 +1510,8 @@ function buildMenu() {
             { role: 'about' },
             shareAppItem(),
             ...updateMenuItems(),
+            { type: 'separator' },
+            settingsItem(),
             { type: 'separator' },
             { role: 'services' },
             { type: 'separator' },
@@ -1002,60 +1522,92 @@ function buildMenu() {
         }]
       : []),
     {
-      label: 'File',
+      ...named('File'),
       submenu: [
-        { label: 'Add Account', accelerator: 'CmdOrCtrl+N', click: () => send('add-account') },
-        { label: 'Reload Current Account', accelerator: 'CmdOrCtrl+R', click: () => send('reload-current') },
+        { ...named('Add Account'), accelerator: 'CmdOrCtrl+N', click: () => send('add-account') },
+        { ...named('Reload Current Account'), accelerator: 'CmdOrCtrl+R', click: () => send('reload-current') },
         { type: 'separator' },
-        { label: 'Close Window', accelerator: 'CmdOrCtrl+W', click: () => win && win.hide() },
-        ...(IS_MAC ? [] : [{ label: 'Quit', accelerator: 'Ctrl+Q', click: () => app.quit() }]),
+        lockItem(),
+        { type: 'separator' },
+        { ...named('Close Window'), accelerator: 'CmdOrCtrl+W', click: closeWindow },
+        ...(IS_MAC ? [] : [settingsItem(), { type: 'separator' }, { ...named('Quit'), accelerator: 'Ctrl+Q', click: () => app.quit() }]),
       ],
     },
-    { role: 'editMenu' },
+    { role: 'editMenu', submenu: editMenuItems() },
     {
-      label: 'Accounts',
+      ...named('Accounts'),
       submenu: [
         ...accountMenuItems(),
         { type: 'separator' },
-        { label: 'Add Account…', click: () => { showWindow(); send('add-account'); } },
+        { ...named('Switch Account…'), accelerator: 'CmdOrCtrl+P', click: openSwitcher },
+        // The same on Ctrl/Cmd+K. As a menu shortcut it only gets the keys a page
+        // leaves alone, so Slack, Discord and Teams keep their own Ctrl/Cmd+K.
+        { ...named('Switch Account…'), accelerator: 'CmdOrCtrl+K', visible: false, click: openSwitcher },
+        { ...named('Next Account'), accelerator: 'Ctrl+Tab', click: () => switchBy(1) },
+        { ...named('Previous Account'), accelerator: 'Ctrl+Shift+Tab', click: () => switchBy(-1) },
+        { type: 'separator' },
+        { ...named('Add Account…'), click: () => { showWindow(); send('add-account'); } },
         { type: 'separator' },
         ...notificationMenuItems(),
       ],
     },
     {
-      label: 'View',
+      ...named('View'),
       submenu: [
-        { label: 'Theme', submenu: themeMenuItems() },
+        // Not Ctrl+Shift+I: that opens the developer tools on Windows and Linux.
+        { ...named('Inbox'), accelerator: 'CmdOrCtrl+Shift+J', click: () => { showWindow(); send('show-inbox'); } },
         { type: 'separator' },
-        { role: 'toggleDevTools' }, { role: 'togglefullscreen' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
+        { ...named('Theme'), submenu: themeMenuItems() },
+        { type: 'separator' },
+        { role: 'toggleDevTools' }, { role: 'togglefullscreen' }, ...zoomMenuItems(),
       ],
     },
-    { role: 'windowMenu' },
+    IS_MAC
+      ? { role: 'windowMenu', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] }
+      : {
+          ...named('Window'),
+          submenu: [
+            { role: 'minimize' },
+            { ...named('Maximize'), click: () => win && (win.isMaximized() ? win.unmaximize() : win.maximize()) },
+            { role: 'close' },
+          ],
+        },
     {
       role: 'help',
       submenu: [
-        { label: `${APP_NAME} Help`, accelerator: IS_MAC ? 'Cmd+Shift+/' : 'F1', click: () => { showWindow(); send('show-help'); } },
-        { label: `Email ${DEVELOPER.name}\u2026`, click: () => shell.openExternal(SUPPORT_MAIL) },
-        { label: `${DEVELOPER.name} on LinkedIn`, click: () => shell.openExternal(DEVELOPER.linkedin) },
-        { label: 'Report a Problem on GitHub', click: () => shell.openExternal(DEVELOPER.issues) },
+        { ...named('InboxHub Help'), accelerator: IS_MAC ? 'Cmd+Shift+/' : 'F1', click: () => { showWindow(); send('show-help'); } },
+        { ...named('Email {name}\u2026', { name: DEVELOPER.name }), click: () => shell.openExternal(SUPPORT_MAIL) },
+        { ...named('{name} on LinkedIn', { name: DEVELOPER.name }), click: () => shell.openExternal(DEVELOPER.linkedin) },
+        { ...named('Report a Problem on GitHub'), click: () => shell.openExternal(DEVELOPER.issues) },
         { type: 'separator' },
         shareAppItem(),
         ...(IS_MAC || IS_WIN
-          ? [{ type: 'separator' }, { label: 'Fix Microphone and Camera Access\u2026', click: () => (IS_WIN ? openWinMediaSettings() : confirmMediaReset()) }]
+          ? [{ type: 'separator' }, { ...named('Fix Microphone and Camera Access\u2026'), click: () => (IS_WIN ? openWinMediaSettings() : confirmMediaReset()) }]
           : []),
-        ...(IS_MAC ? [] : [{ type: 'separator' }, ...updateMenuItems(), { type: 'separator' }, { label: `About ${APP_NAME}`, click: () => { showWindow(); send('show-help'); } }]),
+        ...(IS_MAC ? [] : [{ type: 'separator' }, ...updateMenuItems(), { type: 'separator' }, { ...named('About InboxHub'), click: () => { showWindow(); send('show-help'); } }]),
       ],
     },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  ]);
+  Menu.setApplicationMenu(Menu.buildFromTemplate(withRoleWords(template)));
+  if (!IS_MAC) send('app-menu', serializeMenu());
+}
+
+// Alt or F10 on Windows and Linux.
+function focusMenuBar() {
+  if (!IS_MAC) send('focus-menu-bar');
 }
 
 function isOpenAtLogin() {
-  return app.getLoginItemSettings().openAtLogin;
+  // Windows compares the arguments as well, so they must match the ones set below.
+  const login = app.getLoginItemSettings({ args: LOGIN_ARGS });
+  // Turned off in Task Manager: still listed there, but Windows won't open it.
+  return login.openAtLogin && !(IS_WIN && login.executableWillLaunchAtLogin === false);
 }
+const LOGIN_ARGS = ['--hidden'];
 
 function setOpenAtLogin(enabled) {
-  app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: true, args: ['--hidden'] });
+  app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: true, args: LOGIN_ARGS });
+  settingsChanged(); // shows what the system says now, which may still be no
 }
 
 function createTray() {
@@ -1082,25 +1634,33 @@ function updateTray() {
       send('switch-to', a.id);
     },
   }));
-  const menu = Menu.buildFromTemplate([
-    { label: `Open ${APP_NAME}`, click: () => showWindow() },
+  const locked = appLock.isLocked();
+  const menu = Menu.buildFromTemplate(locked ? [
+    { ...named('Open InboxHub'), click: () => showWindow() },
+    { type: 'separator' },
+    { ...named('Quit InboxHub'), click: () => app.quit() },
+  ] : unlessLocked([
+    { ...named('Open InboxHub'), click: () => showWindow() },
     ...(accountItems.length ? [{ type: 'separator' }, ...accountItems] : []),
     { type: 'separator' },
     ...notificationMenuItems(),
     { type: 'separator' },
-    { label: 'Theme', submenu: themeMenuItems() },
-    { label: 'Open at login', type: 'checkbox', checked: isOpenAtLogin(), click: (item) => setOpenAtLogin(item.checked) },
+    { ...named('Theme'), submenu: themeMenuItems() },
+    { ...named('Open at login'), type: 'checkbox', checked: isOpenAtLogin(), click: (item) => setOpenAtLogin(item.checked) },
     updateActionItem(),
     ...(canSelfInstall()
-      ? [{ label: 'Install Updates Automatically', type: 'checkbox', checked: autoInstallUpdates(), click: (item) => setAutoInstallUpdates(item.checked) }]
+      ? [{ ...named('Install Updates Automatically'), type: 'checkbox', checked: autoInstallUpdates(), click: (item) => setAutoInstallUpdates(item.checked) }]
       : []),
     shareAppItem(),
+    settingsItem(),
+    lockItem(),
     { type: 'separator' },
-    { label: `Quit ${APP_NAME}`, click: () => app.quit() },
-  ]);
+    { ...named('Quit InboxHub'), click: () => app.quit() },
+  ]));
   tray.setContextMenu(menu);
+  const state = locked ? tr('locked') : allMuted() ? tr('notifications muted') : status.workHours?.note;
   tray.setToolTip(
-    (status.total > 0 ? `${APP_NAME} — ${status.total} unread` : APP_NAME) + (allMuted() ? ' (notifications muted)' : ''),
+    (status.total > 0 ? `${APP_NAME} — ${tr('{n} unread', { n: status.total })}` : APP_NAME) + (state ? ` (${state})` : ''),
   );
   if (IS_MAC) tray.setTitle(status.total > 0 ? String(status.total) : status.dot ? '•' : '');
 }
@@ -1172,15 +1732,30 @@ const isDownloadPage = (url) => DOWNLOAD_PAGES.some((re) => re.test(String(url |
 // follows the VPN being turned on or off, and is the normal route without one.
 const CALL_NETWORK_POLICY = 'default_public_and_private_interfaces';
 
+// A window an account opens. While locked it stays hidden until you unlock.
+const allowWindow = (width, height) => ({
+  action: 'allow',
+  overrideBrowserWindowOptions: { width, height, autoHideMenuBar: true, webPreferences: { ...captureGuard.framePreferences } },
+});
+
 app.on('web-contents-created', (_e, contents) => {
   contents.setWebRTCIPHandlingPolicy(CALL_NETWORK_POLICY);
   watchForGoogleRefusal(contents);
+  attachChatMenu(contents, { isChat: () => serviceBySession.has(contents.session), sessions: () => serviceBySession.keys(), replies: {
+    list: savedReplies,
+    insert: (frame, reply) => insertReplyIn(frame, reply),
+    manage: () => { showWindow(); send('saved-replies', 'manage'); },
+  } });
   if (contents.getType() === 'window') {
     // Keep background accounts fully awake so their messages and calls arrive on time.
-    contents.on('will-attach-webview', (_ev, webPreferences) => {
+    contents.on('will-attach-webview', (_ev, webPreferences, params) => {
+      // Read by webview-preload.js: this page has to ask before it may notify.
+      const acc = savedAccounts.find((a) => `persist:${a.id}` === params.partition);
+      if (acc && isCustom(acc)) webPreferences.additionalArguments = ['--inboxhub-website'];
       webPreferences.backgroundThrottling = false;
       webPreferences.nodeIntegration = false;
       webPreferences.contextIsolation = true;
+      Object.assign(webPreferences, captureGuard.framePreferences);
     });
     // A window an account opened (a sign-in, a call, or a site's redirect page)
     // that heads for a share link: ask which account sends it instead. A window
@@ -1205,7 +1780,17 @@ app.on('web-contents-created', (_e, contents) => {
     return;
   }
   if (contents.getType() !== 'webview') return;
+  watchMenuBarKeys(contents, focusMenuBar);
+  watchFindKeys(contents);
   const svc = () => serviceBySession.get(contents.session);
+
+  // Keys for switching accounts work while you type in a chat, whatever the page does with them.
+  contents.on('before-input-event', (ev, input) => {
+    const key = appKey(input, IS_MAC);
+    if (!key || (key === 'lock' && !appLock.hasPin())) return;
+    ev.preventDefault(); // neither the page nor the menu gets it as well
+    APP_KEYS[key]();
+  });
 
   // Links that open a new window go to the default browser, except sign-in
   // popups and the service's own windows (calls, pop-outs).
@@ -1213,10 +1798,10 @@ app.on('web-contents-created', (_e, contents) => {
     if (isDownloadPage(url)) return { action: 'deny' };
     if (offerShare(contents, url)) return { action: 'deny' };
     if (isSignInPopup(url)) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 720, autoHideMenuBar: true } };
+      return allowWindow(520, 720);
     }
     if (isOwnWindow(svc(), url)) {
-      return { action: 'allow', overrideBrowserWindowOptions: { width: 1000, height: 720, autoHideMenuBar: true } };
+      return allowWindow(1000, 720);
     }
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -1244,52 +1829,131 @@ app.on('web-contents-created', (_e, contents) => {
 });
 
 // ---------- messages from the window ----------
-ipcMain.handle('accounts:load', () => {
+let savedAccounts = []; // as the window last loaded or saved them
+
+ipcMain.handle('accounts:load', async () => {
   const accounts = loadAccounts();
-  accounts.forEach((a) => configurePartition(`persist:${a.id}`, a.service));
+  savedAccounts = accounts;
+  keepSites(accounts);
+  accounts.forEach((a) => configurePartition(`persist:${a.id}`, a));
+  accountIds = accounts.map((a) => a.id);
+  await widenSites(accounts);
   return {
     accounts,
+    recent: cleanRecent(settings.recentAccounts, accountIds),
+    sleepExplained: settings.sleepExplained === true,
     platform: process.platform,
     version: app.getVersion(),
     developer: DEVELOPER,
     theme: nativeTheme.themeSource,
     muteAll: allMuted(),
     shakeOnMessage: shakeOnMessage(),
+    settings: settingsView(),
+    siteNotify: sitesMayNotify(),
     userAgent: CHROME_UA,
     webviewPreload: pathToFileURL(path.join(__dirname, 'webview-preload.js')).href,
   };
 });
 
-ipcMain.handle('accounts:save', (_e, accounts) => {
-  accounts.forEach((a) => configurePartition(`persist:${a.id}`, a.service));
-  writeJson(STORE, accounts);
+ipcMain.handle('accounts:save', async (_e, accounts) => {
+  if (appLock.isLocked() && !onlyAutomaticChanges(savedAccounts, accounts)) throw new Error(`${APP_NAME} is locked`);
+  accounts.forEach((a) => configurePartition(`persist:${a.id}`, a));
+  accountStore.save(accounts);
+  savedAccounts = accounts;
+  keepSites(accounts);
+  // The last account left a group: its work hours go with it.
+  const hours = keepGroups(workHours(), accounts.map((a) => a.group));
+  if (hours.groups.length < workHours().groups.length) setWorkHours(hours);
+  accountIds = accounts.map((a) => a.id);
+  send('site-notify', sitesMayNotify());
+  await widenSites(accounts); // last: a later save must never be overtaken by this one
+});
+
+// "Website permissions…" in the menu of a website's account.
+ipcMain.handle('site:permissions', (_e, id) => {
+  const page = accountIds.includes(id) ? accountPage(id) : null;
+  const svc = page && serviceBySession.get(page.session);
+  const origin = page ? originOf(page.getURL()) : '';
+  return sitePermissions.list(id, svc && origin && svc.hosts.some((h) => within(new URL(origin).host, h)) ? origin : '');
+});
+ipcMain.handle('site:permission-set', (_e, id, origin, kind, value) => {
+  const svc = accountIds.includes(id) && serviceBySession.get(session.fromPartition(`persist:${id}`));
+  if (!svc || !svc.custom || !KINDS.includes(kind) || !['ask', 'allow', 'block'].includes(value)) return;
+  if (!origin || originOf(origin) !== origin || !svc.hosts.some((h) => within(new URL(origin).host, h))) return;
+  sitePermissions.set(id, origin, kind, value === 'ask' ? undefined : value === 'allow');
 });
 
 ipcMain.handle('accounts:wipe', async (_e, id) => {
+  // Its notifications can't be opened or answered any more.
+  for (const [key, note] of [...shownNotes]) {
+    if (!key.startsWith(`${id}:`)) continue;
+    shownNotes.delete(key);
+    note.close();
+  }
   // Log the removed account out for good by deleting its stored session.
   await session.fromPartition(`persist:${id}`).clearStorageData();
+  if (Array.isArray(settings.recentAccounts) && settings.recentAccounts.includes(id)) {
+    settings.recentAccounts = settings.recentAccounts.filter((r) => r !== id);
+    saveSettings();
+  }
 });
 
+ipcMain.on('account:shown', (_e, id) => accountShown(id));
+ipcMain.on('sleep:explained', () => {
+  settings.sleepExplained = true;
+  saveSettings();
+});
+ipcMain.handle('account:busy-with', (_e, id) => (accountIds.includes(id) ? sleepCheck.busyWith(session.fromPartition(`persist:${id}`)) : ['unknown']));
+
 ipcMain.on('badge:set', (_e, next) => {
+  const before = status.total;
   status = next;
-  const { total, dot } = next;
+  showCounts(before);
+});
+
+// The unread count on the Dock, taskbar, tray and window title. While locked it
+// is only a number on the icon.
+function showCounts(before = status.total) {
+  const { total, dot, overlay: picture } = status;
   if (IS_MAC) app.dock.setBadge(total > 0 ? String(total) : dot ? '•' : '');
   else app.setBadgeCount(total);
   if (IS_WIN && win) {
     // The Windows taskbar has no badge API, so draw the count as an overlay.
-    const overlay = next.overlay ? nativeImage.createFromDataURL(next.overlay) : null;
-    win.setOverlayIcon(overlay, total > 0 ? `${total} unread` : '');
-    if (total > 0 && !win.isFocused()) win.flashFrame(true);
+    const overlay = picture ? nativeImage.createFromDataURL(picture) : null;
+    win.setOverlayIcon(overlay, total > 0 ? tr('{n} unread', { n: total }) : '');
+    // Only for more unread than before: quiet accounts aren't in the total, so they never flash.
+    if (total > before && !allMuted() && !win.isFocused()) win.flashFrame(true);
   }
-  if (win) win.setTitle(total > 0 ? `(${total}) ${APP_NAME}` : APP_NAME);
+  if (win) win.setTitle(total > 0 && !appLock.isLocked() ? `(${total}) ${APP_NAME}` : APP_NAME);
   updateTray();
   refreshAccountMenu();
-});
+  sitePermissions.recheck(); // another account may be on screen now
+}
 
 ipcMain.on('window:focus', () => showWindow());
 // A page's microphone recorded only silence (Windows blocks it without saying so).
 ipcMain.on('media:silent', () => {
   if (IS_WIN) offerMediaFix('microphone', { silent: true });
+});
+
+// Settings page. Asked for again each time it opens or the window gets the
+// focus: "Open at login" can also be changed in the system's own settings.
+ipcMain.handle('settings:get', () => {
+  updateTray();
+  return settingsView();
+});
+ipcMain.on('settings:set', (_e, key, value) => applySetting(key, value));
+ipcMain.on('work-hours:rename-group', (_e, from, to) => {
+  if (typeof from !== 'string' || typeof to !== 'string' || !to) return;
+  if (workHours().groups.some((g) => g.group === from)) setWorkHours(renameGroup(workHours(), from, to));
+});
+setUpBackup({
+  getWindow: () => win,
+  folder: () => app.getPath('documents'),
+  version: app.getVersion(),
+  accounts: () => savedAccounts,
+  settings: settingsView,
+  applySetting,
 });
 
 ipcMain.on('mute-all:set', (_e, muted) => setMuteAll(muted));
@@ -1310,14 +1974,19 @@ ipcMain.on('attention', () => {
 // Windows and on the Mac. Replying sends the text in that chat without opening
 // the window; clicking opens the chat. The notifications are kept here until
 // they close, or their events would be lost when they are garbage-collected.
-const shownNotes = new Map(); // `${accountId}:${id}` -> Notification
+const shownNotes = new Map(); // noteKey -> Notification
+// Pages number their notifications from 1 on every load; `load` tells the loads apart.
+const noteKey = ({ accountId, id, load }) => `${accountId}:${String(load || '').slice(0, 64)}:${id | 0}`;
 const NOTE_ICON_MS = 2500;
 
 // The page's picture, fetched with the account's own sign-in (no CORS here).
+// Checked before it is unpacked (picture-check.js); without one the app's icon shows.
 async function notificationIcon(accountId, icon) {
   if (!icon) return null;
   if (icon.startsWith('data:image/png;base64,')) {
-    const img = nativeImage.createFromDataURL(icon);
+    const data = Buffer.from(icon.slice(icon.indexOf(',') + 1), 'base64');
+    if (!isSafePicture(data)) return null;
+    const img = nativeImage.createFromBuffer(data);
     return img.isEmpty() ? null : img;
   }
   if (!/^https:/.test(icon)) return null;
@@ -1325,7 +1994,9 @@ async function notificationIcon(accountId, icon) {
     const ses = session.fromPartition(`persist:${accountId}`);
     const res = await ses.fetch(icon, { signal: AbortSignal.timeout(NOTE_ICON_MS) });
     if (!res.ok) return null;
-    const img = nativeImage.createFromBuffer(Buffer.from(await res.arrayBuffer()));
+    const data = await readAtMost(res);
+    if (!data || !isSafePicture(data)) return null;
+    const img = nativeImage.createFromBuffer(data);
     return img.isEmpty() ? null : img.resize({ width: 96, height: 96 });
   } catch {
     return null;
@@ -1334,10 +2005,20 @@ async function notificationIcon(accountId, icon) {
 
 async function showMessageNotification(info) {
   if (!Notification.isSupported() || !info || typeof info.accountId !== 'string') return;
-  const key = `${info.accountId}:${info.id | 0}`;
+  const key = noteKey(info);
+  const load = String(info.load || '').slice(0, 64);
   const icon = (await notificationIcon(info.accountId, String(info.icon || ''))) || path.join(__dirname, 'assets', 'icon.png');
+  if (!accountIds.includes(info.accountId)) return; // removed while the picture loaded
   const where = [info.account, info.service].filter(Boolean).join(' \u00b7 ');
-  const note = new Notification({
+  const locked = appLock.isLocked(); // asked only now: it may have changed while the picture loaded
+  const note = new Notification(locked ? {
+    // Not even which account, and no Reply.
+    id: info.tag ? `${info.accountId}:${String(info.tag).slice(0, 120)}` : undefined,
+    title: APP_NAME,
+    body: tr('New message'),
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    silent: Boolean(info.silent),
+  } : {
     // Same tag: the new notification takes the old one's place, as in the browser.
     id: info.tag ? `${info.accountId}:${String(info.tag).slice(0, 120)}` : undefined,
     title: String(info.title || where || APP_NAME),
@@ -1345,8 +2026,8 @@ async function showMessageNotification(info) {
     body: String(info.body || ''),
     icon,
     silent: Boolean(info.silent),
-    hasReply: true,
-    replyPlaceholder: where ? `Reply from ${where}` : 'Reply',
+    hasReply: info.canReply !== false,
+    replyPlaceholder: where ? tr('Reply from {account}', { account: where }) : tr('Reply'),
     groupId: IS_WIN ? info.accountId : undefined,
     groupTitle: IS_WIN && where ? where : undefined,
   });
@@ -1355,11 +2036,13 @@ async function showMessageNotification(info) {
   };
   note.on('click', () => {
     showWindow({ steal: true });
-    send('notify-click', { accountId: info.accountId, id: info.id | 0 });
+    const open = () => send('notify-click', { accountId: info.accountId, id: info.id | 0, load });
+    if (appLock.isLocked()) afterUnlock = open;
+    else open();
   });
   note.on('reply', (details, legacy) => {
     const text = String((details && details.reply) || legacy || '').trim();
-    if (text) send('notify-reply', { accountId: info.accountId, id: info.id | 0, text });
+    if (text && !appLock.isLocked()) send('notify-reply', { accountId: info.accountId, id: info.id | 0, load, text });
     forget();
   });
   // Timed out means moved to the notification center, where Reply still works.
@@ -1379,18 +2062,35 @@ ipcMain.on('notify:show', (_e, info) => {
   showMessageNotification(info).catch((err) => console.error('Notification failed:', err));
 });
 // The chat closed its notification (read on another device, for example).
-ipcMain.on('notify:close', (_e, { accountId, id } = {}) => {
-  const key = `${accountId}:${id | 0}`;
+ipcMain.on('notify:close', (_e, info) => {
+  const key = noteKey(info || {});
   const note = shownNotes.get(key);
   if (!note) return;
   shownNotes.delete(key);
   note.close();
 });
 
+// A sender's picture for the Inbox. The window can't load pictures from the web
+// itself, so it gets this one as a small PNG.
+ipcMain.handle('inbox:icon', async (_e, accountId, icon) => {
+  if (typeof icon !== 'string' || icon.length > 4000 || !icon.startsWith('https:')) return '';
+  if (!status.accounts.some((a) => a.id === accountId)) return '';
+  const img = await notificationIcon(accountId, icon);
+  return img ? img.toDataURL() : '';
+});
+
 // "Sign in to Google with browser" from an account's menu.
 ipcMain.handle('account:google-sign-in', (_e, id) =>
-  runBrowserSignIn(session.fromPartition(`persist:${id}`), win, 'Sign in to Google in your browser'),
+  runBrowserSignIn(session.fromPartition(`persist:${id}`), win, tr('Sign in to Google in your browser')),
 );
+// The title bar's menus (Windows and Linux): what to draw, and what was clicked.
+ipcMain.handle('menu:get', () => (IS_MAC ? [] : serializeMenu()));
+ipcMain.on('menu:run', (e, id, pageId) => {
+  if (!win || e.sender !== win.webContents) return;
+  // Copy, Paste, Undo... act on this account's page, or on the window itself.
+  const page = Number.isInteger(pageId) ? webContents.fromId(pageId) : null;
+  runMenuItem(id, win, page && page.hostWebContents === win.webContents ? page : win.webContents);
+});
 ipcMain.on('theme:set', (_e, theme) => setTheme(theme));
 ipcMain.on('updates:check', () => checkForUpdates({ manual: true }));
 ipcMain.handle('update:state', () => updateView());
@@ -1412,8 +2112,10 @@ ipcMain.on('link:open', (_e, url) => {
 // main window is hidden in the tray.
 const CALL_POPUP = { width: 372, height: 162, margin: 12, timeoutMs: 60 * 1000 };
 let callWin = null;
-let currentCall = null;
+let ringing = []; // every call that rings now, the newest last: { accountId, id, load, until, ... }
+let currentCall = null; // the one in the popup
 let callTimer = null;
+let callToAnswer = null; // the call that is answered after unlocking
 
 function placeCallPopup() {
   const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -1442,7 +2144,7 @@ function showCallPopup(info) {
       fullscreenable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
-      title: 'Incoming call',
+      title: tr('Incoming call'),
       webPreferences: { preload: path.join(__dirname, 'call-preload.js'), contextIsolation: true, nodeIntegration: false },
     });
     callWin.setAlwaysOnTop(true, 'screen-saver');
@@ -1453,37 +2155,71 @@ function showCallPopup(info) {
     callWin.loadFile(path.join(__dirname, 'call.html'));
   }
   placeCallPopup();
-  const deliver = () => callWin && !callWin.isDestroyed() && callWin.webContents.send('call:show', info);
+  const deliver = () => callWin && !callWin.isDestroyed() && callWin.webContents.send('call:show', callView());
   if (callWin.webContents.isLoading()) callWin.webContents.once('did-finish-load', deliver);
   else deliver();
   callWin.showInactive();
   if (IS_MAC) app.dock.bounce('critical');
   if (IS_WIN && win) win.flashFrame(true);
   clearTimeout(callTimer);
-  callTimer = setTimeout(hideCallPopup, CALL_POPUP.timeoutMs);
+  callTimer = setTimeout(() => endCalls((c) => c === info || c.until <= Date.now()), info.until - Date.now());
+}
+
+// What the popup shows: while locked, only that somebody is calling.
+const callView = () => (appLock.isLocked() || !currentCall ? { locked: true } : currentCall);
+
+// Locked or unlocked while it rings. Hidden, it still holds the last caller's name.
+function refreshCallPopup() {
+  if (callWin && !callWin.isDestroyed() && !callWin.webContents.isLoading()) callWin.webContents.send('call:show', callView());
 }
 
 function hideCallPopup() {
   clearTimeout(callTimer);
+  ringing = [];
   currentCall = null;
   if (callWin && !callWin.isDestroyed()) callWin.hide();
 }
 
-// An account is ringing.
-ipcMain.on('call:incoming', (_e, info) => showCallPopup(info));
+// These calls no longer ring. If the one in the popup is among them, the popup
+// shows another that still does, or goes.
+function endCalls(over) {
+  ringing = ringing.filter((c) => !over(c));
+  if (!currentCall || ringing.includes(currentCall)) return;
+  if (ringing.length) showCallPopup(ringing.at(-1));
+  else hideCallPopup();
+}
+
+// An account is ringing. A service may show the notification of one call again,
+// with a new number, and close the old one: that is still the same call.
+ipcMain.on('call:incoming', (_e, info) => {
+  const call = { ...info, until: Date.now() + CALL_POPUP.timeoutMs };
+  ringing = ringing.filter((c) => c.accountId !== call.accountId || c.title !== call.title || c.body !== call.body);
+  ringing.push(call);
+  showCallPopup(call);
+});
 
 // The service closed its call notification (answered, declined or missed).
-ipcMain.on('call:ended', (_e, accountId) => {
-  if (currentCall && currentCall.accountId === accountId) hideCallPopup();
+// Without a call: every one of this account, whose page is gone.
+ipcMain.on('call:ended', (_e, accountId, call) => {
+  const over = (c) => c.accountId === accountId && (!call || (c.id === call.id && c.load === call.load));
+  endCalls(over);
+  if (callToAnswer && over(callToAnswer)) callToAnswer = null;
 });
 
 // Buttons in the popup.
 ipcMain.on('call:action', (_e, action) => {
   const call = currentCall;
-  hideCallPopup();
-  if (!call) return;
+  if (!call) return hideCallPopup();
+  endCalls((c) => c.accountId === call.accountId); // the button is pressed in its page, for whichever call that shows
   if (action === 'answer' || action === 'open') {
     showWindow({ steal: true });
+    if (appLock.isLocked()) {
+      // Answered after unlocking, unless it stopped ringing meanwhile.
+      const until = Date.now() + CALL_POPUP.timeoutMs;
+      callToAnswer = action === 'answer' ? call : null;
+      afterUnlock = () => send('call-action', { accountId: call.accountId, action: callToAnswer === call && Date.now() < until ? 'answer' : 'open' });
+      return;
+    }
     send('call-action', { accountId: call.accountId, action });
   } else if (action === 'decline') {
     send('call-action', { accountId: call.accountId, action });
@@ -1511,6 +2247,7 @@ app.on('before-quit', (e) => {
   quitting = true;
   if (cookiesSaved) return;
   e.preventDefault();
+  saveRecent();
   flushCookies().finally(() => {
     cookiesSaved = true;
     // A downloaded update installs now, when "Install Updates Automatically" is on.
@@ -1523,6 +2260,8 @@ app.whenReady().then(() => {
   // Installed builds take their icon from the app bundle; this covers `npm start`.
   const devIcon = path.join(__dirname, 'assets', 'icon.png');
   if (IS_MAC && !app.isPackaged && fs.existsSync(devIcon)) app.dock.setIcon(devIcon);
+  applyLanguage(); // first of all: everything after it has words
+  appLock.start({ inBackground: startHidden });
   buildMenu();
   createWindow();
   createTray();
@@ -1532,9 +2271,12 @@ app.whenReady().then(() => {
   // Shutting down or signing out of Windows/macOS closes the app without "before-quit".
   powerMonitor.on('shutdown', () => {
     shuttingDown = true;
+    saveRecent();
     flushCookies();
   });
   powerMonitor.on('suspend', () => { flushCookies(); });
+  // Work hours may have started or ended while the computer slept.
+  powerMonitor.on('resume', () => send('recheck-work-hours'));
 });
 
 app.on('activate', () => {

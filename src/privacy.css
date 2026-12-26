@@ -1,0 +1,9 @@
+/* The Privacy section of the Settings page (privacy.js). */
+.pin-form { display: grid; gap: 10px; max-width: 320px; margin: 4px 0 14px; }
+.pin-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.pin-form input { padding: 8px 10px; border: 1px solid var(--chip); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+.pin-form .set-actions { margin: 2px 0 0; }
+.pin-note { margin: 0 0 14px; }
+.pin-note:empty { display: none; }
+.pin-note.wrong { color: var(--danger); }
+.set-choice legend .set-hint { font-weight: 400; }

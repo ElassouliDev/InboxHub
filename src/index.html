@@ -2,12 +2,38 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
-  <title>InboxHub</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+  <title translate="no">InboxHub</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="settings.css" />
+  <link rel="stylesheet" href="inbox.css" />
+  <link rel="stylesheet" href="menus.css" />
+  <link rel="stylesheet" href="find.css" />
+  <link rel="stylesheet" href="switcher.css" />
+  <link rel="stylesheet" href="custom-sites.css" />
+  <link rel="stylesheet" href="saved-replies.css" />
+  <link rel="stylesheet" href="privacy.css" />
+  <link rel="stylesheet" href="arabic.css" />
 </head>
 <body>
+  <!-- title bar: the menus are filled in by titlebar.js, the system draws the window buttons -->
+  <header id="titlebar">
+    <div class="tb-start">
+      <img class="tb-icon" src="assets/icon.png" alt="" width="18" height="18" draggable="false" />
+      <div id="menubar" role="menubar" aria-label="Main menu"></div>
+    </div>
+    <div class="tb-account">
+      <span id="tb-dot" hidden></span>
+      <span id="tb-name" translate="no">InboxHub</span>
+      <span id="tb-detail"></span>
+    </div>
+    <div class="tb-end"></div>
+  </header>
   <nav id="sidebar">
+    <button id="inbox-btn" class="inbox-btn" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 13.5 6.4 5.6A1.5 1.5 0 0 1 7.8 4.5h8.4a1.5 1.5 0 0 1 1.4 1.1L20 13.5M4 13.5V18a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 18v-4.5M4 13.5h4.2l1.3 2.5h5l1.3-2.5H20"/></svg>
+      <span id="inbox-badge" class="inbox-badge" aria-hidden="true"></span>
+    </button>
     <div id="tabs"></div>
     <button id="add" class="side-btn" title="Add account (Ctrl/Cmd+N)">+</button>
     <button id="update" class="update-pill" type="button" hidden>
@@ -26,6 +52,9 @@
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm-1-5h2v2h-2v-2Zm1-9a4 4 0 0 0-4 4h2a2 2 0 1 1 3.2 1.6c-1 .8-2.2 1.6-2.2 3.4h2c0-1 .6-1.5 1.4-2.1A4 4 0 0 0 12 6Z"/></svg>
     </button>
     <button id="theme" class="theme-btn"></button>
+    <button id="settings" class="theme-btn" title="Settings (Ctrl/Cmd+,)" aria-label="Settings" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.7l-2-3.4a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1l-.4-2.7a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4L9 5.1a7.3 7.3 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.4a.5.5 0 0 0 .1.7L4.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.7l2 3.4c.1.2.4.3.6.2l2.5-1a7.3 7.3 0 0 0 1.7 1l.4 2.7c0 .2.2.4.5.4h4c.3 0 .5-.2.5-.4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.4a.5.5 0 0 0-.1-.7L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg>
+    </button>
   </nav>
   <main id="views">
     <!-- Add account: pick a service, name it, add it -->
@@ -40,11 +69,16 @@
         </header>
         <input id="add-search" type="search" placeholder="Search services" autocomplete="off" spellcheck="false" />
         <div id="add-groups"></div>
-        <p id="add-empty" class="add-empty" hidden>No service matches your search.</p>
+        <p id="add-empty" class="add-empty" hidden>No built-in service matches your search, but you can add any website by its address.</p>
       </div>
       <footer class="add-bar">
         <div id="add-chosen" class="add-chosen"></div>
         <div class="add-fields">
+          <label id="add-address-field" class="add-field" hidden>
+            <span>Website address</span>
+            <input id="add-address" translate="no" type="text" inputmode="url" dir="ltr" placeholder="chat.example.com" maxlength="2000"
+              aria-describedby="add-site-note" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </label>
           <label class="add-field">
             <span>Account name</span>
             <input id="add-name" autocomplete="off" spellcheck="false" />
@@ -60,10 +94,40 @@
         </div>
       </footer>
     </section>
+    <!-- Settings: the sections are added by settings-sections.js and others -->
+    <section id="settings-page" aria-labelledby="settings-title" hidden>
+      <header class="add-head">
+        <h1 id="settings-title" tabindex="-1">Settings</h1>
+        <button type="button" id="settings-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
+      </header>
+      <div id="settings-sections"></div>
+    </section>
+    <!-- Inbox: recent message notifications from every account (inbox.js) -->
+    <section id="inbox-page" aria-labelledby="inbox-title" hidden>
+      <div class="inbox-top">
+        <header class="add-head">
+          <div>
+            <h1 id="inbox-title">Inbox</h1>
+            <p>Recent messages from all your accounts. They are kept only until you quit InboxHub and never saved to disk.</p>
+          </div>
+          <button type="button" id="inbox-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
+        </header>
+        <div class="inbox-tools">
+          <input id="inbox-search" type="search" placeholder="Search messages" aria-label="Search messages" autocomplete="off" spellcheck="false" />
+          <div class="inbox-seg" role="group" aria-label="Which messages">
+            <button type="button" id="inbox-all">All</button>
+            <button type="button" id="inbox-unseen">Unseen</button>
+          </div>
+          <select id="inbox-from" aria-label="Account or service"></select>
+          <span class="inbox-bulk">
+            <button type="button" id="inbox-see-all"></button>
+            <button type="button" id="inbox-clear-all"></button>
+          </span>
+        </div>
+      </div>
+      <div id="inbox-list" class="inbox-list"></div>
+    </section>
   </main>
-
-  <!-- filled per account when you right-click its icon -->
-  <div id="menu" class="menu hidden"></div>
 
   <dialog id="dlg">
     <form method="dialog">
@@ -92,6 +156,24 @@
       <button type="button" id="share-cancel">Cancel</button>
     </div>
   </dialog>
+  <!-- Saved replies: Ctrl/Cmd+; -->
+  <dialog id="replies" class="switcher" aria-label="Saved replies">
+    <input id="replies-input" type="text" role="combobox" aria-expanded="true" aria-controls="replies-list" aria-autocomplete="list"
+      aria-label="Search saved replies" placeholder="Insert a saved reply…" autocomplete="off" spellcheck="false" />
+    <div id="replies-list" role="listbox" aria-label="Saved replies"></div>
+    <p id="replies-empty" class="switcher-empty" role="status" hidden></p>
+    <footer class="replies-foot">
+      <span>Goes in the message box. Nothing is sent.</span>
+      <button type="button" id="replies-edit" class="link-btn">Edit saved replies</button>
+    </footer>
+  </dialog>
+  <!-- Quick switcher: Ctrl/Cmd+P -->
+  <dialog id="switcher" class="switcher" aria-label="Switch account">
+    <input id="switcher-input" type="text" role="combobox" aria-expanded="true" aria-controls="switcher-list" aria-autocomplete="list"
+      aria-label="Search accounts" placeholder="Go to account…" autocomplete="off" spellcheck="false" />
+    <div id="switcher-list" role="listbox" aria-label="Accounts"></div>
+    <p id="switcher-empty" class="switcher-empty" role="status" hidden>No account matches your search.</p>
+  </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
 
   <!-- Help & contact -->
@@ -99,7 +181,7 @@
     <header class="help-head">
       <img src="assets/icon.png" alt="" width="52" height="52" />
       <div>
-        <h3>InboxHub</h3>
+        <h3 translate="no">InboxHub</h3>
         <p class="help-version"><span id="help-version"></span> <button type="button" id="help-updates" class="link-btn">Check for updates</button></p>
       </div>
       <button type="button" id="help-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
@@ -109,32 +191,76 @@
         <h4>Getting started</h4>
         <ul>
           <li><b>Add an account:</b> click <b>+</b> (⌘N on Mac, Ctrl+N on Windows), pick a service and sign in on its page.</li>
-          <li><b>Switch accounts:</b> click an icon, or press ⌘1–9 / Ctrl+1–9.</li>
-          <li><b>Account options:</b> right-click an icon to rename it, change its colour, mute it, reload it or remove it.</li>
+          <li><b>Switch accounts:</b> click an icon, or press ⌘1–9 / Ctrl+1–9. Ctrl+Tab goes to the next account.</li>
+          <li><b>Find an account:</b> press ⌘P / Ctrl+P and type a part of its name. ⌘K / Ctrl+K works too, unless the open page uses it.</li>
+          <li><b>Account options:</b> right-click an icon to reload it, rename it, change its colour, mute it, group it, move it or remove it.</li>
           <li><b>Reorder:</b> drag icons up or down.</li>
+          <li><b>Menus:</b> on Windows they are at the top of the window; press Alt or F10 to reach them from the keyboard. On a Mac they are in the menu bar.</li>
+          <li><b>Settings:</b> click the gear at the bottom of the sidebar (⌘, / Ctrl+,).</li>
+          <li><b>Language:</b> InboxHub is in English and Arabic. It follows your computer's language unless you choose one in Settings. The chat sites keep their own language.</li>
         </ul>
       </section>
       <section>
         <h4>Notifications</h4>
         <ul>
-          <li><b>New messages:</b> the account's icon shakes. When you're in another app, the Dock icon bounces (Mac) or the taskbar button flashes (Windows). Turn this off with <b>Accounts → Shake on New Messages</b>.</li>
-          <li><b>Mute everything:</b> click the bell at the bottom of the sidebar, or choose <b>Accounts → Mute All Notifications</b> (⌘⇧M / Ctrl+Shift+M) or the tray menu. Click again to turn notifications back on. Calls still come through.</li>
-          <li><b>Reply without opening the app:</b> WhatsApp, Telegram, Messenger, Slack, Teams and Discord messages show a <b>Reply</b> box in the notification. Type your answer there and it's sent in that chat. Click the notification to open the chat instead.</li>
-          <li><b>Mute one account:</b> right-click its icon and pick how long.</li>
+          <li><b>New messages:</b> the account's icon shakes. When you're in another app, the Dock icon bounces (Mac) or the taskbar button flashes (Windows). Turn this off in Settings.</li>
+          <li><b>Mute everything:</b> click the bell at the bottom of the sidebar, or press ⌘⇧M / Ctrl+Shift+M. Click again to turn notifications back on. Calls still come through.</li>
+          <li><b>Mute one account:</b> right-click its icon, choose <b>Mute</b> and pick how long.</li>
+          <li><b>Work hours:</b> in Settings, choose the days and times when notifications may appear. Outside them InboxHub is quiet, but calls still come through. A group can have its own hours.</li>
+          <li><b>Reply from the notification:</b> WhatsApp, Telegram, Messenger, Slack, Teams and Discord messages show a <b>Reply</b> box. Your answer is sent only if InboxHub can see that the right chat is open. If not, it isn't sent and InboxHub tells you.</li>
         </ul>
       </section>
       <section>
-        <h4>Updates</h4>
+        <h4>Inbox</h4>
         <ul>
-          <li><b>Install updates automatically:</b> turn on <b>Install Updates Automatically</b> in the Help menu (the InboxHub menu on a Mac) or the tray menu. New versions then download in the background and install the next time you quit or restart InboxHub. Your accounts stay signed in.</li>
+          <li><b>All messages in one list:</b> click the tray at the top of the sidebar, or press ⌘⇧J / Ctrl+Shift+J. Click a message to open its chat, or reply right there.</li>
+          <li>It lists messages that arrived as notifications since you started InboxHub. Messages from muted accounts are there too, without being counted. The list is never saved and is emptied when you quit.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>Chats</h4>
+        <ul>
+          <li><b>Find in page:</b> press ⌘F / Ctrl+F. Enter goes to the next match, Shift+Enter to the one before.</li>
+          <li><b>Spelling:</b> right-click a word with a red line to correct it or add it to the dictionary. On Windows there is no dictionary for Arabic.</li>
+          <li><b>Saved replies:</b> write answers you use often in Settings, then press ⌘; / Ctrl+; in a chat to insert one. Nothing is sent until you send it.</li>
+          <li><b>Share your screen:</b> when you share in a call, InboxHub asks which screen or window. If a Mac blocks it, turn on InboxHub in <b>System Settings → Privacy &amp; Security → Screen Recording</b>, then quit InboxHub and open it again.</li>
         </ul>
       </section>
       <section>
         <h4>Groups</h4>
         <ul>
-          <li>Right-click an account and choose <b>Add to a new group…</b> to start a group like Work, Family or Clients.</li>
+          <li>Right-click an account and choose <b>Group → New group…</b> to start a group like Work, Family or Clients.</li>
           <li>Drag an account onto a group's name to add it. Click the name to fold the group; it then shows the group's total unread count.</li>
           <li>Drag a group's name up or down to move the whole group. Right-click the name to add an account to it, rename it, move it or ungroup it.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>Other websites</h4>
+        <ul>
+          <li>Not in the list? Choose <b>Other website</b> when you add an account and type its address (https only).</li>
+          <li>Such a site asks before it may show notifications, use your microphone or camera, share your screen or read what you copied. To change your answer, right-click the account and choose <b>Website permissions…</b></li>
+        </ul>
+      </section>
+      <section>
+        <h4>Sleeping accounts</h4>
+        <ul>
+          <li>To save memory, right-click an account you rarely use and choose <b>Sleep when not used</b>. It goes to sleep 15 minutes after you last opened it. A moon marks it.</li>
+          <li>While an account sleeps, it gets <b>no messages and no calls</b>. It stays signed in: click it to wake it.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>App lock</h4>
+        <ul>
+          <li>In <b>Settings → Privacy</b>, set a PIN to keep other people at this computer out of your chats. Lock at any time with ⌘L / Ctrl+L.</li>
+          <li>The lock hides your chats but doesn't encrypt the files on this computer.</li>
+          <li>A forgotten PIN can't be recovered. You can only remove it together with all accounts on this computer, then add them and sign in again.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>Backup and updates</h4>
+        <ul>
+          <li><b>Backup:</b> in Settings, save your list of accounts, your settings and your saved replies to a file, for example to move to another computer. It contains no messages and no passwords, so you sign in again there. A website’s address is saved in a backup without the part after ? or #, so you may have to enter that part again.</li>
+          <li><b>Install updates automatically:</b> turn it on in Settings. New versions then download in the background and install the next time you quit or restart InboxHub. Your accounts stay signed in.</li>
         </ul>
       </section>
       <section>
@@ -149,8 +275,8 @@
         <h4>Need help?</h4>
         <p>Questions, ideas or problems? Email me or message me on LinkedIn and I'll get back to you.</p>
         <div class="help-links">
-          <a id="help-mail" class="primary" target="_blank">elassoulidev@gmail.com</a>
-          <a id="help-linkedin" target="_blank">LinkedIn</a>
+          <a id="help-mail" translate="no" class="primary" target="_blank">elassoulidev@gmail.com</a>
+          <a id="help-linkedin" translate="no" target="_blank">LinkedIn</a>
           <a id="help-issues" target="_blank">Report a problem on GitHub</a>
         </div>
       </section>
@@ -162,10 +288,30 @@
         </div>
       </section>
     </div>
-    <footer class="help-foot">Powered by <a id="help-dev" target="_blank">Yehia Elassouli</a></footer>
+    <footer class="help-foot"><span>Powered by</span> <a id="help-dev" translate="no" target="_blank">Yehia Elassouli</a></footer>
   </dialog>
 
+  <script src="lang-ar.js"></script>
+  <script src="i18n.js"></script>
   <script src="services.js"></script>
+  <script src="custom-sites.js"></script>
+  <script src="menu-ui.js"></script>
+  <script src="titlebar.js"></script>
+  <script src="quiet.js"></script>
+  <script src="settings-page.js"></script>
+  <script src="work-hours.js"></script>
+  <script src="settings-sections.js"></script>
+  <script src="privacy.js"></script>
+  <script src="inbox-book.js"></script>
+  <script src="inbox.js"></script>
+  <script src="find.js"></script>
+  <script src="account-switching.js"></script>
+  <script src="sleep.js"></script>
+  <script src="reply-list.js"></script>
+  <script src="saved-replies.js"></script>
+  <script src="custom-sites-ui.js"></script>
+  <script src="switcher.js"></script>
   <script src="renderer.js"></script>
+  <script src="language-switch.js"></script>
 </body>
 </html>
