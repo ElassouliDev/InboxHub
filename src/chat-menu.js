@@ -40,6 +40,11 @@ const ACTIONS = {
   search: (_contents, item) => shell.openExternal(searchUrl(item.value)),
 };
 
+let open = null; // the menu that is showing
+function closeChatMenu() {
+  if (open) open.closePopup();
+}
+
 // isChat: whether the page belongs to an account. sessions: every account's session.
 function attachChatMenu(contents, { isChat, sessions }) {
   contents.on('context-menu', (_e, params) => {
@@ -57,7 +62,9 @@ function attachChatMenu(contents, { isChat, sessions }) {
     if (!template.length) return;
     const window = BrowserWindow.fromWebContents(contents);
     if (!window) return;
-    Menu.buildFromTemplate(template).popup({
+    open = Menu.buildFromTemplate(template);
+    open.popup({
+      callback: () => { open = null; },
       window,
       frame: params.frame || undefined, // macOS adds its Writing Tools with this
       sourceType: params.menuSourceType,
@@ -67,4 +74,4 @@ function attachChatMenu(contents, { isChat, sessions }) {
   });
 }
 
-module.exports = { attachChatMenu };
+module.exports = { attachChatMenu, closeChatMenu };

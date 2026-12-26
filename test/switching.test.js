@@ -52,7 +52,9 @@ test('keys the app takes from a page', () => {
   assert.equal(key('p', 'KeyP', 'c'), 'switcher');
   assert.equal(key('P', 'KeyP', 'c'), 'switcher'); // Caps Lock
   assert.equal(key('ح', 'KeyP', 'c'), 'switcher'); // Arabic keyboard
-  assert.equal(key('l', 'KeyP', 'c'), null); // Dvorak: that key is L there
+  assert.equal(key('l', 'KeyP', 'c'), 'lock'); // Dvorak: that key is L there
+  assert.equal(key('ل', 'KeyL', 'c'), 'lock');
+  assert.equal(key('l', 'KeyL', 'cs'), null); // Slack and Teams use it
   assert.equal(key('p', 'KeyR', 'c'), 'switcher');
   assert.equal(key('p', 'KeyP', 'm', true), 'switcher');
   assert.equal(key('p', 'KeyP', 'c', true), null); // Mac: Ctrl+P moves up a line

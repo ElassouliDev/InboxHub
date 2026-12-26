@@ -16,14 +16,29 @@ function splitCaller(title, body) {
   return { caller: body || title || 'Incoming call', kind: body ? title : '' };
 }
 
+// InboxHub is locked: only that somebody is calling, not who or where.
+function showLocked() {
+  document.getElementById('caller').textContent = 'Incoming call';
+  document.getElementById('what').textContent = 'Unlock InboxHub to answer';
+  document.getElementById('avatar').style.background = 'var(--answer)';
+  document.getElementById('initials').textContent = '\u260e\ufe0e';
+  document.getElementById('kind').hidden = true;
+  document.getElementById('open').title = 'Open InboxHub';
+  document.title = 'Incoming call';
+  document.getElementById('answer').focus();
+}
+
 window.call.onShow((info) => {
+  if (info.locked) return showLocked();
   const svc = SERVICES[info.service] || SERVICES.whatsapp; // from services.js
   const { caller, kind } = splitCaller(info.title, info.body);
   document.getElementById('caller').textContent = caller;
   document.getElementById('what').textContent = `${kind || 'Incoming call'} · ${svc.fullName || svc.label} — ${info.name}`;
   document.getElementById('avatar').style.background = info.color;
   document.getElementById('initials').textContent = initials(info.name);
+  document.getElementById('open').title = 'Open this account';
   const kindEl = document.getElementById('kind');
+  kindEl.hidden = false;
   kindEl.style.background = svc.color;
   kindEl.innerHTML = svc.icon; // static SVG from services.js, never from the page
   document.title = `Incoming call: ${caller}`;

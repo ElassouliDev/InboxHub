@@ -1,0 +1,32 @@
+/* The lock screen (app-lock.js). The colours are those of styles.css. */
+:root { color-scheme: dark; --bg: #111b21; --side: #202c33; --hover: #2a3942; --chip: #3b4a54; --text: #e9edef; --muted: #8696a0;
+  --accent: #25d366; --on-accent: #111b21; --danger: #f15c6d; --on-danger: #111b21; }
+@media (prefers-color-scheme: light) {
+  :root { color-scheme: light; --bg: #f0f2f5; --side: #ffffff; --hover: #e1e6e9; --chip: #8696a0; --text: #111b21; --muted: #54656f;
+    --accent: #1daa61; --on-accent: #ffffff; --danger: #d00032; --on-danger: #ffffff; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text); user-select: none;
+  font: 14px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif; }
+/* in place of the title bar, to move the window by */
+.drag { position: fixed; inset-block-start: 0; inset-inline: 0; height: 37px; -webkit-app-region: drag; }
+main { width: min(400px, 100vw - 48px); padding: 48px 0 32px; text-align: center; }
+h1 { margin: 16px 0 24px; font-size: 22px; }
+h2 { margin: 0 0 8px; font-size: 16px; outline: none; }
+form { display: grid; gap: 10px; }
+#unlock { width: 280px; margin-inline: auto; }
+#reset { padding: 20px 22px; border-radius: 12px; background: var(--side); text-align: start; }
+#reset p, #reset ul { margin: 0; }
+#reset ul { padding-inline-start: 20px; }
+label { font-weight: 600; }
+input { width: 100%; padding: 10px 12px; border: 1px solid var(--chip); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 15px; }
+#unlock input { background: var(--side); text-align: center; }
+button { padding: 10px 14px; border: 0; border-radius: 8px; background: var(--hover); color: var(--text); font: inherit; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.danger { background: var(--danger); color: var(--on-danger); font-weight: 600; }
+.link { justify-self: center; padding: 4px 8px; background: none; color: var(--muted); text-decoration: underline; }
+.row { display: flex; justify-content: flex-end; gap: 8px; }
+.message { min-height: 1.45em; margin: 0; color: var(--danger); }
+:is(button, input):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }

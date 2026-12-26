@@ -37,12 +37,15 @@ contextBridge.exposeInMainWorld('api', {
   runMenuItem: (id, pageId) => ipcRenderer.send('menu:run', id, pageId),
   accountShown: (id) => ipcRenderer.send('account:shown', id),
   busyWith: (id) => ipcRenderer.invoke('account:busy-with', id),
+  lockNow: () => ipcRenderer.send('lock:now'),
+  setPin: (current, next) => ipcRenderer.invoke('lock:set', current, next),
+  removePin: (current) => ipcRenderer.invoke('lock:remove', current),
   sleepExplained: () => ipcRenderer.send('sleep:explained'),
   on: (channel, fn) => {
     const allowed = [
       'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-state', 'update-note',
       'mute-all', 'shake-on-message', 'notify-click', 'notify-reply', 'app-menu', 'focus-menu-bar', 'full-screen',
-      'settings', 'open-settings', 'work-hours-on', 'recheck-work-hours', 'show-inbox', 'find', 'switcher', 'switch-by',
+      'settings', 'open-settings', 'work-hours-on', 'recheck-work-hours', 'show-inbox', 'find', 'switcher', 'switch-by', 'unlocked',
     ];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },

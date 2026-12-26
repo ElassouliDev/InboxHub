@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'" />
+  <title>InboxHub</title>
+  <link rel="stylesheet" href="lock.css" />
+</head>
+<body>
+  <div class="drag" aria-hidden="true"></div>
+  <main>
+    <img src="assets/icon.png" alt="" width="72" height="72" draggable="false" />
+    <h1>InboxHub is locked</h1>
+    <form id="unlock">
+      <label for="pin">PIN or passphrase</label>
+      <input id="pin" type="password" autocomplete="off" maxlength="200" aria-describedby="message" autofocus />
+      <button id="go" class="primary">Unlock</button>
+      <button id="touch" type="button" hidden>Use Touch ID</button>
+      <p id="message" class="message" role="alert"></p>
+      <button id="forgot" type="button" class="link">Forgot your PIN?</button>
+    </form>
+    <form id="reset" hidden>
+      <h2 id="reset-title" tabindex="-1">Start again without the PIN</h2>
+      <p>The PIN can’t be recovered. You can remove it only together with <strong>all accounts on this computer</strong>:</p>
+      <ul>
+        <li>Every account is signed out, and its data here is deleted.</li>
+        <li>The list of accounts, their groups and work hours are deleted too.</li>
+        <li>Your accounts themselves stay. Add them again and sign in to each one.</li>
+      </ul>
+      <p>This can’t be undone.</p>
+      <label for="confirm">Type REMOVE to confirm</label>
+      <input id="confirm" autocomplete="off" spellcheck="false" />
+      <p id="reset-message" class="message" role="alert"></p>
+      <div class="row">
+        <button id="back" type="button">Back</button>
+        <button id="remove" class="danger" disabled>Remove all accounts</button>
+      </div>
+    </form>
+  </main>
+  <script src="lock.js"></script>
+</body>
+</html>

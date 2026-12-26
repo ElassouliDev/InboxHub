@@ -1609,6 +1609,10 @@ window.api.on('notify-reply', ({ accountId, id, load, text }) => {
   lastUsed[accountId] = Date.now(); // don't fall asleep while sending it
   try { views[accountId]?.send('chat-mgr:notify-reply', { id, load, text }); } catch {}
 });
+// Unlocked (app-lock.js): carry on typing in the account that is open.
+window.api.on('unlocked', () => {
+  if (!isPageOpen() && !document.querySelector('dialog[open]')) views[activeId]?.focus();
+});
 window.api.on('reload-current', () => activeId && views[activeId]?.reload());
 
 // ---------- boot ----------

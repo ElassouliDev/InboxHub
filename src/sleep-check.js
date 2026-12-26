@@ -96,7 +96,7 @@ function createSleepCheck({ allContents, isRinging, isSigningIn, answerMs = ANSW
     return order.filter((reason) => found.has(reason));
   }
 
-  return { watch, frameAsksForMedia, busyWith };
+  return { watch, frameAsksForMedia, frameUsesMedia: (contents) => frameMedia.has(contents), busyWith };
 }
 
 module.exports = { createSleepCheck, isUpload, PAGE_CHECK };
