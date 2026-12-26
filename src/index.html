@@ -2,12 +2,17 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
   <title>InboxHub</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="inbox.css" />
 </head>
 <body>
   <nav id="sidebar">
+    <button id="inbox-btn" class="inbox-btn" type="button" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 13.5 6.4 5.6A1.5 1.5 0 0 1 7.8 4.5h8.4a1.5 1.5 0 0 1 1.4 1.1L20 13.5M4 13.5V18a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 18v-4.5M4 13.5h4.2l1.3 2.5h5l1.3-2.5H20"/></svg>
+      <span id="inbox-badge" class="inbox-badge" aria-hidden="true"></span>
+    </button>
     <div id="tabs"></div>
     <button id="add" class="side-btn" title="Add account (Ctrl/Cmd+N)">+</button>
     <button id="update" class="update-pill" type="button" hidden>
@@ -59,6 +64,31 @@
           </div>
         </div>
       </footer>
+    </section>
+    <!-- Inbox: recent message notifications from every account (inbox.js) -->
+    <section id="inbox-page" aria-labelledby="inbox-title" hidden>
+      <div class="inbox-top">
+        <header class="add-head">
+          <div>
+            <h1 id="inbox-title">Inbox</h1>
+            <p>Recent messages from all your accounts. They are kept only until you quit InboxHub and never saved to disk.</p>
+          </div>
+          <button type="button" id="inbox-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
+        </header>
+        <div class="inbox-tools">
+          <input id="inbox-search" type="search" placeholder="Search messages" aria-label="Search messages" autocomplete="off" spellcheck="false" />
+          <div class="inbox-seg" role="group" aria-label="Which messages">
+            <button type="button" id="inbox-all">All</button>
+            <button type="button" id="inbox-unseen">Unseen</button>
+          </div>
+          <select id="inbox-from" aria-label="Account or service"></select>
+          <span class="inbox-bulk">
+            <button type="button" id="inbox-see-all"></button>
+            <button type="button" id="inbox-clear-all"></button>
+          </span>
+        </div>
+      </div>
+      <div id="inbox-list" class="inbox-list"></div>
     </section>
   </main>
 
@@ -120,6 +150,7 @@
           <li><b>New messages:</b> the account's icon shakes. When you're in another app, the Dock icon bounces (Mac) or the taskbar button flashes (Windows). Turn this off with <b>Accounts → Shake on New Messages</b>.</li>
           <li><b>Mute everything:</b> click the bell at the bottom of the sidebar, or choose <b>Accounts → Mute All Notifications</b> (⌘⇧M / Ctrl+Shift+M) or the tray menu. Click again to turn notifications back on. Calls still come through.</li>
           <li><b>Reply without opening the app:</b> WhatsApp, Telegram, Messenger, Slack, Teams and Discord messages show a <b>Reply</b> box in the notification. Type your answer there and it's sent in that chat. Click the notification to open the chat instead.</li>
+          <li><b>Inbox:</b> click the tray at the top of the sidebar, or press ⌘⇧J / Ctrl+Shift+J, to see recent messages from all your accounts in one list. Click one to open it, or reply right there. Messages from muted accounts are listed too, silently. The list is emptied when you quit.</li>
           <li><b>Mute one account:</b> right-click its icon and pick how long.</li>
         </ul>
       </section>
@@ -166,6 +197,8 @@
   </dialog>
 
   <script src="services.js"></script>
+  <script src="inbox-book.js"></script>
+  <script src="inbox.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
