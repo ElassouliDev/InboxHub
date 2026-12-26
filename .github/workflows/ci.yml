@@ -2,13 +2,15 @@ name: CI
 
 # Tests run on every push and pull request. For a version tag (v1.2.3), or when
 # started by hand from the Actions tab, the installers are built as well and
-# kept with the run. Nothing is published: releases are made by hand.
+# kept with the run. Nothing is published here: release.yml uses these same jobs
+# to prepare a release.
 on:
   push:
     branches: ['**']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
