@@ -45,6 +45,7 @@ async function openApp(t, dir) {
         title: document.title,
         sidebar: box.width > 0 && box.height > 0,
         tabs: tabs.map((t) => t.querySelector('.close').title), // tabs show initials; this has the name
+        toast: document.getElementById('toast').textContent,
         views: document.querySelectorAll('#views webview').length,
       };
     })()`));
@@ -79,6 +80,16 @@ test('a damaged accounts.json: the accounts come back and the file is kept', asy
   const kept = fs.readdirSync(data).filter((n) => n.startsWith('accounts.json.damaged-'));
   assert.equal(kept.length, 1);
   assert.equal(fs.readFileSync(path.join(data, kept[0]), 'utf8'), '[{"id":"acc-1","na');
+});
+
+test('the accounts open even when their list can\u2019t be saved', async (t) => {
+  const dir = tempFolder(t);
+  const data = path.join(dir, 'data');
+  fs.mkdirSync(path.join(data, 'accounts.json.tmp'), { recursive: true }); // where the new file is written first
+  fs.writeFileSync(path.join(data, 'accounts.json'), JSON.stringify(ACCOUNTS));
+  const shown = await openApp(t, dir);
+  assert.deepEqual(shown.tabs, NAMES);
+  assert.match(shown.toast, /couldn\u2019t save/);
 });
 
 test('accounts from "Multi WhatsApp" still move over', { skip: process.platform !== 'linux' && 'needs a test home folder' }, async (t) => {

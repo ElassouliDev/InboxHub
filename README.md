@@ -79,8 +79,9 @@ npm start
 
 Click the gear at the bottom of the sidebar or press Cmd/Ctrl+, (comma).
 
+- **Language:** English or Arabic (right to left), or the same as your computer. It changes at once, without reloading your accounts. The chat sites keep their own language.
 - **Work hours:** choose the days and times when notifications may appear. Outside them InboxHub is quiet; calls still come through. A group can follow the same hours, have its own or be always on.
-- **Backup:** saves your accounts (names, services, colours, groups, order), your settings and your saved replies to a file, and restores them here or on another computer. The file has no messages, sign-ins or passwords, so you sign in to each account again. The app lock and what you allowed other websites to use are not in it. Restoring only adds accounts; it never removes one.
+- **Backup:** saves your accounts (names, services, website addresses, colours, groups, order), your settings and your saved replies to a file, and restores them here or on another computer. The file has no messages, sign-ins or passwords, so you sign in to each account again. The app lock and what you allowed other websites to use are not in it. A website’s address is saved in a backup without the part after ? or #, so you may have to enter that part again. Restoring only adds accounts; it never removes one.
 - **App lock** (under Privacy): a PIN or passphrase that hides your chats from other people at this computer. Lock with Cmd/Ctrl+L, or let InboxHub lock when the computer locks or sleeps, when you close the window, when it starts, or when nobody uses the computer for a while; on a Mac you can unlock with Touch ID. While it is locked, notifications say only "New message" and calls only "Incoming call". The lock does **not** encrypt the files on the disk. A forgotten PIN can't be recovered: it can only be removed together with all accounts on this computer.
 
 ### Sleeping accounts

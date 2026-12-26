@@ -792,8 +792,8 @@ function createView(acc, url = serviceOf(acc).url) {
       setUnread(acc.id, 'badge', e.args[0] || 0);
     } else if (e.channel === 'call') {
       // Show the call popup; the app itself stays where it is until you answer.
-      const { title, body } = e.args[0] || {};
-      window.api.incomingCall({ accountId: acc.id, name: acc.name, color: acc.color, service: acc.service, url: acc.url, title, body });
+      const { id, load, title, body } = e.args[0] || {};
+      window.api.incomingCall({ accountId: acc.id, id, load, name: acc.name, color: acc.color, service: acc.service, url: acc.url, title, body });
     } else if (e.channel === 'share') {
       // A "Share" button on the page (Web Share API).
       const { title, text, url } = e.args[0] || {};
@@ -804,7 +804,7 @@ function createView(acc, url = serviceOf(acc).url) {
       if (isQuiet(acc)) return;
       const n = e.args[0] || {};
       window.api.notify({
-        accountId: acc.id, id: n.id, load: n.load, title: n.title, body: n.body, tag: n.tag, icon: n.icon, silent: n.silent,
+        accountId: acc.id, id: n.id, load: n.load, title: n.title, body: n.body, tag: n.tag, icon: n.icon, silent: n.silent, canReply: n.canReply,
         account: acc.name, service: serviceName(acc),
       });
     } else if (e.channel === 'mic-silent') {
@@ -828,7 +828,7 @@ function createView(acc, url = serviceOf(acc).url) {
         noteReplyFailed(r.reason, text);
       }
     } else if (e.channel === 'call-ended') {
-      window.api.callEnded(acc.id);
+      window.api.callEnded(acc.id, e.args[0] || {});
     } else if (e.channel === 'call-action-result' && !e.args[0]?.pressed) {
       // The service's own Answer/Decline button wasn't found: show the call so you can handle it.
       activate(acc.id);
@@ -846,6 +846,7 @@ function activate(id, { delayWake = false } = {}) {
   Settings.close();
   closeInbox();
   const previousId = activeId;
+  if (id !== previousId) repliesDlg.close(); // it was opened to write in the other account
   activeId = id;
   recentIds = SWITCHING.touchRecent(recentIds, id);
   window.api.accountShown(id);
@@ -1049,10 +1050,11 @@ function leaveAddPage() {
   activate(accounts.some((a) => a.id === activeId) ? activeId : accounts[0].id);
 }
 
+let adding = false; // a double click would add two
 async function confirmAdd() {
-  if (!addService || (addService === SITES.CUSTOM && !addedSite().url)) return;
+  if (adding || !isAddPageOpen() || !addService || (addService === SITES.CUSTOM && !addedSite().url)) return;
   const acc = {
-    id: 'acc-' + Date.now(),
+    id: `acc-${crypto.randomUUID()}`,
     name: addName.value.trim() || suggestedName(addService),
     color: addColor || addInfo(addService).color,
     service: addService,
@@ -1064,7 +1066,18 @@ async function confirmAdd() {
   if (lastOfGroup >= 0) accounts.splice(lastOfGroup + 1, 0, acc);
   else accounts.push(acc);
   normalizeGroups();
-  await persist();
+  adding = true;
+  try {
+    await persist();
+  } catch (err) {
+    console.error(err);
+    accounts = accounts.filter((a) => a !== acc);
+    renderTabs();
+    toast(tr(NOT_SAVED));
+    return;
+  } finally {
+    adding = false;
+  }
   createView(acc);
   activate(acc.id);
 }
@@ -1107,6 +1120,7 @@ async function removeAccount(id) {
   delete lastShake[id];
   delete toldQuiet[id];
   inboxRemoveAccount(id);
+  window.api.callEnded(id);
   forgetSleep(id);
   recentIds = recentIds.filter((r) => r !== id);
   accounts = accounts.filter((a) => a.id !== id);
@@ -1297,6 +1311,8 @@ function toast(text, { sticky = false } = {}) {
   clearTimeout(toast.timer);
   if (!sticky) toast.timer = setTimeout(() => { el.hidden = true; }, 6000);
 }
+
+const NOT_SAVED = trKey('InboxHub couldn\u2019t save your list of accounts. The disk may be full.');
 
 // What gets copied for services that can't open a ready message.
 const shareCopyText = (share) => SHARE.shareText(share) || share.to || '';
@@ -1659,7 +1675,8 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
   const first = accounts.find((a) => a.id === recentIds[0]) || accounts[0];
   accounts.forEach((acc) => (acc.sleep === true && acc !== first ? startAsleep(acc) : createView(acc)));
   showMuteAll(data.muteAll);
-  await persist();
+  // The accounts open all the same, even when the file can't be written now.
+  await persist().catch((err) => { console.error(err); toast(tr(NOT_SAVED)); });
   if (first) activate(first.id);
   else openAddPage();
 })();

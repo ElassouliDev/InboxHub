@@ -198,7 +198,7 @@ function buildWorkHours(body) {
   function buildGroups(names) {
     const title = el('h3', '', tr('Hours for a group'));
     if (!names.length) {
-      groups.replaceChildren(title, el('p', 'set-hint', tr('A group can have hours of its own. To make one, right-click an account in the sidebar and choose Group \u2192 \u201cNew group\u2026\u201d.')));
+      groups.replaceChildren(title, el('p', 'set-hint', tr('A group can have hours of its own. To make one, right-click an account in the sidebar and choose \u201c{group}\u201d, then \u201c{newGroup}\u201d.', { group: tr('Group'), newGroup: tr('New group\u2026') })));
       groupRows = [];
       return;
     }

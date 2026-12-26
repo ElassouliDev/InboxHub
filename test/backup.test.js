@@ -83,6 +83,16 @@ test('accounts already there are skipped, as many as there are', () => {
   assert.equal(added(two), 0);
 });
 
+test('a website\u2019s address goes in without its personal part', () => {
+  const site = { id: '1', name: 'Desk', service: 'custom', url: 'https://desk.example/inbox?token=SECRET#me', color: '#607D8B' };
+  const text = JSON.stringify(makeBackup({ accounts: [site], settings: SETTINGS, version: '1', now: NOW }));
+  assert.doesNotMatch(text, /SECRET|#me/);
+  const backup = read(text);
+  assert.equal(backup.accounts[0].url, 'https://desk.example/inbox');
+  assert.equal(planRestore(backup, [site]).add.length, 0); // still the same account
+  assert.equal(planRestore(backup, [{ ...site, url: 'https://desk.example/other' }]).add.length, 1);
+});
+
 test('restored accounts get ids of their own', () => {
   const many = withNewIds(Array.from({ length: 200 }, () => ({ id: 'acc-1', name: 'x', service: 'slack' })).map(({ id, ...a }) => a), [{ id: 'acc-1' }]);
   assert.equal(new Set(many.map((a) => a.id)).size, 200);

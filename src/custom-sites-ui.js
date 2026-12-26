@@ -56,9 +56,12 @@ window.api.on('site-notify', (ids) => { siteNotify = ids; });
 // A page can pretend to have shown a notification or to ring. For a website
 // that counts only once you have let it notify you; until then it can't shake
 // its icon, fill the Inbox, open the call popup or bring the window forward.
-const ABOUT_NOTIFYING = new Set(['notification-click', 'message', 'inbox', 'call', 'call-ended', 'call-action-result', 'notify-close', 'notify-gone']);
+// 'notify': the app shows the notification, as it does for a site with a chat
+// service's address and, while locked, for every site.
+const ABOUT_NOTIFYING = new Set([
+  'notification-click', 'message', 'inbox', 'call', 'call-ended', 'call-action-result', 'notify', 'notify-close', 'notify-gone', 'notify-reply-result',
+]);
 function siteMayNot(acc, channel) {
-  if (channel === 'notify' || channel === 'notify-reply-result') return true; // only for chats with a Reply box
   if (channel === 'share') return acc.id !== activeId || isPageOpen();
   return ABOUT_NOTIFYING.has(channel) && !siteNotify.includes(acc.id);
 }
@@ -102,8 +105,8 @@ async function openSitePermissions(acc) {
   const { el, row } = Settings;
   const title = el('h3', '', tr('What {name} may use', { name: acc.name }));
   title.id = 'site-perms-title';
-  const parts = [title, el('p', '', tr('With \u201cAsk\u201d, InboxHub asks you the first time the website wants it.'))];
-  if (!sites.length) parts.push(el('p', '', tr('This account has no usable address yet. Choose \u201cChange address\u2026\u201d in its menu.')));
+  const parts = [title, el('p', '', tr('With \u201c{ask}\u201d, InboxHub asks you the first time the website wants it.', { ask: tr('Ask') }))];
+  if (!sites.length) parts.push(el('p', '', tr('This account has no usable address yet. Choose \u201c{command}\u201d in its menu.', { command: tr('Change address\u2026') })));
   for (const { origin, answers } of sites) {
     const { host } = new URL(origin);
     const box = el('div', 'site-origin');

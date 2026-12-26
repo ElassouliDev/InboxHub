@@ -26,6 +26,7 @@ const { TO_WINDOW_WHILE_LOCKED, onlyAutomaticChanges } = require('./lock-rules')
 const I18N = require('./i18n');
 const { named, withRoleWords } = require('./menu-words');
 const { createCaptureGuard } = require('./capture-guard');
+const { isSafePicture, readAtMost } = require('./picture-check');
 const { spawn, execFile } = require('child_process');
 
 const { tr, trKey } = I18N;
@@ -173,6 +174,7 @@ function lockChanged() {
     shownNotes.clear();
   }
   refreshCallPopup();
+  matchWindowButtons();
   showCounts();
   settingsChanged();
   if (appLock.isLocked()) return;
@@ -206,9 +208,9 @@ async function removeAllAccounts() {
 // A message box that waits until InboxHub is unlocked, and closes (as if
 // cancelled) when it is locked.
 async function showMessage(parent, options) {
-  await appLock.whenUnlocked();
-  if (!parent || parent.isDestroyed()) return { response: options.cancelId ?? 0, checkboxChecked: false };
-  return dialog.showMessageBox(parent, { ...options, signal: appLock.dialogSignal() });
+  const goOn = await appLock.whenUnlocked();
+  if (!goOn || !parent || parent.isDestroyed()) return { response: options.cancelId ?? 0, checkboxChecked: false };
+  return dialog.showMessageBox(parent, options); // closed by the lock, as every message box (app-lock.js)
 }
 
 const lockItem = () => (appLock.hasPin()
@@ -351,15 +353,19 @@ const windowBackground = () => (nativeTheme.shouldUseDarkColors ? '#111b21' : '#
 
 // The window draws its own title bar (titlebar.js); the system adds only the
 // window buttons on top, in the title bar's colours (--side and --text in
-// styles.css). The title bar is one pixel higher, for the line below it.
+// styles.css). The title bar is one pixel higher, for the line below it. The
+// lock screen has no title bar: there they are on its plain background.
 const TITLE_BAR_HEIGHT = 37;
 const windowButtons = () => (IS_MAC
   ? { height: TITLE_BAR_HEIGHT }
   : {
-      color: nativeTheme.shouldUseDarkColors ? '#202c33' : '#ffffff',
+      color: appLock.isLocked() ? windowBackground() : nativeTheme.shouldUseDarkColors ? '#202c33' : '#ffffff',
       symbolColor: nativeTheme.shouldUseDarkColors ? '#e9edef' : '#111b21',
       height: TITLE_BAR_HEIGHT,
     });
+function matchWindowButtons() {
+  if (!IS_MAC && win && !win.isDestroyed()) win.setTitleBarOverlay(windowButtons());
+}
 
 function setTheme(theme) {
   if (!THEMES.some((t) => t.id === theme)) return;
@@ -373,7 +379,7 @@ function setTheme(theme) {
 nativeTheme.on('updated', () => {
   if (!win || win.isDestroyed()) return;
   win.setBackgroundColor(windowBackground());
-  if (!IS_MAC) win.setTitleBarOverlay(windowButtons());
+  matchWindowButtons();
 });
 
 // ---------- notifications for the whole app ----------
@@ -454,7 +460,7 @@ const signingIn = new WeakSet(); // sessions with a browser sign-in under way
 // Explains, opens the browser, and reports problems. Resolves to the result of
 // signInWithBrowser, or 'cancelled' / 'busy'.
 async function runBrowserSignIn(ses, parent, reason) {
-  await appLock.whenUnlocked();
+  if (!(await appLock.whenUnlocked())) return 'cancelled';
   if (signingIn.has(ses)) return 'busy';
   signingIn.add(ses);
   try {
@@ -766,7 +772,7 @@ const screenShare = createScreenShare({
 // Before an account's page is unloaded: is it in the middle of something?
 const sleepCheck = createSleepCheck({
   allContents: () => webContents.getAllWebContents(),
-  isRinging: (ses) => Boolean(currentCall) && session.fromPartition(`persist:${currentCall.accountId}`) === ses,
+  isRinging: (ses) => ringing.some((c) => session.fromPartition(`persist:${c.accountId}`) === ses),
   isSigningIn: (ses) => signingIn.has(ses) || autoSignIn.has(ses),
 });
 
@@ -796,7 +802,7 @@ const sitePermissions = createSitePermissions({
       type: 'question',
       message: tr('Let {site} {actions}?', { site: new URL(origin).host, actions: kinds.map((k) => tr(SITE_ASKS[k])).join(tr(' and ')) }),
       detail:
-        tr('This website is open in your account \u201c{name}\u201d. InboxHub remembers your answer for this account. To change it later, right-click the account and choose \u201cWebsite permissions\u2026\u201d.', { name: acc.name || '' }),
+        tr('This website is open in your account \u201c{name}\u201d. InboxHub remembers your answer for this account. To change it later, right-click the account and choose \u201c{command}\u201d.', { name: acc.name || '', command: tr('Website permissions\u2026') }),
       buttons: [tr('Allow'), tr('Block'), tr('Not Now')],
       defaultId: 2, // Enter pressed while typing in the page gives nothing away
       cancelId: 2,
@@ -1232,7 +1238,7 @@ async function checkForUpdates({ manual }) {
     if (manual) {
       const at = { version: upd.update.version, percent: upd.percent };
       if (upd.phase === 'paused') updateNote(tr('The InboxHub {version} download is paused at {percent}%. Click the button at the bottom of the sidebar to continue.', at));
-      else updateNote(upd.phase === 'downloading' ? (upd.preparing ? tr('Checking InboxHub {version}…', at) : tr('Downloading InboxHub {version}… {percent}%', at)) : tr('InboxHub {version} is ready. Click Restart at the bottom of the sidebar.', at));
+      else updateNote(upd.phase === 'downloading' ? (upd.preparing ? tr('Checking InboxHub {version}…', at) : tr('Downloading InboxHub {version}… {percent}%', at)) : tr('InboxHub {version} is ready. Click {button} at the bottom of the sidebar.', { ...at, button: tr('Restart') }));
     }
     return;
   }
@@ -1255,7 +1261,7 @@ async function checkForUpdates({ manual }) {
       return;
     }
     if (manual) {
-      updateNote(tr('InboxHub {version} is available. Click Update at the bottom of the sidebar.', { version: update.version }));
+      updateNote(tr('InboxHub {version} is available. Click {button} at the bottom of the sidebar.', { version: update.version, button: tr('Update') }));
     } else if ((!win || !win.isVisible()) && notifiedVersion !== update.version && Notification.isSupported()) {
       // In the tray with the window closed: one quiet notification.
       notifiedVersion = update.version;
@@ -1422,16 +1428,27 @@ const accountPage = (id) => {
   const ses = id && accountIds.includes(id) ? session.fromPartition(`persist:${id}`) : null;
   return (ses && webContents.getAllWebContents().find((c) => c.getType() === 'webview' && c.session === ses)) || null;
 };
-let replyFrame = null; // the part of the page that had the cursor when the list opened
+// Where the cursor was each time the list was asked for: { frame, account or
+// popup }. Numbered, because asking again while the list is open only moves on
+// in it: the text still goes where it was opened.
+const replyPlaces = new Map();
+let replyPlaceSeq = 0;
 
 async function openReplies() {
   // First of all: showing the window can take the keyboard from the page.
-  const page = accountPage(status.activeId);
-  replyFrame = page && (page.focusedFrame || page.mainFrame);
-  if (replyFrame) await rememberBox(replyFrame);
+  const focused = BrowserWindow.getFocusedWindow();
+  // A chat in a window of its own.
+  const popup = focused && focused !== win && accountBySession.has(focused.webContents.session) ? focused : null;
+  const account = status.activeId;
+  const page = popup ? popup.webContents : accountPage(account);
+  const frame = page && (page.focusedFrame || page.mainFrame);
+  const place = ++replyPlaceSeq;
+  replyPlaces.set(place, { frame, account, popup });
+  if (replyPlaces.size > 100) replyPlaces.delete(replyPlaces.keys().next().value);
+  if (frame) await rememberBox(frame);
   showWindow();
   if (win) win.webContents.focus();
-  send('saved-replies', 'pick');
+  send('saved-replies', 'pick', place);
 }
 
 const REPLY_COPIED = {
@@ -1442,12 +1459,27 @@ async function insertReplyIn(frame, reply) {
   const result = await insertReply(frame, reply.text);
   if (REPLY_COPIED[result]) send('update-note', tr(REPLY_COPIED[result]));
 }
-ipcMain.handle('replies:insert', (e, index) => {
+ipcMain.handle('replies:insert', (e, index, place) => {
   const reply = win && e.sender === win.webContents && savedReplies()[index];
-  const frame = replyFrame;
-  replyFrame = null;
-  return reply ? insertReplyIn(frame, reply) : undefined;
+  const { frame, account, popup } = replyPlaces.get(place) || {};
+  replyPlaces.clear();
+  if (!reply) return undefined;
+  if (popup) {
+    if (!popup.isDestroyed()) popup.focus();
+    return insertReplyIn(frame, reply);
+  }
+  // Another account came on screen meanwhile: only copied, so that it can't end up in a chat you don't see.
+  return insertReplyIn(account === status.activeId ? frame : null, reply);
 });
+
+// Ctrl/Cmd+W closes the window you are in: a chat's own window for good, the
+// main one to the tray. The call popup has its own buttons.
+function closeWindow() {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused && focused === callWin) return;
+  if (focused && focused !== win) focused.close();
+  else if (win) hideWindow();
+}
 
 const APP_KEYS = { replies: openReplies, switcher: openSwitcher, next: () => switchBy(1), previous: () => switchBy(-1), lock: () => appLock.lock() };
 
@@ -1456,7 +1488,7 @@ function lockedMenu() {
   const quit = IS_MAC ? { role: 'quit' } : { ...named('Quit'), accelerator: 'Ctrl+Q', click: () => app.quit() };
   return [
     ...(IS_MAC ? [{ label: APP_NAME, submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, quit] }] : []),
-    { ...named('File'), submenu: [{ ...named('Close Window'), accelerator: 'CmdOrCtrl+W', click: () => win && hideWindow() }, ...(IS_MAC ? [] : [quit])] },
+    { ...named('File'), submenu: [{ ...named('Close Window'), accelerator: 'CmdOrCtrl+W', click: closeWindow }, ...(IS_MAC ? [] : [quit])] },
     { ...named('Edit'), submenu: ['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll'].map((role) => ({ role })) },
     { ...named('Window'), submenu: [{ role: 'minimize' }] },
   ];
@@ -1497,7 +1529,7 @@ function buildMenu() {
         { type: 'separator' },
         lockItem(),
         { type: 'separator' },
-        { ...named('Close Window'), accelerator: 'CmdOrCtrl+W', click: () => win && hideWindow() },
+        { ...named('Close Window'), accelerator: 'CmdOrCtrl+W', click: closeWindow },
         ...(IS_MAC ? [] : [settingsItem(), { type: 'separator' }, { ...named('Quit'), accelerator: 'Ctrl+Q', click: () => app.quit() }]),
       ],
     },
@@ -1852,6 +1884,12 @@ ipcMain.handle('site:permission-set', (_e, id, origin, kind, value) => {
 });
 
 ipcMain.handle('accounts:wipe', async (_e, id) => {
+  // Its notifications can't be opened or answered any more.
+  for (const [key, note] of [...shownNotes]) {
+    if (!key.startsWith(`${id}:`)) continue;
+    shownNotes.delete(key);
+    note.close();
+  }
   // Log the removed account out for good by deleting its stored session.
   await session.fromPartition(`persist:${id}`).clearStorageData();
   if (Array.isArray(settings.recentAccounts) && settings.recentAccounts.includes(id)) {
@@ -1942,10 +1980,13 @@ const noteKey = ({ accountId, id, load }) => `${accountId}:${String(load || '').
 const NOTE_ICON_MS = 2500;
 
 // The page's picture, fetched with the account's own sign-in (no CORS here).
+// Checked before it is unpacked (picture-check.js); without one the app's icon shows.
 async function notificationIcon(accountId, icon) {
   if (!icon) return null;
   if (icon.startsWith('data:image/png;base64,')) {
-    const img = nativeImage.createFromDataURL(icon);
+    const data = Buffer.from(icon.slice(icon.indexOf(',') + 1), 'base64');
+    if (!isSafePicture(data)) return null;
+    const img = nativeImage.createFromBuffer(data);
     return img.isEmpty() ? null : img;
   }
   if (!/^https:/.test(icon)) return null;
@@ -1953,7 +1994,9 @@ async function notificationIcon(accountId, icon) {
     const ses = session.fromPartition(`persist:${accountId}`);
     const res = await ses.fetch(icon, { signal: AbortSignal.timeout(NOTE_ICON_MS) });
     if (!res.ok) return null;
-    const img = nativeImage.createFromBuffer(Buffer.from(await res.arrayBuffer()));
+    const data = await readAtMost(res);
+    if (!data || !isSafePicture(data)) return null;
+    const img = nativeImage.createFromBuffer(data);
     return img.isEmpty() ? null : img.resize({ width: 96, height: 96 });
   } catch {
     return null;
@@ -1965,6 +2008,7 @@ async function showMessageNotification(info) {
   const key = noteKey(info);
   const load = String(info.load || '').slice(0, 64);
   const icon = (await notificationIcon(info.accountId, String(info.icon || ''))) || path.join(__dirname, 'assets', 'icon.png');
+  if (!accountIds.includes(info.accountId)) return; // removed while the picture loaded
   const where = [info.account, info.service].filter(Boolean).join(' \u00b7 ');
   const locked = appLock.isLocked(); // asked only now: it may have changed while the picture loaded
   const note = new Notification(locked ? {
@@ -1982,7 +2026,7 @@ async function showMessageNotification(info) {
     body: String(info.body || ''),
     icon,
     silent: Boolean(info.silent),
-    hasReply: true,
+    hasReply: info.canReply !== false,
     replyPlaceholder: where ? tr('Reply from {account}', { account: where }) : tr('Reply'),
     groupId: IS_WIN ? info.accountId : undefined,
     groupTitle: IS_WIN && where ? where : undefined,
@@ -2068,9 +2112,10 @@ ipcMain.on('link:open', (_e, url) => {
 // main window is hidden in the tray.
 const CALL_POPUP = { width: 372, height: 162, margin: 12, timeoutMs: 60 * 1000 };
 let callWin = null;
-let currentCall = null;
+let ringing = []; // every call that rings now, the newest last: { accountId, id, load, until, ... }
+let currentCall = null; // the one in the popup
 let callTimer = null;
-let callToAnswer = null; // the account whose call is answered after unlocking
+let callToAnswer = null; // the call that is answered after unlocking
 
 function placeCallPopup() {
   const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
@@ -2117,7 +2162,7 @@ function showCallPopup(info) {
   if (IS_MAC) app.dock.bounce('critical');
   if (IS_WIN && win) win.flashFrame(true);
   clearTimeout(callTimer);
-  callTimer = setTimeout(hideCallPopup, CALL_POPUP.timeoutMs);
+  callTimer = setTimeout(() => endCalls((c) => c === info || c.until <= Date.now()), info.until - Date.now());
 }
 
 // What the popup shows: while locked, only that somebody is calling.
@@ -2130,31 +2175,49 @@ function refreshCallPopup() {
 
 function hideCallPopup() {
   clearTimeout(callTimer);
+  ringing = [];
   currentCall = null;
   if (callWin && !callWin.isDestroyed()) callWin.hide();
 }
 
-// An account is ringing.
-ipcMain.on('call:incoming', (_e, info) => showCallPopup(info));
+// These calls no longer ring. If the one in the popup is among them, the popup
+// shows another that still does, or goes.
+function endCalls(over) {
+  ringing = ringing.filter((c) => !over(c));
+  if (!currentCall || ringing.includes(currentCall)) return;
+  if (ringing.length) showCallPopup(ringing.at(-1));
+  else hideCallPopup();
+}
+
+// An account is ringing. A service may show the notification of one call again,
+// with a new number, and close the old one: that is still the same call.
+ipcMain.on('call:incoming', (_e, info) => {
+  const call = { ...info, until: Date.now() + CALL_POPUP.timeoutMs };
+  ringing = ringing.filter((c) => c.accountId !== call.accountId || c.title !== call.title || c.body !== call.body);
+  ringing.push(call);
+  showCallPopup(call);
+});
 
 // The service closed its call notification (answered, declined or missed).
-ipcMain.on('call:ended', (_e, accountId) => {
-  if (currentCall && currentCall.accountId === accountId) hideCallPopup();
-  if (callToAnswer === accountId) callToAnswer = null;
+// Without a call: every one of this account, whose page is gone.
+ipcMain.on('call:ended', (_e, accountId, call) => {
+  const over = (c) => c.accountId === accountId && (!call || (c.id === call.id && c.load === call.load));
+  endCalls(over);
+  if (callToAnswer && over(callToAnswer)) callToAnswer = null;
 });
 
 // Buttons in the popup.
 ipcMain.on('call:action', (_e, action) => {
   const call = currentCall;
-  hideCallPopup();
-  if (!call) return;
+  if (!call) return hideCallPopup();
+  endCalls((c) => c.accountId === call.accountId); // the button is pressed in its page, for whichever call that shows
   if (action === 'answer' || action === 'open') {
     showWindow({ steal: true });
     if (appLock.isLocked()) {
       // Answered after unlocking, unless it stopped ringing meanwhile.
       const until = Date.now() + CALL_POPUP.timeoutMs;
-      callToAnswer = action === 'answer' ? call.accountId : null;
-      afterUnlock = () => send('call-action', { accountId: call.accountId, action: callToAnswer === call.accountId && Date.now() < until ? 'answer' : 'open' });
+      callToAnswer = action === 'answer' ? call : null;
+      afterUnlock = () => send('call-action', { accountId: call.accountId, action: callToAnswer === call && Date.now() < until ? 'answer' : 'open' });
       return;
     }
     send('call-action', { accountId: call.accountId, action });

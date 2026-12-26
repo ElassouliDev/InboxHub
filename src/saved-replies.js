@@ -13,7 +13,7 @@ Settings.addSection({
   build(body) {
     const { el } = Settings;
     const { MAX_REPLIES, MAX_TITLE, MAX_TEXT } = REPLIES;
-    body.append(el('p', 'set-intro', tr('Texts you use often, ready in every account. Press {shortcut} while you write a message, or right-click the message box and choose Insert Saved Reply. InboxHub never sends them by itself.', { shortcut: REPLY_KEYS })));
+    body.append(el('p', 'set-intro', tr('Texts you use often, ready in every account. Press {shortcut} while you write a message, or right-click the message box and choose {command}. InboxHub never sends them by itself.', { shortcut: REPLY_KEYS, command: tr('Insert Saved Reply') })));
     const list = el('ol', 'reply-list');
     const live = el('p', 'inbox-sr');
     live.setAttribute('role', 'status');
@@ -178,6 +178,7 @@ const repliesList = document.getElementById('replies-list');
 const repliesEmpty = document.getElementById('replies-empty');
 let replyPick = 0; // the highlighted line
 let replyKey = ''; // the Inbox reply box to put it in, '' for the account's page
+let replyPlace = 0; // which page that is: main.js's number for it
 
 function highlightReply(i, { scroll = true } = {}) {
   const rows = [...repliesList.children];
@@ -216,11 +217,12 @@ function renderReplies() {
   highlightReply(0);
 }
 
-function openReplies(key) {
+function openReplies(key, place) {
   if (repliesDlg.open) return highlightReply(replyPick + 1); // pressed again: the next one
   if (document.querySelector('dialog[open]')) return;
   const box = document.activeElement;
   replyKey = key || (box && box.closest('.inbox-reply') && box.dataset.focusKey) || '';
+  replyPlace = place;
   MenuUI.close();
   repliesInput.value = '';
   renderReplies();
@@ -256,7 +258,7 @@ function pickReply(index) {
     return;
   }
   views[activeId]?.focus(); // editors put the cursor back when they get the keyboard
-  window.api.insertReply(index);
+  window.api.insertReply(index, replyPlace);
 }
 
 // A button for the reply box in the Inbox.
@@ -287,4 +289,4 @@ repliesDlg.addEventListener('close', () => {
   if (document.activeElement === document.body && !isPageOpen()) views[activeId]?.focus();
 });
 document.getElementById('replies-edit').onclick = () => { repliesDlg.close(); manageReplies(); };
-window.api.on('saved-replies', (what) => (what === 'manage' ? manageReplies() : openReplies()));
+window.api.on('saved-replies', (what, place) => (what === 'manage' ? manageReplies() : openReplies('', place)));
