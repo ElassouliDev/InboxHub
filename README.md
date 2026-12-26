@@ -9,16 +9,13 @@ Each account runs in its own isolated web session, so logins never mix.
 
 ## Install
 
-Download the installer from [Releases](https://github.com/ElassouliDev/InboxHub/releases). Not every version has a file for both systems:
-
-- **Windows:** the [latest release](https://github.com/ElassouliDev/InboxHub/releases/latest).
-- **Mac:** the newest version with a Mac file is [1.14.0](https://github.com/ElassouliDev/InboxHub/releases/tag/v1.14.0). It is older than the Windows version, so some of what is described below isn't in it yet.
+Download the installer for Windows or Mac from the [latest release](https://github.com/ElassouliDev/InboxHub/releases/latest). If it has no file for your computer, look in the [earlier releases](https://github.com/ElassouliDev/InboxHub/releases).
 
 The installers are not signed with a paid Apple or Microsoft publisher certificate yet, so the first time you open them your computer warns that the app is from an unknown developer. This happens only once.
 
 **Mac**
 
-1. From a release that has them, download `InboxHub-<version>-arm64.dmg` for Apple silicon (M1 and newer) or `InboxHub-<version>-x64.dmg` for Intel Macs.
+1. Download `InboxHub-<version>-arm64.dmg` for Apple silicon (M1 and newer) or `InboxHub-<version>-x64.dmg` for Intel Macs.
 2. Open the `.dmg` and drag **InboxHub** into **Applications**.
 3. Open InboxHub. If macOS says it *"could not verify InboxHub is free of malware"*, click **Done**.
 4. Open **System Settings → Privacy & Security**, scroll down to *"InboxHub was blocked…"* and click **Open Anyway**. Enter your password, then click **Open**.
