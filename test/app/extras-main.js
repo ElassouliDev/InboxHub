@@ -1,6 +1,6 @@
 // Run by extras.test.js: the real app with stand-in sites, whose questions and
 // links are written down instead of shown. EXTRAS says which part to run.
-const { app, BrowserWindow, Menu, clipboard, dialog, session, shell, webContents } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session, shell, webContents } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -70,10 +70,10 @@ async function sites() {
   r.tab = await js(`document.querySelector('.tab[data-id=site]').title.split('  ')[0]`);
 
   // ---------- pretending, before anything is allowed ----------
-  const pretend = `for (const type of ['notify', 'inbox', 'call', 'message']) postMessage({ __chatMgr: { type, id: 1, title: 'Bank', body: 'Pay now' } }, '*'); 0`;
+  const pretend = `for (const type of ['notify', 'notify-reply-result', 'inbox', 'call', 'message']) postMessage({ __chatMgr: { type, id: 1, title: 'Bank', body: 'Pay now' } }, '*'); 0`;
   await run(pretend);
   await sleep(300);
-  r.pretended = [await js('inbox.all().length'), BrowserWindow.getAllWindows().length];
+  r.pretended = [await js('inbox.all().length'), BrowserWindow.getAllWindows().length, toApp.length];
 
   // ---------- questions ----------
   r.before = await run('Notification.permission');
@@ -101,6 +101,7 @@ async function sites() {
 
   await run(pretend);
   await until('the Inbox', () => js('inbox.all().length === 1'));
+  r.allowed = toApp;
 
   // ---------- links ----------
   await run(`location.href = 'https://elsewhere.co.uk/'; 0`);
@@ -153,8 +154,10 @@ async function sites() {
   r.suggested = await js(`[addService, addAddressField.hidden, addName.value]`);
   await js(`document.querySelector('.svc-card').click(); 0`);
   await type('shop.example:8443/chat');
-  await js(`addOk.click(); 0`);
+  await js(`addOk.click(); addOk.click(); setTimeout(() => addOk.click(), 60); 0`); // a double click adds one
   await until('the new account', () => js('accounts.length === 3 && !isPageOpen()'));
+  await sleep(300);
+  r.count = saved('accounts.json').length;
   const added = saved('accounts.json')[2];
   r.added = { ...added, id: undefined };
   const shop = await ready(added.id, 'shop.example:8443');
@@ -233,6 +236,42 @@ async function replies() {
   item.submenu.items[1].click();
   r.fromMenu = await until('the text', () => run('area.value'));
 
+  // ---------- another account comes on screen while the list is open ----------
+  const site = await ready('site', 'www.example.co.uk');
+  await run(`area.value = ''; area.focus(); 0`);
+  await site.executeJavaScript(`area.focus(); 0`, true);
+  press(chat, ';', 'control');
+  await until('the list', () => js('repliesDlg.open'));
+  await js(`activate('site'); 0`);
+  r.closed = await js('!repliesDlg.open');
+  clipboard.writeText('before');
+  await js(`pickReply(0); 0`); // chosen at that very moment
+  await sleep(500);
+  r.elsewhere = { chat: await run('area.value'), site: await site.executeJavaScript('area.value'), copied: await clipboard.readText() };
+  await js(`activate('chat'); 0`);
+
+  // ---------- a chat in a window of its own ----------
+  await run(`window.open('https://web.whatsapp.com/pop', 'p', 'width=400,height=300'); 0`);
+  const popup = await until('the window', () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/pop') && !w.webContents.isLoading()));
+  const inPopup = (code) => popup.webContents.executeJavaScript(code, true);
+  const { getFocusedWindow } = BrowserWindow;
+  BrowserWindow.getFocusedWindow = () => popup; // there is no window manager here
+  const click = (label) => Menu.getApplicationMenu().items.flatMap((i) => i.submenu.items).find((i) => i.label === label).click();
+  await inPopup(`area.focus(); 0`);
+  click('Insert Saved Reply\u2026');
+  await until('the list', () => js('repliesDlg.open'));
+  BrowserWindow.getFocusedWindow = () => win;
+  click('Insert Saved Reply\u2026'); // again: the next one
+  await sleep(500);
+  press(win.webContents, 'Enter');
+  await sleep(800);
+  r.popup = { popup: await inPopup('area.value'), chat: await run('area.value') };
+  BrowserWindow.getFocusedWindow = () => popup;
+  click('Close Window');
+  await sleep(300);
+  r.closeWindow = { popup: popup.isDestroyed(), main: win.isVisible() };
+  BrowserWindow.getFocusedWindow = getFocusedWindow;
+
   // ---------- the Inbox ----------
   await js(`inboxAdd(accounts[1], { id: 1, load: 'abcdefgh12', title: 'Sam', body: 'Hi?', tag: '', at: Date.now(), canReply: true }); openInbox(); 0`);
   await js(`inboxOpenReply(inbox.all()[0]); 0`);
@@ -246,7 +285,9 @@ async function replies() {
 
 const errors = [];
 process.on('unhandledRejection', (err) => errors.push(String(err && err.stack)));
+const toApp = []; // the notifications the window asked for
 app.whenReady().then(async () => {
+  ipcMain.on('notify:show', (_e, info) => toApp.push(info.title));
   win = await until('the window', () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html')));
   win.webContents.on('console-message', (e) => { if (e.level === 'error') errors.push(e.message); });
   await until('the accounts', () => js(`document.querySelectorAll('.tab.active').length`).catch(() => 0));

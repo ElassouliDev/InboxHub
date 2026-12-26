@@ -8,7 +8,7 @@
 // else: the menus, the tray, notifications and the call popup.
 //
 // The files on the disk are not encrypted. The lock screen says so in Settings.
-const { app, BrowserWindow, WebContentsView, ipcMain, powerMonitor, systemPreferences, webContents } = require('electron');
+const { app, BrowserWindow, WebContentsView, dialog, ipcMain, powerMonitor, systemPreferences, webContents } = require('electron');
 const path = require('path');
 const { cleanPin, hashPin, pinFits, addTry, waitLeft, idleVerdict, confirmsReset, guardMessages, MIN_PIN } = require('./lock-rules');
 
@@ -29,12 +29,24 @@ function createAppLock({
   let content = null; // the window's own view, while it is out of the window
   let hidden = []; // windows accounts opened, hidden while locked
   let dialogs = new AbortController(); // closes message boxes when the lock comes on
-  let waiting = []; // functions to call after unlocking
+  let waiting = []; // functions to call after unlocking, with true, or with false when it won't be the same app any more
   let resetting = false;
 
   const hasPin = () => Object.hasOwn(settings, 'appLock');
   const isLocked = () => locked;
   guardMessages(ipcMain, isLocked);
+
+  // Message boxes, also those of a page: Electron shows a page's alert() and
+  // confirm(), in any frame or window, with this same function. None opens while
+  // locked and the lock closes the open ones, both as if cancelled. The page
+  // isn't kept waiting for the PIN, because it stands still until it is answered.
+  const showBox = dialog.showMessageBox;
+  dialog.showMessageBox = (...args) => {
+    const options = args.pop();
+    if (locked) return Promise.resolve({ response: options.cancelId ?? 0, checkboxChecked: false });
+    const signal = options.signal ? AbortSignal.any([options.signal, dialogs.signal]) : dialogs.signal;
+    return showBox.call(dialog, ...args, { ...options, signal });
+  };
 
   function saveQuietly() {
     try {
@@ -169,7 +181,7 @@ function createAppLock({
     changed();
     const after = waiting;
     waiting = [];
-    after.forEach((fn) => fn());
+    after.forEach((fn) => fn(true));
   }
 
   // ---------- the PIN ----------
@@ -215,7 +227,9 @@ function createAppLock({
     resetting = true;
     try {
       hidden = [];
+      const dropped = waiting;
       waiting = [];
+      dropped.forEach((fn) => fn(false)); // they were about accounts that are going
       await removeAllAccounts();
       delete settings.appLock;
       delete settings.lockTries;
@@ -328,9 +342,9 @@ function createAppLock({
       swap();
       return locked ? new Promise((resolve) => screen.webContents.once('did-finish-load', resolve)) : null;
     },
-    // fn runs now, or after unlocking.
-    whenUnlocked: () => (locked ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve()),
-    dialogSignal: () => dialogs.signal,
+    // Resolves to true now or after unlocking, or to false when the PIN was
+    // forgotten and every account removed: then there is nothing to go on with.
+    whenUnlocked: () => (locked && !resetting ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve(!locked)),
   };
 }
 

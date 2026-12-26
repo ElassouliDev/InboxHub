@@ -8,6 +8,7 @@ const HOSTS = {
   telegram: 'web.telegram.org',
   whatsapp: 'web.whatsapp.com',
   messenger: 'www.messenger.com',
+  facebook: 'www.facebook.com',
   teams: 'teams.microsoft.com',
   slack: 'app.slack.com',
   discord: 'discord.com',
@@ -41,6 +42,22 @@ const CALLS = [
   ['slack', 'Ann Smith invited you to a huddle', ''],
   ['slack', 'Huddle invitation', 'Ann Smith'],
   ['discord', 'Ann', 'Incoming Call'],
+  // Wording of one service.
+  ['messenger', 'Friends', 'Ann is calling'],
+  ['messenger', 'Friends', 'Ann Smith started a video call'],
+  ['messenger', 'Ann started a call', ''],
+  ['messenger', 'Friends group', 'Ann is calling Friends group'],
+  ['messenger', 'Ann is calling Friends group', 'Messenger'],
+  ['messenger', 'Friends', 'Ann is calling the group'],
+  ['messenger', 'سارة', 'مكالمة واردة عبر الفيديو'],
+  ['facebook', 'Ann Smith is calling you on Messenger', ''],
+  ['facebook', 'Ann Smith', 'Ann is calling you on Messenger'],
+  ['teams', 'Project', 'Ann Smith is calling the group'],
+  ['slack', 'Ann started a huddle', ''],
+  ['slack', 'New message from ann.smith', 'ann.smith started a huddle'],
+  ['slack', '[Acme] in #general', 'Ann started a huddle in #general'],
+  ['slack', 'Huddle in #general', 'Ann invited you'],
+  ['whatsapp', 'سارة', 'مكالمة واردة عبر الفيديو'],
 ];
 
 const EVERYWHERE = Object.keys(HOSTS);
@@ -85,6 +102,29 @@ const MESSAGES = [
   ['Family', 'Ann: Bob is calling you'],
   ['Family', 'Bob is calling you'],
   ['العائلة', 'سارة: مكالمة صوتية واردة'],
+  // Typed messages that look like the wording of one service.
+  ['Ann', 'Mum is calling'],
+  ['Ann', 'my boss is calling'],
+  ['Ann', 'Is Bob is calling?'],
+  ['Ann', 'She is calling the group'],
+  ['Ann', 'Bob is calling the office'],
+  ['Ann', 'Bob is calling the group?'],
+  ['Friends', 'Ann: Bob is calling the group'],
+  ['Ann', 'I started a video call'],
+  ['Ann', 'They just started a call'],
+  ['Ann', 'Bob started a video call about the rent'],
+  ['Family', 'Ann: Bob started a video call'],
+  ['Ann', 'Mum is calling you on Messenger'],
+  ['Ann', 'who started a huddle'],
+  ['New message from Ann', 'Bob started a huddle'],
+  ['[Acme] in #general', 'Ann: Bob started a huddle'],
+  ['Huddle in #general', 'Ann: see you there'],
+  ['Ann', 'Ann invited you'],
+  ['سارة', 'وصلتني مكالمة واردة عبر الفيديو'],
+  ['سارة', 'مكالمة واردة عبر الفيديو؟'],
+  // A log entry or a typed word: nothing tells it from a ringing call.
+  ['Ann', 'Voice call'],
+  ['Ann', 'Video call'],
   // Names that contain the words.
   ['London Calling', 'See you tonight'],
   ['Jesus is calling', 'Service starts at 10'],
@@ -110,11 +150,19 @@ test('messages and finished calls are not calls', () => {
 });
 
 test('Telegram never goes by the text, which is a chat message', () => {
-  for (const body of ['Incoming call', 'Incoming voice call', 'Ann is calling you', 'is calling you', 'مكالمة صوتية واردة', 'يتصل بك']) {
+  for (const body of ['Incoming call', 'Incoming voice call', 'Ann is calling you', 'is calling you', 'مكالمة صوتية واردة', 'يتصل بك', 'Ann is calling', 'Ann is calling the group', 'Ann started a video call',
+    'Ann started a huddle', 'مكالمة واردة عبر الفيديو']) {
     assert.equal(isCall('telegram', 'Ann', body, '9071'), false, body);
   }
   assert.equal(isCall('telegram', 'Ann is calling you', 'hi', '9071'), false);
   assert.equal(isCall('telegram', 'Missed Call', 'Ann', 'call_1'), false);
+});
+
+test('the wording of one service means nothing on another', () => {
+  for (const [service, title, body] of [
+    ['whatsapp', 'Friends', 'Ann is calling'], ['whatsapp', 'Friends', 'Ann started a video call'], ['slack', 'Friends', 'Ann is calling the group'],
+    ['messenger', 'Friends', 'Ann started a huddle'], ['discord', 'سارة', 'مكالمة واردة عبر الفيديو'], ['teams', 'Friends', 'Ann is calling'],
+  ]) assert.equal(isCall(service, title, body), false, `${service}: ${title} / ${body}`);
 });
 
 test('works without options', () => {
@@ -143,6 +191,40 @@ test('service worker notifications follow the same rule', async () => {
   assert.deepEqual(page.types(), ['message']);
   await worker.showNotification('Ann', { body: 'Incoming voice call' });
   assert.deepEqual(page.types(), ['message', 'call']);
+});
+
+test('the app shows a service worker notification, once and only when allowed', async () => {
+  const page = openPage('web.whatsapp.com');
+  const worker = new page.window.ServiceWorkerRegistration();
+  await worker.showNotification('Ann', { body: 'hello' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(page.shown, []); // Electron would drop it
+  assert.equal(page.posted('message').length, 1);
+  assert.deepEqual(page.posted('notify').map((n) => [n.title, n.body, n.canReply]), [['Ann', 'hello', false]]);
+  assert.deepEqual(page.posted('inbox').map((n) => [n.id, n.canReply]), [[0, false]]);
+  page.hostSays({ muted: true });
+  await worker.showNotification('Ann', { body: 'quiet' });
+  page.hostSays({ muted: false });
+  page.window.Notification.__proto__.permission = 'denied';
+  await worker.showNotification('Ann', { body: 'not allowed' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(page.posted('notify').length, 1);
+  assert.deepEqual(page.posted('inbox').map((n) => n.body), ['hello', 'quiet']);
+  assert.equal(page.posted('message').length, 1);
+  assert.equal(page.shown.length, 1); // left to the browser, which refuses it
+});
+
+test('each call ends by its own number', () => {
+  const page = openPage('web.whatsapp.com');
+  const ring = (who) => new page.window.Notification(who, { body: 'Incoming voice call' });
+  const first = ring('Ann');
+  const second = ring('Ann');
+  first.close();
+  assert.equal(page.window.__chatMgrInCall(), true); // the newer one still rings
+  second.close();
+  assert.equal(page.window.__chatMgrInCall(), false);
+  assert.deepEqual(page.posted('call').map((c) => c.id), [1, 2]);
+  assert.deepEqual(page.posted('call-ended').map((c) => c.id), [1, 2]);
 });
 
 test('the page ignores what other windows post to it', () => {

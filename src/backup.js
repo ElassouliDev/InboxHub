@@ -26,13 +26,20 @@ const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 // A name on one line, without invisible control characters, at a sane length.
 const cleanName = (v) => (typeof v === 'string' ? [...v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()].slice(0, MAX_NAME).join('').trim() : '');
 
+// A website's address without what comes after ? or #: that can be a personal
+// link, which opens the account for whoever has it.
+function plainAddress(v) {
+  const { url } = readAddress(v);
+  return url && url.replace(/[?#].*$/, '');
+}
+
 // An account's own options, besides its name and service. Each function gets
 // the stored value (and the account and time) and returns what to keep, or
 // undefined for nothing. A new per-account option is one line here.
 const ACCOUNT_OPTIONS = {
   // The address of an "Other website" account. What that site may use is not
   // here on purpose: it is asked again on every computer.
-  url: (v, { account }) => (isCustom(account) ? readAddress(v).url : undefined),
+  url: (v, { account }) => (isCustom(account) ? plainAddress(v) : undefined),
   color: (v, { account }) => (/^#[0-9a-f]{6}$/i.test(v) ? v : serviceFor(account).color),
   group: (v) => cleanName(v) || undefined,
   sleep: (v) => (v === true ? true : undefined),
@@ -116,7 +123,7 @@ function readBackup(text, now) {
 // website) and name. Counted, because two accounts may share both: a backup with two
 // "WhatsApp" restores two, and restoring it again adds none.
 function planRestore(backup, current) {
-  const key = (a) => `${a.service}\n${(isCustom(a) && readAddress(a.url).url) || ''}\n${cleanName(a.name)}`;
+  const key = (a) => `${a.service}\n${(isCustom(a) && plainAddress(a.url)) || ''}\n${cleanName(a.name)}`;
   const have = new Map();
   current.forEach((a) => have.set(key(a), (have.get(key(a)) || 0) + 1));
   const add = [];

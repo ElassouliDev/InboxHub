@@ -30,6 +30,7 @@ function openPage(hostname) {
     addEventListener: (type, fn) => type === 'message' && listeners.push(fn),
     postMessage: (data) => posted.push(data.__chatMgr),
     Notification: class extends EventTarget {
+      static permission = 'granted';
       constructor(title, opts) { super(); shown.push({ title, ...opts }); }
       close() {}
     },

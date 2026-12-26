@@ -121,6 +121,23 @@ test('app lock', { timeout: 150000, skip: process.platform === 'darwin' && 'uses
     assert.equal(again.wrongWord.ok, false);
     assert.equal(again.accountsBefore, 2);
     assert.equal(again.replyBefore, true);
-    assert.deepEqual(again.reset, { replies: 0, accounts: [], backup: [], pin: false, locked: false, webviews: 0, login: null });
+    assert.deepEqual(again.reset, { boxes: [], replies: 0, accounts: [], backup: [], pin: false, locked: false, webviews: 0, login: null });
   });
+});
+
+test('calls, notifications and message boxes of the pages', { timeout: 60000, skip: process.platform === 'darwin' && 'uses the menus of Windows and Linux' }, async (t) => {
+  const dir = tempFolder(t);
+  fs.mkdirSync(path.join(dir, 'data'));
+  fs.writeFileSync(path.join(dir, 'data', 'accounts.json'), JSON.stringify(ACCOUNTS));
+  const r = await start(t, dir, 'pages');
+  // Bob rings too, stops; Ann's notification is replaced; Bob rings, Ann stops; Bob stops.
+  assert.deepEqual(r.calls, ['Bob', 'Ann', 'Ann', 'Bob', null]);
+  assert.deepEqual(r.worker, [['from the worker', false]]);
+  assert.deepEqual(r.boxesClosed, [false, false]);
+  assert.deepEqual(r.boxesLocked, [false, false, false]);
+  assert.equal(r.boxesShown, 2); // only those from before
+  const [mine, other] = r.buttons.dark ? [['#111b21', '#202c33'], '#f0f2f5'] : [['#f0f2f5', '#ffffff'], '#111b21'];
+  assert.deepEqual(r.buttons.seen, [mine[0], other, mine[1]]); // the lock screen's, also in the other theme, then the title bar's
+  assert.equal(r.beforeRemoval, 'Ann');
+  assert.deepEqual(r.removed, { popup: null, note: 'About to go', closed: true });
 });
