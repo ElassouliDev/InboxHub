@@ -580,7 +580,7 @@
     'Checking': 'تحقق',
     'Paused': 'متوقف',
     'Restart': 'إعادة تشغيل',
-    'Retry': 'إعادة المحاولة',
+    'Retry': 'إعادة',
     'Pause download': 'إيقاف التنزيل مؤقتًا',
     'Resume download': 'متابعة التنزيل',
     'Skip this version': 'تخطي هذا الإصدار',
