@@ -15,21 +15,20 @@ const wakingEls = {}; // id -> the "Waking up" notice over the page
 let wakeTimer = null;
 let sleepExplained = false; // what sleeping means has been said once (settings.json)
 
-// What sleep-check.js found, as the end of "This account ...".
+// What sleep-check.js found.
 const BUSY_TEXT = {
-  ringing: 'has a call coming in',
-  call: 'is in a call, or using the microphone, the camera or screen sharing',
-  audio: 'is playing sound',
-  window: 'has a window of its own open',
-  transfer: 'is sending or downloading a file',
-  'sign-in': 'is signing in',
-  text: 'has text that hasn\u2019t been sent, which may be lost',
-  loading: 'is still loading',
-  unknown: 'isn\u2019t responding, so it may be in the middle of something',
+  ringing: trKey('This account has a call coming in.'),
+  call: trKey('This account is in a call, or using the microphone, the camera or screen sharing.'),
+  audio: trKey('This account is playing sound.'),
+  window: trKey('This account has a window of its own open.'),
+  transfer: trKey('This account is sending or downloading a file.'),
+  'sign-in': trKey('This account is signing in.'),
+  text: trKey('This account has text that hasn\u2019t been sent, which may be lost.'),
+  loading: trKey('This account is still loading.'),
+  unknown: trKey('This account isn\u2019t responding, so it may be in the middle of something.'),
 };
 
-const SLEEP_NOTE = 'While it sleeps, it can\u2019t receive messages or calls, and you get no notifications from it. '
-  + 'You stay signed in, and it loads again when you open it.';
+const SLEEP_NOTE = trKey('While it sleeps, it can\u2019t receive messages or calls, and you get no notifications from it. You stay signed in, and it loads again when you open it.');
 
 // ---------- going to sleep ----------
 function unloadView(id) {
@@ -86,7 +85,7 @@ function showWaking(acc) {
   moon.className = 'waking-moon';
   moon.innerHTML = MOON; // static SVG defined above
   const text = document.createElement('p');
-  text.textContent = `Waking up ${acc.name}\u2026`;
+  text.textContent = tr('Waking up {name}\u2026', { name: acc.name });
   el.append(moon, text);
   viewsEl.appendChild(el);
   wakingEls[acc.id] = el;
@@ -156,7 +155,7 @@ function forgetSleep(id) {
 
 // ---------- the account's right-click menu ----------
 async function explainSleep(title, text, okLabel) {
-  if (!(await ask({ title, text: `${text}\n\n${SLEEP_NOTE}`, okLabel }))) return false;
+  if (!(await ask({ title, text: `${text}\n\n${tr(SLEEP_NOTE)}`, okLabel }))) return false;
   sleepExplained = true;
   window.api.sleepExplained();
   return true;
@@ -164,10 +163,10 @@ async function explainSleep(title, text, okLabel) {
 
 async function setSleep(acc, on) {
   if (on && !sleepExplained) {
-    const text = `After ${SLEEP_AFTER_MS / 60000} minutes without being opened, its page is unloaded to free memory.`;
-    if (!(await explainSleep(`Let \u201c${acc.name}\u201d sleep when not used?`, text, 'Turn on'))) return;
+    const text = tr('After {n} minutes without being opened, its page is unloaded to free memory.', { n: SLEEP_AFTER_MS / 60000 });
+    if (!(await explainSleep(tr('Let \u201c{name}\u201d sleep when not used?', { name: acc.name }), text, tr('Turn on')))) return;
   } else if (on) {
-    toast(`\u201c${acc.name}\u201d will sleep when not used. It can\u2019t receive messages or calls while it sleeps.`);
+    toast(tr('\u201c{name}\u201d will sleep when not used. It can\u2019t receive messages or calls while it sleeps.', { name: acc.name }));
   }
   if (on) acc.sleep = true;
   else delete acc.sleep;
@@ -178,14 +177,14 @@ async function setSleep(acc, on) {
 
 async function sleepNow(acc) {
   const { id } = acc;
-  if (!sleepExplained && !(await explainSleep(`Put \u201c${acc.name}\u201d to sleep?`, 'Its page is unloaded to free memory.', 'Put to sleep'))) return;
+  if (!sleepExplained && !(await explainSleep(tr('Put \u201c{name}\u201d to sleep?', { name: acc.name }), tr('Its page is unloaded to free memory.'), tr('Put to sleep')))) return;
   if (!views[id]) return;
   const busy = loadProblem[id] ? [] : await window.api.busyWith(id);
   if (busy.length) {
     const res = await ask({
-      title: `Put \u201c${acc.name}\u201d to sleep anyway?`,
-      text: `This account ${BUSY_TEXT[busy[0]] || BUSY_TEXT.unknown}.`,
-      okLabel: 'Put to sleep',
+      title: tr('Put \u201c{name}\u201d to sleep anyway?', { name: acc.name }),
+      text: tr(BUSY_TEXT[busy[0]] || BUSY_TEXT.unknown),
+      okLabel: tr('Put to sleep'),
       danger: true,
     });
     if (!res) return;
@@ -203,11 +202,11 @@ async function sleepNow(acc) {
 }
 
 function sleepMenuItems(acc) {
-  const items = [{ label: 'Sleep when not used', type: 'checkbox', checked: acc.sleep === true, run: () => setSleep(acc, !acc.sleep) }];
+  const items = [{ label: tr('Sleep when not used'), type: 'checkbox', checked: acc.sleep === true, run: () => setSleep(acc, !acc.sleep) }];
   if (asleep.has(acc.id)) {
-    items.push({ label: 'Wake up', icon: 'wake', run: () => { lastUsed[acc.id] = Date.now(); wakeView(acc.id); } });
+    items.push({ label: tr('Wake up'), icon: 'wake', run: () => { lastUsed[acc.id] = Date.now(); wakeView(acc.id); } });
   } else if (accounts.length > 1) {
-    items.push({ label: 'Put to sleep now', icon: 'sleep', run: () => sleepNow(acc) });
+    items.push({ label: tr('Put to sleep now'), icon: 'sleep', run: () => sleepNow(acc) });
   }
   return items;
 }

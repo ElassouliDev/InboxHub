@@ -8,18 +8,21 @@ const workHoursOf = (acc) => Quiet.hoursState(acc, workHours, Date.now());
 function whenText(ms) {
   const t = new Date(ms);
   const now = new Date();
-  const time = t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  if (t.toDateString() === now.toDateString()) return time;
+  const time = { hour: '2-digit', minute: '2-digit' };
+  if (t.toDateString() === now.toDateString()) return t.toLocaleTimeString(I18N.locale, time);
   const nextWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
   const day = t < nextWeek ? { weekday: 'short' } : { weekday: 'short', day: 'numeric', month: 'short' };
-  return `${t.toLocaleDateString([], day)} ${time}`;
+  return `${t.toLocaleDateString(I18N.locale, day)} ${t.toLocaleTimeString(I18N.locale, time)}`;
 }
-const untilText = (until) => (until === null ? 'until you change the work hours' : `until ${whenText(until)}`);
 
 function workHoursNote({ quiet, turnedOn, until }) {
-  if (quiet) return `Quiet ${untilText(until)}`;
-  return turnedOn ? `Notifications on ${untilText(until)}` : '';
+  const time = until === null ? '' : whenText(until);
+  if (quiet) return time ? tr('Quiet until {time}', { time }) : tr('Quiet until you change the work hours');
+  if (!turnedOn) return '';
+  return time ? tr('Notifications on until {time}', { time }) : tr('Notifications on until you change the work hours');
 }
+// A note after something else on the same line.
+const afterColon = (note) => `${note.charAt(0).toLowerCase()}${note.slice(1)}`;
 
 // All accounts in one line, for the menus, the tray and the Settings page.
 // action: what can be done about it, 'on' (until the next period) or 'follow'.
@@ -29,8 +32,8 @@ function workHoursStatus() {
   const shown = quiet.length ? quiet : states.filter((s) => s.turnedOn);
   if (!shown.length) return null;
   const sameTime = shown.every((s) => s.until === shown[0].until);
-  let note = sameTime ? workHoursNote(shown[0]) : quiet.length ? 'Quiet outside work hours' : 'Notifications on until the next work period';
-  if (shown.length < states.length) note = `${shown.length} of ${states.length} accounts: ${note.charAt(0).toLowerCase()}${note.slice(1)}`;
+  let note = sameTime ? workHoursNote(shown[0]) : quiet.length ? tr('Quiet outside work hours') : tr('Notifications on until the next work period');
+  if (shown.length < states.length) note = tr('{n} of {total} accounts: {note}', { n: shown.length, total: states.length, note: afterColon(note) });
   return { note, action: quiet.length ? 'on' : 'follow' };
 }
 
@@ -56,7 +59,7 @@ async function turnOnAccountUntilWork(acc, on) {
   else delete acc.hoursOnSince;
   renderTabs();
   const note = workHoursNote(workHoursOf(acc));
-  if (note) toast(`${acc.name}: ${note.charAt(0).toLowerCase()}${note.slice(1)}.`);
+  if (note) toast(tr('{name}: {note}.', { name: acc.name, note: afterColon(note) }));
   await persist();
 }
 
@@ -66,8 +69,8 @@ function workHoursMenu(acc) {
   const text = workHoursNote(state);
   if (!text) return [];
   const note = { label: text, enabled: false };
-  if (state.quiet) return [note, { label: 'Turn on until next work period', icon: 'unmute', run: () => turnOnAccountUntilWork(acc, true) }];
-  return acc.hoursOnSince ? [note, { label: 'Follow work hours again', icon: 'mute', run: () => turnOnAccountUntilWork(acc, false) }] : [note];
+  if (state.quiet) return [note, { label: tr('Turn on until next work period'), icon: 'unmute', run: () => turnOnAccountUntilWork(acc, true) }];
+  return acc.hoursOnSince ? [note, { label: tr('Follow work hours again'), icon: 'mute', run: () => turnOnAccountUntilWork(acc, false) }] : [note];
 }
 
 // Work hours start and end by themselves. Looking at the clock every few
@@ -93,18 +96,18 @@ window.api.on('settings', (view) => {
 
 // ---------- on the Settings page ----------
 // The week starts, and the weekend falls, where the computer's region has them.
-const WEEK = (() => {
+const week = () => {
   let info = {};
   try {
-    const locale = new Intl.Locale(navigator.language);
+    const locale = new Intl.Locale(I18N.locale);
     info = (locale.getWeekInfo ? locale.getWeekInfo() : locale.weekInfo) || {};
   } catch {}
   const first = (info.firstDay || 1) % 7;
   const weekend = (info.weekend || [6, 7]).map((d) => d % 7);
   const days = [0, 1, 2, 3, 4, 5, 6].map((i) => (first + i) % 7);
   return { days, workdays: days.filter((d) => !weekend.includes(d)).sort() };
-})();
-const dayName = (d, weekday) => new Date(2024, 0, 7 + d).toLocaleDateString([], { weekday }); // 7 January 2024 was a Sunday
+};
+const dayName = (d, weekday) => new Date(2024, 0, 7 + d).toLocaleDateString(I18N.locale, { weekday }); // 7 January 2024 was a Sunday
 
 // The days and times of one schedule. forWhom is read out with each control.
 function hoursEditor(forWhom, onChange) {
@@ -115,8 +118,8 @@ function hoursEditor(forWhom, onChange) {
 
   const days = el('div', 'hours-days');
   days.setAttribute('role', 'group');
-  days.setAttribute('aria-label', `Work days for ${forWhom}`);
-  const dayButtons = WEEK.days.map((d) => {
+  days.setAttribute('aria-label', tr('Work days for {name}', { name: forWhom }));
+  const dayButtons = week().days.map((d) => {
     const b = el('button', 'hours-day', dayName(d, 'short'));
     b.type = 'button';
     b.setAttribute('aria-label', dayName(d, 'long'));
@@ -130,7 +133,7 @@ function hoursEditor(forWhom, onChange) {
     const label = el('label', '', text);
     const input = el('input');
     input.type = 'time';
-    input.setAttribute('aria-label', `${text} (${forWhom})`);
+    input.setAttribute('aria-label', tr('{label} ({name})', { label: text, name: forWhom }));
     input.onchange = () => { if (input.value) change({ [key]: input.value }); };
     // Left half filled in: show the time that still applies.
     input.onblur = () => { input.value = shown[key]; };
@@ -138,8 +141,8 @@ function hoursEditor(forWhom, onChange) {
     times.append(label);
     return input;
   };
-  const from = timeInput('from', 'From');
-  const to = timeInput('to', 'To');
+  const from = timeInput('from', tr('From'));
+  const to = timeInput('to', tr('To'));
   const note = el('span', 'hours-note');
   note.setAttribute('role', 'status');
   times.append(note);
@@ -153,9 +156,9 @@ function hoursEditor(forWhom, onChange) {
       // Only when it differs, or typing a time would start over at every digit.
       if (from.value !== schedule.from) from.value = schedule.from;
       if (to.value !== schedule.to) to.value = schedule.to;
-      const text = !schedule.days.length ? 'No days chosen, so it is always quiet.'
-        : schedule.from === schedule.to ? 'A full day, until the same time the next day.'
-        : schedule.to < schedule.from ? 'Ends the next day.' : '';
+      const text = !schedule.days.length ? tr('No days chosen, so it is always quiet.')
+        : schedule.from === schedule.to ? tr('A full day, until the same time the next day.')
+        : schedule.to < schedule.from ? tr('Ends the next day.') : '';
       if (note.textContent !== text) note.textContent = text;
     },
   };
@@ -168,9 +171,9 @@ function buildWorkHours(body) {
   const onBox = Settings.switchBox((on) => {
     // Turned on for the first time: start from this region's usual work week.
     const untouched = JSON.stringify({ ...workHours.all, on: false }) === JSON.stringify(Quiet.defaultHours());
-    change({ all: { ...workHours.all, ...(on && untouched ? { days: WEEK.workdays } : {}), on } });
+    change({ all: { ...workHours.all, ...(on && untouched ? { days: week().workdays } : {}), on } });
   });
-  const editor = hoursEditor('all accounts', (all) => change({ all }));
+  const editor = hoursEditor(tr('all accounts'), (all) => change({ all }));
   const status = el('div', 'hours-status');
   const statusText = el('span');
   statusText.setAttribute('role', 'status');
@@ -182,8 +185,8 @@ function buildWorkHours(body) {
   const groups = el('div', 'hours-groups');
   body.append(
     Settings.row({
-      label: 'Work hours',
-      hint: 'Notifications are on during these hours and quiet the rest of the time. Calls always come through.',
+      label: tr('Work hours'),
+      hint: tr('Notifications are on during these hours and quiet the rest of the time. Calls always come through.'),
       control: onBox,
     }),
     editor.box, status, groups,
@@ -193,9 +196,9 @@ function buildWorkHours(body) {
   let groupRows = [];
   let shownGroups = '';
   function buildGroups(names) {
-    const title = el('h3', '', 'Hours for a group');
+    const title = el('h3', '', tr('Hours for a group'));
     if (!names.length) {
-      groups.replaceChildren(title, el('p', 'set-hint', 'A group can have hours of its own. To make one, right-click an account in the sidebar and choose \u201cGroup\u201d, then \u201cNew group\u2026\u201d.'));
+      groups.replaceChildren(title, el('p', 'set-hint', tr('A group can have hours of its own. To make one, right-click an account in the sidebar and choose \u201c{group}\u201d, then \u201c{newGroup}\u201d.', { group: tr('Group'), newGroup: tr('New group\u2026') })));
       groupRows = [];
       return;
     }
@@ -205,7 +208,7 @@ function buildWorkHours(body) {
         change({ groups: schedule ? [...others, { group: name, ...schedule }] : others });
       };
       const pick = el('select');
-      [['same', 'Same as all accounts'], ['own', 'Its own hours'], ['always', 'Always on']].forEach(([value, text]) => {
+      [['same', tr('Same as all accounts')], ['own', tr('Its own hours')], ['always', tr('Always on')]].forEach(([value, text]) => {
         const option = el('option', '', text);
         option.value = value;
         pick.append(option);
@@ -240,7 +243,7 @@ function buildWorkHours(body) {
     status.hidden = !now;
     if (now) {
       if (statusText.textContent !== `${now.note}.`) statusText.textContent = `${now.note}.`;
-      statusButton.textContent = now.action === 'on' ? 'Turn on until next work period' : 'Follow work hours again';
+      statusButton.textContent = now.action === 'on' ? tr('Turn on until next work period') : tr('Follow work hours again');
     }
     groupRows.forEach((r) => r.show());
   });

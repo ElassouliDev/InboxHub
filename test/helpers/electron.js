@@ -9,9 +9,16 @@ const electronPath = require('electron');
 
 const ROOT = path.join(__dirname, '..', '..');
 
+const running = new Map(); // app -> its folder
+
 function tempFolder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inboxhub-app-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  // Node runs these in the order they were added, so this one comes before the
+  // app's own: an app still writing here would make the delete fail.
+  t.after(async () => {
+    for (const [app, folder] of running) if (folder === dir) await app.stop();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
   return dir;
 }
 
@@ -40,6 +47,8 @@ function startElectron(t, args, { dir }) {
     clearTimeout(force);
   };
   child.exited = exited;
+  running.set(child, dir);
+  exited.then(() => running.delete(child));
   t.after(child.stop);
   return child;
 }

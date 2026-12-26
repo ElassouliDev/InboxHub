@@ -47,14 +47,14 @@ function switcherRow(acc, i) {
   name.append(text);
   const about = document.createElement('span');
   about.className = 'switcher-about';
-  about.textContent = [serviceName(acc), acc.group].filter(Boolean).join(' \u00b7 ');
+  about.textContent = [serviceName(acc), acc.group].filter(Boolean).map(isolate).join(' \u00b7 ');
   label.append(name, about);
   row.append(avatar, label);
 
   if (acc.id === activeId && !isPageOpen()) {
     const open = document.createElement('span');
     open.className = 'switcher-open';
-    open.textContent = 'Open now';
+    open.textContent = tr('Open now');
     row.append(open);
   }
   if (asleep.has(acc.id)) row.append(switcherMark('asleep', MOON));
@@ -67,9 +67,9 @@ function switcherRow(acc, i) {
 
   row.setAttribute('aria-label', [
     acc.name, serviceName(acc), acc.group,
-    n > 0 ? `${n} unread` : n < 0 ? 'unread' : '',
-    muted ? 'muted' : '', asleep.has(acc.id) ? 'asleep' : '', acc.id === activeId ? 'open now' : '',
-  ].filter(Boolean).join(', '));
+    n > 0 ? tr('{n} unread', { n }) : n < 0 ? tr('unread') : '',
+    muted ? tr('muted') : '', asleep.has(acc.id) ? tr('asleep') : '', acc.id === activeId ? tr('open now') : '',
+  ].filter(Boolean).join(tr(', ')));
   row.onclick = () => pickAccount(acc.id);
   row.onmousemove = () => highlight(i, { scroll: false });
   return row;

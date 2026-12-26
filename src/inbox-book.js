@@ -5,6 +5,8 @@
 // it still holds its notification. `id` and `load` say which one. Pages number
 // notifications from 1 on every load, so both must match (webview-preload.js).
 (function () {
+  const I18N = typeof module !== 'undefined' && module.exports ? require('./i18n') : window.I18N;
+  const { tr } = I18N;
   const MAX_ENTRIES = 500;
   const MAX_TITLE = 200;
   const MAX_BODY = 1000;
@@ -156,23 +158,23 @@
     const midnight = (t) => new Date(new Date(t).setHours(0, 0, 0, 0)).getTime();
     return Math.round((midnight(now) - midnight(at)) / 86400000); // rounded: days with a clock change are 23 or 25 hours
   };
-  const clock = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const clock = (at) => new Date(at).toLocaleTimeString(I18N.locale, { hour: '2-digit', minute: '2-digit' });
 
   function dayLabel(at, now) {
     const d = daysAgo(at, now);
-    if (d <= 0) return 'Today';
-    if (d === 1) return 'Yesterday';
-    return new Date(at).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+    if (d <= 0) return tr('Today');
+    if (d === 1) return tr('Yesterday');
+    return new Date(at).toLocaleDateString(I18N.locale, { weekday: 'long', day: 'numeric', month: 'long' });
   }
 
   function relativeTime(at, now) {
     const mins = Math.floor((now - at) / 60000);
-    if (mins < 1) return 'Just now';
-    if (mins < 60) return `${mins} min ago`;
+    if (mins < 1) return tr('Just now');
+    if (mins < 60) return tr('{n} min ago', { n: mins });
     const d = daysAgo(at, now);
-    if (d <= 0) return `${Math.floor(mins / 60)} h ago`;
-    if (d === 1) return `Yesterday ${clock(at)}`;
-    return `${new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' })} ${clock(at)}`;
+    if (d <= 0) return tr('{n} h ago', { n: Math.floor(mins / 60) });
+    if (d === 1) return tr('Yesterday {time}', { time: clock(at) });
+    return `${new Date(at).toLocaleDateString(I18N.locale, { day: 'numeric', month: 'short' })} ${clock(at)}`;
   }
 
   const api = { createBook, groupByChat, dayLabel, relativeTime, isSmallPng, MAX_ENTRIES };

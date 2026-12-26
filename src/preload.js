@@ -1,5 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+contextBridge.exposeInMainWorld('appLanguage', ipcRenderer.sendSync('language:get')); // for i18n.js
+
 contextBridge.exposeInMainWorld('api', {
   platform: process.platform,
   load: () => ipcRenderer.invoke('accounts:load'),
@@ -49,7 +51,7 @@ contextBridge.exposeInMainWorld('api', {
       'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-state', 'update-note',
       'mute-all', 'shake-on-message', 'notify-click', 'notify-reply', 'app-menu', 'focus-menu-bar', 'full-screen',
       'settings', 'open-settings', 'work-hours-on', 'recheck-work-hours', 'show-inbox', 'find', 'switcher', 'switch-by', 'unlocked',
-      'saved-replies', 'site-notify',
+      'saved-replies', 'site-notify', 'language',
     ];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },

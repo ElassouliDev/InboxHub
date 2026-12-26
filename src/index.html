@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
-  <title>InboxHub</title>
+  <title translate="no">InboxHub</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="settings.css" />
   <link rel="stylesheet" href="inbox.css" />
@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="custom-sites.css" />
   <link rel="stylesheet" href="saved-replies.css" />
   <link rel="stylesheet" href="privacy.css" />
+  <link rel="stylesheet" href="arabic.css" />
 </head>
 <body>
   <!-- title bar: the menus are filled in by titlebar.js, the system draws the window buttons -->
@@ -23,7 +24,7 @@
     </div>
     <div class="tb-account">
       <span id="tb-dot" hidden></span>
-      <span id="tb-name">InboxHub</span>
+      <span id="tb-name" translate="no">InboxHub</span>
       <span id="tb-detail"></span>
     </div>
     <div class="tb-end"></div>
@@ -75,7 +76,7 @@
         <div class="add-fields">
           <label id="add-address-field" class="add-field" hidden>
             <span>Website address</span>
-            <input id="add-address" type="text" inputmode="url" dir="ltr" placeholder="chat.example.com" maxlength="2000"
+            <input id="add-address" translate="no" type="text" inputmode="url" dir="ltr" placeholder="chat.example.com" maxlength="2000"
               aria-describedby="add-site-note" autocomplete="off" autocapitalize="off" spellcheck="false" />
           </label>
           <label class="add-field">
@@ -180,7 +181,7 @@
     <header class="help-head">
       <img src="assets/icon.png" alt="" width="52" height="52" />
       <div>
-        <h3>InboxHub</h3>
+        <h3 translate="no">InboxHub</h3>
         <p class="help-version"><span id="help-version"></span> <button type="button" id="help-updates" class="link-btn">Check for updates</button></p>
       </div>
       <button type="button" id="help-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
@@ -190,25 +191,39 @@
         <h4>Getting started</h4>
         <ul>
           <li><b>Add an account:</b> click <b>+</b> (⌘N on Mac, Ctrl+N on Windows), pick a service and sign in on its page.</li>
-          <li><b>Switch accounts:</b> click an icon, or press ⌘1–9 / Ctrl+1–9.</li>
+          <li><b>Switch accounts:</b> click an icon, or press ⌘1–9 / Ctrl+1–9. Ctrl+Tab goes to the next account.</li>
+          <li><b>Find an account:</b> press ⌘P / Ctrl+P and type a part of its name. ⌘K / Ctrl+K works too, unless the open page uses it.</li>
           <li><b>Account options:</b> right-click an icon to reload it, rename it, change its colour, mute it, group it, move it or remove it.</li>
           <li><b>Reorder:</b> drag icons up or down.</li>
+          <li><b>Menus:</b> on Windows they are at the top of the window; press Alt or F10 to reach them from the keyboard. On a Mac they are in the menu bar.</li>
+          <li><b>Settings:</b> click the gear at the bottom of the sidebar (⌘, / Ctrl+,).</li>
+          <li><b>Language:</b> InboxHub is in English and Arabic. It follows your computer's language unless you choose one in Settings. The chat sites keep their own language.</li>
         </ul>
       </section>
       <section>
         <h4>Notifications</h4>
         <ul>
-          <li><b>New messages:</b> the account's icon shakes. When you're in another app, the Dock icon bounces (Mac) or the taskbar button flashes (Windows). Turn this off with <b>Accounts → Shake on New Messages</b>.</li>
-          <li><b>Mute everything:</b> click the bell at the bottom of the sidebar, or choose <b>Accounts → Mute All Notifications</b> (⌘⇧M / Ctrl+Shift+M) or the tray menu. Click again to turn notifications back on. Calls still come through.</li>
-          <li><b>Reply without opening the app:</b> WhatsApp, Telegram, Messenger, Slack, Teams and Discord messages show a <b>Reply</b> box in the notification. Type your answer there and it's sent in that chat. Click the notification to open the chat instead.</li>
-          <li><b>Inbox:</b> click the tray at the top of the sidebar, or press ⌘⇧J / Ctrl+Shift+J, to see recent messages from all your accounts in one list. Click one to open it, or reply right there. Messages from muted accounts are listed too, silently. The list is emptied when you quit.</li>
+          <li><b>New messages:</b> the account's icon shakes. When you're in another app, the Dock icon bounces (Mac) or the taskbar button flashes (Windows). Turn this off in Settings.</li>
+          <li><b>Mute everything:</b> click the bell at the bottom of the sidebar, or press ⌘⇧M / Ctrl+Shift+M. Click again to turn notifications back on. Calls still come through.</li>
           <li><b>Mute one account:</b> right-click its icon, choose <b>Mute</b> and pick how long.</li>
+          <li><b>Work hours:</b> in Settings, choose the days and times when notifications may appear. Outside them InboxHub is quiet, but calls still come through. A group can have its own hours.</li>
+          <li><b>Reply from the notification:</b> WhatsApp, Telegram, Messenger, Slack, Teams and Discord messages show a <b>Reply</b> box. Your answer is sent only if InboxHub can see that the right chat is open. If not, it isn't sent and InboxHub tells you.</li>
         </ul>
       </section>
       <section>
-        <h4>Updates</h4>
+        <h4>Inbox</h4>
         <ul>
-          <li><b>Install updates automatically:</b> turn on <b>Install Updates Automatically</b> in the Help menu (the InboxHub menu on a Mac) or the tray menu. New versions then download in the background and install the next time you quit or restart InboxHub. Your accounts stay signed in.</li>
+          <li><b>All messages in one list:</b> click the tray at the top of the sidebar, or press ⌘⇧J / Ctrl+Shift+J. Click a message to open its chat, or reply right there.</li>
+          <li>It lists messages that arrived as notifications since you started InboxHub. Messages from muted accounts are there too, without being counted. The list is never saved and is emptied when you quit.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>Chats</h4>
+        <ul>
+          <li><b>Find in page:</b> press ⌘F / Ctrl+F. Enter goes to the next match, Shift+Enter to the one before.</li>
+          <li><b>Spelling:</b> right-click a word with a red line to correct it or add it to the dictionary. On Windows there is no dictionary for Arabic.</li>
+          <li><b>Saved replies:</b> write answers you use often in Settings, then press ⌘; / Ctrl+; in a chat to insert one. Nothing is sent until you send it.</li>
+          <li><b>Share your screen:</b> when you share in a call, InboxHub asks which screen or window. If a Mac blocks it, turn on InboxHub in <b>System Settings → Privacy &amp; Security → Screen Recording</b>, then quit InboxHub and open it again.</li>
         </ul>
       </section>
       <section>
@@ -217,6 +232,35 @@
           <li>Right-click an account and choose <b>Group → New group…</b> to start a group like Work, Family or Clients.</li>
           <li>Drag an account onto a group's name to add it. Click the name to fold the group; it then shows the group's total unread count.</li>
           <li>Drag a group's name up or down to move the whole group. Right-click the name to add an account to it, rename it, move it or ungroup it.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>Other websites</h4>
+        <ul>
+          <li>Not in the list? Choose <b>Other website</b> when you add an account and type its address (https only).</li>
+          <li>Such a site asks before it may show notifications, use your microphone or camera, share your screen or read what you copied. To change your answer, right-click the account and choose <b>Website permissions…</b></li>
+        </ul>
+      </section>
+      <section>
+        <h4>Sleeping accounts</h4>
+        <ul>
+          <li>To save memory, right-click an account you rarely use and choose <b>Sleep when not used</b>. It goes to sleep 15 minutes after you last opened it. A moon marks it.</li>
+          <li>While an account sleeps, it gets <b>no messages and no calls</b>. It stays signed in: click it to wake it.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>App lock</h4>
+        <ul>
+          <li>In <b>Settings → Privacy</b>, set a PIN to keep other people at this computer out of your chats. Lock at any time with ⌘L / Ctrl+L.</li>
+          <li>The lock hides your chats but doesn't encrypt the files on this computer.</li>
+          <li>A forgotten PIN can't be recovered. You can only remove it together with all accounts on this computer, then add them and sign in again.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>Backup and updates</h4>
+        <ul>
+          <li><b>Backup:</b> in Settings, save your list of accounts, your settings and your saved replies to a file, for example to move to another computer. It contains no messages and no passwords, so you sign in again there. A website’s address is saved in a backup without the part after ? or #, so you may have to enter that part again.</li>
+          <li><b>Install updates automatically:</b> turn it on in Settings. New versions then download in the background and install the next time you quit or restart InboxHub. Your accounts stay signed in.</li>
         </ul>
       </section>
       <section>
@@ -231,8 +275,8 @@
         <h4>Need help?</h4>
         <p>Questions, ideas or problems? Email me or message me on LinkedIn and I'll get back to you.</p>
         <div class="help-links">
-          <a id="help-mail" class="primary" target="_blank">elassoulidev@gmail.com</a>
-          <a id="help-linkedin" target="_blank">LinkedIn</a>
+          <a id="help-mail" translate="no" class="primary" target="_blank">elassoulidev@gmail.com</a>
+          <a id="help-linkedin" translate="no" target="_blank">LinkedIn</a>
           <a id="help-issues" target="_blank">Report a problem on GitHub</a>
         </div>
       </section>
@@ -244,9 +288,11 @@
         </div>
       </section>
     </div>
-    <footer class="help-foot">Powered by <a id="help-dev" target="_blank">Yehia Elassouli</a></footer>
+    <footer class="help-foot"><span>Powered by</span> <a id="help-dev" translate="no" target="_blank">Yehia Elassouli</a></footer>
   </dialog>
 
+  <script src="lang-ar.js"></script>
+  <script src="i18n.js"></script>
   <script src="services.js"></script>
   <script src="custom-sites.js"></script>
   <script src="menu-ui.js"></script>
@@ -266,5 +312,6 @@
   <script src="custom-sites-ui.js"></script>
   <script src="switcher.js"></script>
   <script src="renderer.js"></script>
+  <script src="language-switch.js"></script>
 </body>
 </html>

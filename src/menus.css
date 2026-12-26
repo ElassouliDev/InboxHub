@@ -67,7 +67,7 @@ body:has(dialog[open]) #menubar { opacity: .45; }
 .menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-keys { flex: none; margin-inline-start: 18px; color: var(--muted); font-size: 12px; }
 .menu-arrow { flex: none; width: 14px; height: 14px; margin-inline: 8px -4px; color: var(--muted); }
-.menu-arrow:dir(rtl) { transform: scaleX(-1); }
+.menu-arrow:dir(rtl), .menu-icon.flips:dir(rtl) { transform: scaleX(-1); }
 .menu-item.danger, .menu-item.danger .menu-icon { color: var(--danger); }
 .menu-item.danger:focus { background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .menu-line { height: 1px; margin: 5px 8px; background: var(--line); }

@@ -4,6 +4,7 @@
 // gives a built-in one from services.js, or one made from the account's address.
 // Loaded by the windows (after services.js) and by the main process (require).
 (function () {
+  const { tr, trKey } = typeof module !== 'undefined' && module.exports ? require('./i18n') : window;
   const { SERVICES } = typeof module !== 'undefined' && module.exports ? require('./services') : window;
   const CUSTOM = 'custom';
   const MAX_ADDRESS = 2000;
@@ -11,12 +12,12 @@
   const GLOBE = '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Zm0 0c2.3 2.4 3.4 5.2 3.4 8.5s-1.1 6.1-3.4 8.5c-2.3-2.4-3.4-5.2-3.4-8.5S9.7 5.9 12 3.5ZM3.9 9.3h16.2M3.9 14.7h16.2"/></svg>';
 
   const PROBLEMS = {
-    spaces: 'An address has no spaces in it, for example chat.example.com.',
-    whole: 'Type the whole address, for example chat.example.com.',
-    web: 'Only websites can be added. The address should start with https://.',
-    person: 'This has a user name or password in it, or is an email address. Type only the website\u2019s address; you sign in on its page.',
-    secure: 'Only secure websites (https) can be added.',
-    long: 'This address is too long.',
+    spaces: trKey('An address has no spaces in it, for example chat.example.com.'),
+    whole: trKey('Type the whole address, for example chat.example.com.'),
+    web: trKey('Only websites can be added. The address should start with https://.'),
+    person: trKey('This has a user name or password in it, or is an email address. Type only the website\u2019s address; you sign in on its page.'),
+    secure: trKey('Only secure websites (https) can be added.'),
+    long: trKey('This address is too long.'),
   };
 
   // What somebody typed, or what a file holds -> { url, host, port } to open,
@@ -25,16 +26,16 @@
   function readAddress(typed) {
     let text = typeof typed === 'string' ? typed.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').trim() : '';
     if (!text) return { error: '' };
-    if (text.length > MAX_ADDRESS) return { error: PROBLEMS.long };
-    if (/\s/.test(text)) return { error: PROBLEMS.spaces };
+    if (text.length > MAX_ADDRESS) return { error: tr(PROBLEMS.long) };
+    if (/\s/.test(text)) return { error: tr(PROBLEMS.spaces) };
     // "example.com:8443" has a port, not a scheme called "example.com".
     const withPort = /^[^/\\?#:@]+:\d{1,5}(?=[/\\?#]|$)/.test(text);
     if (/^https?:/i.test(text) && !withPort) {
       // as it is
     } else if (/^[^/\\?#]*@/.test(text)) {
-      return { error: PROBLEMS.person };
+      return { error: tr(PROBLEMS.person) };
     } else if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !withPort) {
-      return { error: PROBLEMS.web };
+      return { error: tr(PROBLEMS.web) };
     } else {
       text = `https://${text.replace(/^[/\\]+/, '')}`;
     }
@@ -42,19 +43,19 @@
     try {
       u = new URL(text);
     } catch {
-      return { error: PROBLEMS.whole };
+      return { error: tr(PROBLEMS.whole) };
     }
-    if (u.username || u.password) return { error: PROBLEMS.person };
+    if (u.username || u.password) return { error: tr(PROBLEMS.person) };
     if (u.protocol === 'http:') {
-      if (u.port) return { error: PROBLEMS.secure }; // that port speaks http only
+      if (u.port) return { error: tr(PROBLEMS.secure) }; // that port speaks http only
       u.protocol = 'https:';
     }
-    if (u.protocol !== 'https:') return { error: PROBLEMS.web };
+    if (u.protocol !== 'https:') return { error: tr(PROBLEMS.web) };
     if (u.hostname.endsWith('.')) u.hostname = u.hostname.slice(0, -1);
     const host = u.hostname;
     // "wiki", "localhost" and "a..b" aren't sites on the web.
-    if (!host.startsWith('[') && (!host.includes('.') || host.split('.').includes(''))) return { error: PROBLEMS.whole };
-    if (u.href.length > MAX_ADDRESS) return { error: PROBLEMS.long };
+    if (!host.startsWith('[') && (!host.includes('.') || host.split('.').includes(''))) return { error: tr(PROBLEMS.whole) };
+    if (u.href.length > MAX_ADDRESS) return { error: tr(PROBLEMS.long) };
     return { url: u.href, host, port: u.port };
   }
 
@@ -94,7 +95,7 @@
     const site = usable ? bareHost(host) : '';
     return {
       custom: true,
-      label: site || 'Website',
+      label: site || tr('Website'),
       // Without a usable address nothing is loaded; "Change address…" repairs it.
       url: usable ? url : 'about:blank',
       color: COLOR,
@@ -103,8 +104,8 @@
       hosts: usable ? siteHosts(site, port) : [],
       site,
       port: port || '',
-      keeps: 'Your account on that website is not affected.',
-      hint: 'sign in on the website\u2019s own page.',
+      keeps: trKey('Your account on that website is not affected.'),
+      hint: trKey('sign in on the website\u2019s own page.'),
       icon: GLOBE,
     };
   }

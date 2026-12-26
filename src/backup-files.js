@@ -5,11 +5,12 @@
 const { dialog, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { tr } = require('./i18n');
 const { writeWhole } = require('./storage');
 const { mergeReplies } = require('./reply-list');
 const { makeBackup, readBackup, planRestore, withNewIds, mergeWorkHours, MAX_BYTES } = require('./backup');
 
-const FILTERS = [{ name: 'InboxHub backup', extensions: ['json'] }];
+const filters = () => [{ name: tr('InboxHub backup'), extensions: ['json'] }];
 const twoDigits = (n) => String(n).padStart(2, '0');
 
 function readChosenFile(file) {
@@ -34,7 +35,7 @@ function setUpBackup({ getWindow, folder, version, accounts, settings, applySett
     const now = new Date();
     const name = `InboxHub-backup-${now.getFullYear()}-${twoDigits(now.getMonth() + 1)}-${twoDigits(now.getDate())}.json`;
     const { canceled, filePath } = await dialog.showSaveDialog(getWindow(), {
-      title: 'Export a backup', defaultPath: path.join(folder(), name), filters: FILTERS,
+      title: tr('Export a backup'), defaultPath: path.join(folder(), name), filters: filters(),
     });
     if (canceled || !filePath) return { canceled: true };
     try {
@@ -44,14 +45,14 @@ function setUpBackup({ getWindow, folder, version, accounts, settings, applySett
     } catch (err) {
       console.error('Could not save the backup:', err);
       fs.rmSync(`${filePath}.tmp`, { force: true });
-      return { error: 'The backup couldn\u2019t be saved there. Choose another folder and try again.' };
+      return { error: tr('The backup couldn\u2019t be saved there. Choose another folder and try again.') };
     }
   });
 
   ipcMain.handle('backup:choose', async () => {
     chosen = null;
     const { canceled, filePaths } = await dialog.showOpenDialog(getWindow(), {
-      title: 'Restore from a backup', defaultPath: folder(), filters: FILTERS, properties: ['openFile'],
+      title: tr('Restore from a backup'), defaultPath: folder(), filters: filters(), properties: ['openFile'],
     });
     if (canceled || !filePaths[0]) return { canceled: true };
     let text;
@@ -59,7 +60,7 @@ function setUpBackup({ getWindow, folder, version, accounts, settings, applySett
       text = readChosenFile(filePaths[0]);
     } catch (err) {
       console.error('Could not read the backup:', err);
-      return { error: 'This file couldn\u2019t be opened.' };
+      return { error: tr('This file couldn\u2019t be opened.') };
     }
     try {
       chosen = readBackup(text, Date.now());

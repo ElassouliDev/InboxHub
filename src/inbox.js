@@ -127,7 +127,9 @@ function inboxForget() {
 
 // ---------- opening and answering ----------
 function inboxCantJump(acc, title) {
-  toast(`InboxHub can\u2019t jump straight to ${title ? `\u201c${title}\u201d` : 'this chat'} any more, so this is ${acc.name} as you left it.`);
+  toast(title
+    ? tr('InboxHub can\u2019t jump straight to \u201c{title}\u201d any more, so this is {account} as you left it.', { title, account: acc.name })
+    : tr('InboxHub can\u2019t jump straight to this chat any more, so this is {account} as you left it.', { account: acc.name }));
 }
 
 function inboxOpenEntry(entry) {
@@ -145,16 +147,16 @@ function inboxOpenEntry(entry) {
 }
 
 const REPLY_FAILED = {
-  gone: 'Not sent. The account\u2019s page no longer has this message open, so it can\u2019t be answered from here.',
-  'no-chat': 'Not sent. InboxHub couldn\u2019t make sure the right chat was open. Open it and reply there.',
-  'same-name': 'Not sent. More than one chat has this name, so InboxHub can\u2019t tell which is open. Open it and reply there.',
-  draft: 'Not sent. There\u2019s already a draft in this chat. Open it to finish or clear the draft first.',
-  'no-box': 'Not sent. The chat\u2019s message box didn\u2019t show up.',
-  'no-type': 'Not sent. InboxHub couldn\u2019t type in the chat\u2019s message box.',
-  busy: 'Not sent. The account was being used at the same moment.',
-  'not-sent': 'Not sent yet. Your reply is typed in the chat: open it and press Enter.',
-  mixed: 'Not sent yet. The chat\u2019s message box has something else in it besides your reply: open it and check before pressing Enter.',
-  'left-typed': 'Not sent. The page switched chats while your reply was being typed, so it may be in another chat\u2019s message box. Check there before pressing Enter.',
+  gone: trKey('Not sent. The account\u2019s page no longer has this message open, so it can\u2019t be answered from here.'),
+  'no-chat': trKey('Not sent. InboxHub couldn\u2019t make sure the right chat was open. Open it and reply there.'),
+  'same-name': trKey('Not sent. More than one chat has this name, so InboxHub can\u2019t tell which is open. Open it and reply there.'),
+  draft: trKey('Not sent. There\u2019s already a draft in this chat. Open it to finish or clear the draft first.'),
+  'no-box': trKey('Not sent. The chat\u2019s message box didn\u2019t show up.'),
+  'no-type': trKey('Not sent. InboxHub couldn\u2019t type in the chat\u2019s message box.'),
+  busy: trKey('Not sent. The account was being used at the same moment.'),
+  'not-sent': trKey('Not sent yet. Your reply is typed in the chat: open it and press Enter.'),
+  mixed: trKey('Not sent yet. The chat\u2019s message box has something else in it besides your reply: open it and check before pressing Enter.'),
+  'left-typed': trKey('Not sent. The page switched chats while your reply was being typed, so it may be in another chat\u2019s message box. Check there before pressing Enter.'),
 };
 const RETRY = new Set(['no-chat', 'draft', 'no-box', 'no-type', 'busy']); // nothing was typed, so trying again is safe
 const TYPED = new Set(['not-sent', 'mixed']); // the text is in the chat's own box
@@ -172,10 +174,10 @@ function inboxSetReply(entry, reply) {
 }
 
 function inboxReplyText({ state, reason }) {
-  if (state === 'sending') return 'Sending\u2026';
-  if (state === 'sent') return 'Sent';
-  if (state === 'failed') return REPLY_FAILED[reason];
-  return 'InboxHub can\u2019t tell whether this was sent. Look in the chat before sending it again.';
+  if (state === 'sending') return tr('Sending\u2026');
+  if (state === 'sent') return tr('Sent');
+  if (state === 'failed') return tr(REPLY_FAILED[reason]);
+  return tr('InboxHub can\u2019t tell whether this was sent. Look in the chat before sending it again.');
 }
 
 function inboxSend(entry) {
@@ -205,17 +207,18 @@ function inboxSend(entry) {
 // notification, which is gone, so it's put on the clipboard, and the note says so.
 function noteReplyFailed(reason, text) {
   const why = {
-    gone: 'That notification is no longer open in the chat, so your reply wasn\u2019t sent.',
-    'no-chat': 'Your reply wasn\u2019t sent: InboxHub couldn\u2019t make sure the right chat was open. Check the chat and reply there.',
-    'same-name': 'Your reply wasn\u2019t sent: more than one chat has this name. Check the chat and reply there.',
-    draft: 'Your reply wasn\u2019t sent: there\u2019s already a draft in this chat.',
+    gone: tr('That notification is no longer open in the chat, so your reply wasn\u2019t sent.'),
+    'no-chat': tr('Your reply wasn\u2019t sent: InboxHub couldn\u2019t make sure the right chat was open. Check the chat and reply there.'),
+    'same-name': tr('Your reply wasn\u2019t sent: more than one chat has this name. Check the chat and reply there.'),
+    draft: tr('Your reply wasn\u2019t sent: there\u2019s already a draft in this chat.'),
   }[reason];
-  if (!why && TYPED.has(reason)) return toast(REPLY_FAILED[reason]);
+  if (!why && TYPED.has(reason)) return toast(tr(REPLY_FAILED[reason]));
   if (!why && !Object.hasOwn(REPLY_FAILED, reason)) {
-    return toast('InboxHub couldn\u2019t check that your reply was sent. Look in the chat before sending it again.');
+    return toast(tr('InboxHub couldn\u2019t check that your reply was sent. Look in the chat before sending it again.'));
   }
   if (text) window.api.copyText(text);
-  toast(`${why || REPLY_FAILED[reason]}${text ? ` Your reply is copied: paste it with ${platform === 'darwin' ? '\u2318V' : 'Ctrl+V'}.` : ''}`);
+  const copied = text && tr('Your reply is copied: paste it with {shortcut}.', { shortcut: platform === 'darwin' ? '\u2318V' : 'Ctrl+V' });
+  toast([why || tr(REPLY_FAILED[reason]), copied].filter(Boolean).join(' '));
 }
 
 // The page's answer to a reply. False when the reply wasn't sent from here.
@@ -293,13 +296,13 @@ function inboxButton(cls, text, focusKey, onClick) {
 function renderInboxFrom() {
   const services = [...new Set(accounts.map((a) => a.service))].filter((s) => s === SITES.CUSTOM || SERVICES[s]);
   const wanted = [
-    ['Accounts', accounts.map((a) => [`a:${a.id}`, a.name === serviceName(a) ? a.name : `${a.name} \u00b7 ${serviceOf(a).label}`])],
-    ['Services', services.map((s) => [`s:${s}`, s === SITES.CUSTOM ? 'Other websites' : SERVICES[s].label])],
+    [tr('Accounts'), accounts.map((a) => [`a:${a.id}`, a.name === serviceName(a) ? a.name : `${a.name} \u00b7 ${serviceOf(a).label}`])],
+    [tr('Services'), services.map((s) => [`s:${s}`, s === SITES.CUSTOM ? tr('Other websites') : SERVICES[s].label])],
   ];
   const sign = JSON.stringify(wanted);
   if (inboxFrom.dataset.sign === sign) return; // an open list would close
   const before = inboxFrom.value;
-  inboxFrom.replaceChildren(new Option('All accounts', ''), ...wanted.map(([label, options]) => {
+  inboxFrom.replaceChildren(new Option(tr('All accounts'), ''), ...wanted.map(([label, options]) => {
     const group = make('optgroup');
     group.label = label;
     group.append(...options.map(([value, text]) => new Option(text, value)));
@@ -333,7 +336,7 @@ function inboxAvatar(acc, chat) {
 function inboxTime(at, now) {
   const t = make('time', 'inbox-time', INBOX.relativeTime(at, now));
   t.dateTime = new Date(at).toISOString();
-  t.title = new Date(at).toLocaleString();
+  t.title = new Date(at).toLocaleString(I18N.locale);
   return t;
 }
 
@@ -345,10 +348,10 @@ function inboxReplyForm(entry, chat) {
   input.dir = 'auto';
   input.autocomplete = 'off';
   input.dataset.focusKey = `${entry.key}:text`;
-  input.placeholder = 'Write a reply';
-  input.setAttribute('aria-label', `Reply to ${chat.title || 'this message'}`);
+  input.placeholder = tr('Write a reply');
+  input.setAttribute('aria-label', chat.title ? tr('Reply to {name}', { name: chat.title }) : tr('Reply to this message'));
   input.value = inboxDrafts.get(entry.key) || '';
-  const send = make('button', 'primary', 'Send');
+  const send = make('button', 'primary', tr('Send'));
   send.dataset.focusKey = `${entry.key}:send`;
   send.disabled = !input.value.trim();
   input.oninput = () => {
@@ -364,7 +367,7 @@ function inboxReplyForm(entry, chat) {
     e.preventDefault();
     inboxSend(entry);
   };
-  form.append(input, ...savedReplyButton(entry.key), send, inboxButton('', 'Cancel', `${entry.key}:cancel`, () => inboxCloseReply(entry)));
+  form.append(input, ...savedReplyButton(entry.key), send, inboxButton('', tr('Cancel'), `${entry.key}:cancel`, () => inboxCloseReply(entry)));
   return form;
 }
 
@@ -384,9 +387,9 @@ function inboxMessage(entry, chat, acc, now) {
   const li = make('li', 'inbox-msg' + (entry.seen ? '' : ' unseen'));
   const row = make('div', 'inbox-row');
   const open = inboxButton('inbox-open', undefined, `${entry.key}:open`, () => inboxOpenEntry(entry));
-  open.title = entry.live ? 'Open this chat' : `Open ${acc.name}`;
-  if (!entry.seen) open.append(make('span', 'inbox-sr', 'Unseen: '));
-  const text = make('span', 'inbox-text', entry.body || 'New notification');
+  open.title = entry.live ? tr('Open this chat') : tr('Open {name}', { name: acc.name });
+  if (!entry.seen) open.append(make('span', 'inbox-sr', tr('Unseen: ')));
+  const text = make('span', 'inbox-text', entry.body || tr('New notification'));
   text.dir = 'auto';
   open.append(text, inboxTime(entry.at, now));
   row.append(open);
@@ -396,11 +399,11 @@ function inboxMessage(entry, chat, acc, now) {
   const stuck = state === 'unsure' || (state === 'failed' && !(RETRY.has(entry.reply.reason) && entry.canReply));
   const canReply = entry.canReply && state !== 'sending' && !stuck;
   if (canReply && inboxReplyTo !== entry.key) {
-    row.append(inboxButton('inbox-act', 'Reply', `${entry.key}:reply`, () => inboxOpenReply(entry)));
+    row.append(inboxButton('inbox-act', tr('Reply'), `${entry.key}:reply`, () => inboxOpenReply(entry)));
   }
   const clear = inboxButton('inbox-act inbox-x', '\u00d7', `${entry.key}:clear`, () => inboxClear([entry]));
-  clear.title = 'Clear this message';
-  clear.setAttribute('aria-label', 'Clear this message');
+  clear.title = tr('Clear this message');
+  clear.setAttribute('aria-label', tr('Clear this message'));
   row.append(clear);
   li.append(row);
 
@@ -411,8 +414,8 @@ function inboxMessage(entry, chat, acc, now) {
     mine.dir = 'auto';
     box.append(mine, make('span', 'inbox-how', inboxReplyText(entry.reply)));
     if (how === 'failed' || how === 'unsure') {
-      if (stuck && !TYPED.has(reason)) box.append(inboxButton('inbox-act', 'Copy text', `${entry.key}:copy`, () => window.api.copyText(said)));
-      box.append(inboxButton('inbox-act', entry.live ? 'Open chat' : `Open ${acc.name}`, `${entry.key}:goto`, () => inboxOpenEntry(entry)));
+      if (stuck && !TYPED.has(reason)) box.append(inboxButton('inbox-act', tr('Copy text'), `${entry.key}:copy`, () => window.api.copyText(said)));
+      box.append(inboxButton('inbox-act', entry.live ? tr('Open chat') : tr('Open {name}', { name: acc.name }), `${entry.key}:goto`, () => inboxOpenEntry(entry)));
     }
     li.append(box);
   }
@@ -437,14 +440,14 @@ function inboxChat(chat, acc, now) {
   const label = make('span', '', acc.name === serviceOf(acc).label ? acc.name : `${acc.name} \u00b7 ${serviceOf(acc).label}`);
   label.dir = 'auto';
   from.append(dot, label);
-  if (newest.muted) from.append(make('span', 'inbox-muted', 'Muted'));
+  if (newest.muted) from.append(make('span', 'inbox-muted', tr('Muted')));
   who.append(name, from);
   head.append(who);
   if (unseen.length) {
-    head.append(inboxButton('inbox-act', 'Mark seen', `${chat.key}:see`, () => { inbox.markSeen(chat.entries); renderInbox(); }));
+    head.append(inboxButton('inbox-act', tr('Mark seen'), `${chat.key}:see`, () => { inbox.markSeen(chat.entries); renderInbox(); }));
   }
   if (chat.entries.length > 1) {
-    head.append(inboxButton('inbox-act', 'Clear chat', `${chat.key}:clear`, () => inboxClear(chat.entries)));
+    head.append(inboxButton('inbox-act', tr('Clear chat'), `${chat.key}:clear`, () => inboxClear(chat.entries)));
   }
 
   const list = make('ul', 'inbox-msgs');
@@ -454,7 +457,7 @@ function inboxChat(chat, acc, now) {
     : chat.entries.filter((e, i) => i >= chat.entries.length - CHAT_PREVIEW || e.key === inboxReplyTo || inboxKept.has(e.key));
   if (shown.length < chat.entries.length) {
     const item = make('li');
-    item.append(inboxButton('inbox-more', `Show ${chat.entries.length - shown.length} earlier`, `${chat.key}:more`, () => {
+    item.append(inboxButton('inbox-more', tr('Show {n} earlier', { n: chat.entries.length - shown.length }), `${chat.key}:more`, () => {
       inboxExpanded.add(chat.key);
       renderInbox();
       inboxFocus(`${chat.entries[0].key}:open`);
@@ -471,9 +474,9 @@ function inboxEmpty() {
   const box = make('div', 'inbox-empty');
   if (inbox.all().length) {
     box.append(
-      make('h2', '', inboxUnseenOnly && !inboxFrom.value && !inboxSearch.value.trim() ? 'You\u2019ve seen everything' : 'Nothing matches'),
-      make('p', '', 'Change the search or the filters to see other messages.'),
-      inboxButton('primary', 'Show all messages', 'empty:reset', () => {
+      make('h2', '', inboxUnseenOnly && !inboxFrom.value && !inboxSearch.value.trim() ? tr('You\u2019ve seen everything') : tr('Nothing matches')),
+      make('p', '', tr('Change the search or the filters to see other messages.')),
+      inboxButton('primary', tr('Show all messages'), 'empty:reset', () => {
         inboxSearch.value = '';
         inboxFrom.value = '';
         inboxSetUnseen(false);
@@ -482,10 +485,10 @@ function inboxEmpty() {
     );
   } else {
     box.append(
-      make('h2', '', 'No messages yet'),
+      make('h2', '', tr('No messages yet')),
       make('p', '', accounts.length
-        ? 'New messages from your accounts show up here as they arrive. An account only appears once you\u2019re signed in and its site has notifications turned on.'
-        : 'Add an account, and its new messages show up here.'),
+        ? tr('New messages from your accounts show up here as they arrive. An account only appears once you\u2019re signed in and its site has notifications turned on.')
+        : tr('Add an account, and its new messages show up here.')),
     );
   }
   return box;
@@ -494,7 +497,7 @@ function inboxEmpty() {
 function renderInboxBadge() {
   const n = inbox.unseenCount();
   inboxBadge.textContent = n > 99 ? '99+' : n ? String(n) : '';
-  const label = n ? `Inbox, ${n} unseen` : 'Inbox';
+  const label = n ? tr('Inbox, {n} unseen', { n }) : tr('Inbox');
   inboxBtn.setAttribute('aria-label', label);
   inboxBtn.title = `${label} (${INBOX_KEYS})`;
 }
@@ -514,9 +517,9 @@ function renderInbox() {
   const filtered = inboxFiltered();
   document.getElementById('inbox-all').setAttribute('aria-pressed', String(!inboxUnseenOnly));
   document.getElementById('inbox-unseen').setAttribute('aria-pressed', String(inboxUnseenOnly));
-  inboxSeeAll.textContent = filtered ? 'Mark these seen' : 'Mark all seen';
+  inboxSeeAll.textContent = filtered ? tr('Mark these seen') : tr('Mark all seen');
   inboxSeeAll.disabled = !shown.some((e) => !e.seen);
-  inboxClearAll.textContent = filtered ? 'Clear these' : 'Clear all';
+  inboxClearAll.textContent = filtered ? tr('Clear these') : tr('Clear all');
   inboxClearAll.disabled = !shown.length;
 
   // Keep the keyboard focus, and the reply being written, where they are.
@@ -583,9 +586,9 @@ inboxSeeAll.onclick = () => { inbox.markSeen(inboxShown()); renderInbox(); };
 inboxClearAll.onclick = async () => {
   const shown = inboxShown();
   const res = await ask({
-    title: inboxFiltered() ? 'Clear these messages?' : 'Clear all messages?',
-    text: `This empties ${shown.length === 1 ? '1 message' : `${shown.length} messages`} from this list only. Your chats are not affected.`,
-    okLabel: 'Clear',
+    title: inboxFiltered() ? tr('Clear these messages?') : tr('Clear all messages?'),
+    text: trn(shown.length, 'This empties {n} message from this list only. Your chats are not affected.', 'This empties {n} messages from this list only. Your chats are not affected.'),
+    okLabel: tr('Clear'),
     danger: true,
   });
   if (res) inboxClear(shown);

@@ -17,8 +17,8 @@ const Titlebar = (() => {
   // The account in the middle: name, service and group.
   function showAccount(acc) {
     const service = acc ? serviceName(acc) : '';
-    nameEl.textContent = acc ? acc.name : 'InboxHub';
-    detailEl.textContent = acc ? [service === acc.name ? '' : service, acc.group].filter(Boolean).join(' · ') : '';
+    nameEl.textContent = acc ? isolate(acc.name) : 'InboxHub';
+    detailEl.textContent = acc ? [service === acc.name ? '' : service, acc.group].filter(Boolean).map(isolate).join(' · ') : '';
     dotEl.hidden = !acc;
     dotEl.style.background = acc ? acc.color : '';
   }
@@ -64,8 +64,9 @@ const Titlebar = (() => {
     return all[(all.indexOf(button) + step + all.length) % all.length];
   }
 
-  function renderBar(next) {
-    const same = next.map((m) => m.id).join() === menus.map((m) => m.id).join();
+  // again: the same menus in another language.
+  function renderBar(next, again = false) {
+    const same = !again && next.map((m) => m.id).join() === menus.map((m) => m.id).join();
     menus = next;
     // An open menu stays as it is; items that no longer exist do nothing.
     if (same) return;
@@ -119,9 +120,9 @@ const Titlebar = (() => {
 
   if (isMac) bar.remove();
   else {
-    window.api.on('app-menu', renderBar);
-    window.api.appMenu().then(renderBar);
+    window.api.on('app-menu', (next) => renderBar(next));
+    window.api.appMenu().then((next) => renderBar(next));
   }
 
-  return { showAccount };
+  return { showAccount, languageChanged: () => { if (!isMac) window.api.appMenu().then((next) => renderBar(next, true)); } };
 })();

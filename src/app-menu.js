@@ -6,10 +6,11 @@ const { Menu } = require('electron');
 
 // Visits every visible item with an id that stays the same when the menu is
 // rebuilt: the item's own id, or its place in the menus ("View/Theme/Dark").
+// name is the English text of an item whose label is translated.
 function walk(menu, parent, visit) {
   const seen = new Map();
   return menu.items.filter((item) => item.visible !== false).map((item) => {
-    let id = item.id || `${parent}${item.role || item.label}`;
+    let id = item.id || `${parent}${item.role || item.name || item.label}`;
     const n = (seen.get(id) || 0) + 1;
     seen.set(id, n);
     if (n > 1) id += `#${n}`;

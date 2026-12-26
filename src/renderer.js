@@ -6,10 +6,10 @@ const BELL_OFF = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 18.7
 // "Muted until" values: 0 = not muted, -1 = until unmuted, otherwise a time.
 const MUTE_FOREVER = -1;
 const MUTE_OPTIONS = [
-  { label: 'For 1 hour', ms: 60 * 60 * 1000 },
-  { label: 'For 8 hours', ms: 8 * 60 * 60 * 1000 },
-  { label: 'For 1 day', ms: 24 * 60 * 60 * 1000 },
-  { label: 'Until I unmute', ms: MUTE_FOREVER },
+  { label: trKey('For 1 hour'), ms: 60 * 60 * 1000 },
+  { label: trKey('For 8 hours'), ms: 8 * 60 * 60 * 1000 },
+  { label: trKey('For 1 day'), ms: 24 * 60 * 60 * 1000 },
+  { label: trKey('Until I unmute'), ms: MUTE_FOREVER },
 ];
 
 const tabsEl = document.getElementById('tabs');
@@ -36,11 +36,11 @@ const isMuted = (acc) => !quietOf(acc).counted; // muted, or outside its work ho
 const isQuiet = (acc) => quietOf(acc).quiet; // no notifications, sounds or shaking
 
 function mutedLabel(acc) {
-  if (acc.mutedUntil === MUTE_FOREVER) return 'Muted until you unmute';
+  if (acc.mutedUntil === MUTE_FOREVER) return tr('Muted until you unmute');
   const t = new Date(acc.mutedUntil);
   const sameDay = t.toDateString() === new Date().toDateString();
-  const time = t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return `Muted until ${sameDay ? time : t.toLocaleDateString([], { weekday: 'short' }) + ' ' + time}`;
+  const options = { hour: '2-digit', minute: '2-digit', ...(sameDay ? {} : { weekday: 'short' }) };
+  return tr('Muted until {time}', { time: t.toLocaleString(I18N.locale, options) });
 }
 
 // Why an account is quiet, for its tooltip.
@@ -49,7 +49,7 @@ const quietLabel = (acc) =>
 
 // ---------- dialogs ----------
 const dlg = document.getElementById('dlg');
-function ask({ title, text = '', value = null, colors = false, current = null, okLabel = 'OK', danger = false }) {
+function ask({ title, text = '', value = null, colors = false, current = null, okLabel = tr('OK'), danger = false }) {
   const input = document.getElementById('dlg-input');
   const colorsEl = document.getElementById('dlg-colors');
   const textEl = document.getElementById('dlg-text');
@@ -173,7 +173,7 @@ async function setGroup(acc, name) {
 }
 
 async function renameGroup(oldName) {
-  const res = await ask({ title: 'Rename group', value: oldName, okLabel: 'Save' });
+  const res = await ask({ title: tr('Rename group'), value: oldName, okLabel: tr('Save') });
   const name = res && res.value;
   if (!name || name === oldName) return;
   // Renaming to an existing group's name merges the two, and that group's work hours stay.
@@ -202,21 +202,24 @@ function toggleGroup(name) {
 
 async function askNewGroup(acc) {
   const res = await ask({
-    title: 'New group',
-    text: `Name the group for "${acc.name}", for example Work, Family or Clients.`,
+    title: tr('New group'),
+    text: tr('Name the group for "{name}", for example Work, Family or Clients.', { name: acc.name }),
     value: '',
-    okLabel: 'Create',
+    okLabel: tr('Create'),
   });
   if (res && res.value) await setGroup(acc, res.value);
 }
+
+const accountCount = (n) => trn(n, '{n} account', '{n} accounts');
 
 function groupHeader(name, members) {
   const collapsed = collapsedGroups.has(name);
   const head = document.createElement('button');
   head.className = 'group-head';
-  head.title = `${name} \u00b7 ${members.length} account${members.length === 1 ? '' : 's'}\nClick to ${collapsed ? 'show' : 'fold'} \u00b7 right-click for options`;
+  head.title = `${isolate(name)} \u00b7 ${accountCount(members.length)}\n${collapsed ? tr('Click to show \u00b7 right-click for options') : tr('Click to fold \u00b7 right-click for options')}`;
   const label = document.createElement('span');
   label.className = 'group-name';
+  label.dir = 'auto';
   label.textContent = name;
   const chev = document.createElement('span');
   chev.className = 'chev';
@@ -278,7 +281,7 @@ function groupHeader(name, members) {
 function foldedSummary(name, members) {
   const wrap = document.createElement('button');
   wrap.className = 'group-folded' + (members.some((a) => a.id === activeId) && !isPageOpen() ? ' active' : '');
-  wrap.title = members.map((a) => a.name).join(', ');
+  wrap.title = members.map((a) => isolate(a.name)).join(tr(', '));
   const dots = document.createElement('span');
   dots.className = 'group-dots';
   members.slice(0, 6).forEach((a) => {
@@ -325,8 +328,8 @@ function renderTabs() {
     b.setAttribute('role', 'button');
     b.tabIndex = 0;
     b.style.background = acc.color;
-    const keys = i < 9 ? `  (${mod}${i + 1})` : '';
-    b.title = `${acc.name} · ${serviceName(acc)}${acc.group ? ' · ' + acc.group : ''}${keys}${quietLabel(acc) && '\n' + quietLabel(acc)}${asleep.has(acc.id) ? '\nAsleep: no messages or calls until you open it' : ''}\nDrag to reorder or into a group`;
+    const keys = i < 9 ? `  (${isolate(`${mod}${i + 1}`)})` : '';
+    b.title = `${isolate(acc.name)} · ${isolate(serviceName(acc))}${acc.group ? ' · ' + isolate(acc.group) : ''}${keys}${quietLabel(acc) && '\n' + quietLabel(acc)}${asleep.has(acc.id) ? `\n${tr('Asleep: no messages or calls until you open it')}` : ''}\n${tr('Drag to reorder or into a group')}`;
     b.append(initials(acc.name));
 
     const kind = document.createElement('span');
@@ -357,7 +360,7 @@ function renderTabs() {
 
     const close = document.createElement('button');
     close.className = 'close';
-    close.title = `Remove ${acc.name}`;
+    close.title = tr('Remove {name}', { name: acc.name });
     close.textContent = '×';
     close.onclick = (e) => {
       e.stopPropagation();
@@ -594,11 +597,11 @@ const BLANK_CHECK_MS = 20000;
 const loadProblem = {}; // id -> { kind, detail, tries, timer, tick, el }
 
 const PROBLEM_TEXT = {
-  offline: ['No internet connection', 'InboxHub will reload this account when you are back online.'],
-  failed: ['This page didn\u2019t load', 'The site may be down or slow right now.'],
-  crashed: ['This page stopped working', 'Its page crashed. Reloading usually fixes it.'],
-  blank: ['This page looks empty', 'It may not have loaded correctly.'],
-  frozen: ['This page isn\u2019t responding', 'You can wait, or reload it.'],
+  offline: [trKey('No internet connection'), trKey('InboxHub will reload this account when you are back online.')],
+  failed: [trKey('This page didn\u2019t load'), trKey('The site may be down or slow right now.')],
+  crashed: [trKey('This page stopped working'), trKey('Its page crashed. Reloading usually fixes it.')],
+  blank: [trKey('This page looks empty'), trKey('It may not have loaded correctly.')],
+  frozen: [trKey('This page isn\u2019t responding'), trKey('You can wait, or reload it.')],
 };
 
 function problemEl(acc) {
@@ -609,7 +612,7 @@ function problemEl(acc) {
   el.innerHTML = `<div class="load-card">
       <div class="load-icon">!</div>
       <h2></h2><p class="load-text"></p><p class="load-detail"></p>
-      <div class="load-actions"><button type="button" class="primary load-retry">Retry now</button></div>
+      <div class="load-actions"><button type="button" class="primary load-retry"></button></div>
       <p class="load-next"></p>
     </div>`; // static markup; text is filled in with textContent below
   el.querySelector('.load-retry').onclick = () => retryView(acc.id);
@@ -624,14 +627,14 @@ function paintProblem(acc) {
   const el = problemEl(acc);
   const kind = !navigator.onLine ? 'offline' : p.kind;
   const [title, text] = PROBLEM_TEXT[kind];
-  el.querySelector('h2').textContent = title;
-  el.querySelector('.load-text').textContent = `${acc.name === serviceName(acc) ? acc.name : `${acc.name} (${serviceName(acc)})`}: ${text}`;
+  el.querySelector('h2').textContent = tr(title);
+  el.querySelector('.load-text').textContent = tr('{name}: {note}', { name: acc.name === serviceName(acc) ? acc.name : `${acc.name} (${serviceName(acc)})`, note: tr(text) });
   el.querySelector('.load-detail').textContent = p.detail || '';
-  el.querySelector('.load-retry').textContent = kind === 'frozen' ? 'Reload now' : 'Retry now';
+  el.querySelector('.load-retry').textContent = kind === 'frozen' ? tr('Reload now') : tr('Retry now');
   const next = el.querySelector('.load-next');
   if (p.retryAt && kind !== 'offline') {
     const secs = Math.max(0, Math.ceil((p.retryAt - Date.now()) / 1000));
-    next.textContent = `Trying again in ${secs} s`;
+    next.textContent = tr('Trying again in {n} s', { n: secs });
   } else {
     next.textContent = '';
   }
@@ -860,12 +863,12 @@ function activate(id, { delayWake = false } = {}) {
 // ---------- account actions ----------
 // The Add account page fills the main area: pick a service, name it, add it.
 const SERVICE_GROUPS = [
-  ['Messaging', ['whatsapp', 'telegram', 'messenger', 'discord']],
-  ['Work chat', ['teams', 'slack', 'googlechat']],
-  ['Email', ['gmail', 'outlook']],
-  ['Social', ['facebook', 'instagram', 'linkedin', 'x', 'pinterest']],
-  ['Freelance', ['upwork', 'fiverr', 'freelancer', 'mostaql']],
-  ['Code & design', ['github', 'gitlab', 'behance']],
+  [trKey('Messaging'), ['whatsapp', 'telegram', 'messenger', 'discord']],
+  [trKey('Work chat'), ['teams', 'slack', 'googlechat']],
+  [trKey('Email'), ['gmail', 'outlook']],
+  [trKey('Social'), ['facebook', 'instagram', 'linkedin', 'x', 'pinterest']],
+  [trKey('Freelance'), ['upwork', 'fiverr', 'freelancer', 'mostaql']],
+  [trKey('Code & design'), ['github', 'gitlab', 'behance']],
 ];
 
 const addPage = document.getElementById('add-page');
@@ -894,7 +897,7 @@ const addInfo = (key) => (key === SITES.CUSTOM ? ADD_SITE : SERVICES[key]);
 function serviceGroups() {
   const listed = new Set(SERVICE_GROUPS.flatMap(([, keys]) => keys));
   const other = Object.keys(SERVICES).filter((k) => !listed.has(k));
-  return [...SERVICE_GROUPS, ['More', other], ['Not listed', [SITES.CUSTOM]]]
+  return [...SERVICE_GROUPS, [trKey('More'), other], [trKey('Not listed'), [SITES.CUSTOM]]]
     .map(([title, keys]) => [title, keys.filter(addInfo)])
     .filter(([, keys]) => keys.length);
 }
@@ -941,13 +944,13 @@ function renderAddForm() {
     name.textContent = svc.fullName || svc.label;
     const hint = document.createElement('span');
     if (website) showSiteNote(hint);
-    else hint.textContent = `After adding, ${svc.hint}`;
+    else hint.textContent = tr('After adding, {hint}', { hint: tr(svc.hint) });
     text.append(name, hint);
     addChosen.append(icon, text);
   } else {
     const hint = document.createElement('span');
     hint.className = 'add-placeholder';
-    hint.textContent = 'Choose a service above to continue.';
+    hint.textContent = tr('Choose a service above to continue.');
     addChosen.append(hint);
   }
   renderAddColors();
@@ -968,14 +971,14 @@ function renderServiceCards() {
   const matches = (key, group) => {
     if (key === SITES.CUSTOM) return true; // whatever you look for, it can be added this way
     const s = SERVICES[key];
-    return !q || [key, s.label, s.fullName || '', group].some((t) => t.toLowerCase().includes(q));
+    return !q || [key, s.label, s.fullName || '', group, tr(group)].some((t) => t.toLowerCase().includes(q));
   };
   const sections = serviceGroups().map(([title, keys]) => {
     const shown = keys.filter((k) => matches(k, title));
     if (!shown.length) return null;
     const sec = document.createElement('section');
     const h = document.createElement('h2');
-    h.textContent = title;
+    h.textContent = tr(title);
     const grid = document.createElement('div');
     grid.className = 'svc-grid';
     shown.forEach((key) => {
@@ -996,7 +999,7 @@ function renderServiceCards() {
       if (count) {
         const note = document.createElement('span');
         note.className = 'svc-note';
-        note.textContent = `${count} added`;
+        note.textContent = tr('{n} added', { n: count });
         card.append(note);
       }
       card.onclick = () => (key === SITES.CUSTOM ? chooseWebsite() : chooseService(key));
@@ -1014,7 +1017,7 @@ function openAddPage(group = null) {
   Settings.close();
   closeInbox();
   addGroup = typeof group === 'string' ? group : null;
-  addPage.querySelector('h1').textContent = addGroup ? `Add an account to \u201c${addGroup}\u201d` : 'Add an account';
+  addPage.querySelector('h1').textContent = addGroup ? tr('Add an account to \u201c{group}\u201d', { group: addGroup }) : tr('Add an account');
   addService = null;
   addColor = null;
   nameEdited = false;
@@ -1070,7 +1073,7 @@ async function confirmAdd() {
     console.error(err);
     accounts = accounts.filter((a) => a !== acc);
     renderTabs();
-    toast(NOT_SAVED);
+    toast(tr(NOT_SAVED));
     return;
   } finally {
     adding = false;
@@ -1102,9 +1105,9 @@ async function removeAccount(id) {
   const acc = accounts.find((a) => a.id === id);
   if (!acc) return;
   const res = await ask({
-    title: `Remove "${acc.name}"?`,
-    text: `This logs this ${serviceName(acc)} account out of InboxHub and deletes its local data. ${serviceOf(acc).keeps}`,
-    okLabel: 'Remove',
+    title: tr('Remove "{name}"?', { name: acc.name }),
+    text: `${tr('This logs this {service} account out of InboxHub and deletes its local data.', { service: serviceName(acc) })} ${tr(serviceOf(acc).keeps)}`,
+    okLabel: tr('Remove'),
     danger: true,
   });
   if (!res) return;
@@ -1160,21 +1163,21 @@ function menuAccountHeader(acc) {
   kind.style.background = svc.color;
   kind.innerHTML = svc.icon; // static SVG from services.js
   avatar.appendChild(kind);
-  const detail = [serviceName(acc), Quiet.mutedByHand(acc, Date.now()) ? mutedLabel(acc) : ''].filter(Boolean).join(' \u00b7 ');
-  return { type: 'header', title: acc.name, detail, avatar };
+  const detail = [isolate(serviceName(acc)), Quiet.mutedByHand(acc, Date.now()) ? mutedLabel(acc) : ''].filter(Boolean).join(' \u00b7 ');
+  return { type: 'header', title: isolate(acc.name), detail, avatar };
 }
 
 // Move > Up, To top, Down, To bottom. up and down say which way there is room.
 const moveMenuItem = (up, down, { toUp, toTop, toDown, toBottom }) => ({
-  label: 'Move',
+  label: tr('Move'),
   icon: 'move',
   enabled: up || down,
   submenu: [
-    { label: 'Up', icon: 'up', enabled: up, run: toUp },
-    { label: 'Down', icon: 'down', enabled: down, run: toDown },
+    { label: tr('Up'), icon: 'up', enabled: up, run: toUp },
+    { label: tr('Down'), icon: 'down', enabled: down, run: toDown },
     SEPARATOR,
-    { label: 'To top', icon: 'top', enabled: up, run: toTop },
-    { label: 'To bottom', icon: 'bottom', enabled: down, run: toBottom },
+    { label: tr('To top'), icon: 'top', enabled: up, run: toTop },
+    { label: tr('To bottom'), icon: 'bottom', enabled: down, run: toBottom },
   ],
 });
 
@@ -1191,24 +1194,24 @@ function openMenu(e, id) {
     menuAccountHeader(acc),
     SEPARATOR,
     {
-      label: 'Reload',
+      label: tr('Reload'),
       icon: 'reload',
       accel: acc.id === activeId ? (platform === 'darwin' ? '⌘R' : 'Ctrl+R') : '',
       run: () => (views[acc.id] ? views[acc.id].reload() : wakeView(acc.id)),
     },
     {
-      label: 'Rename…',
+      label: tr('Rename…'),
       icon: 'rename',
       run: async () => {
-        const res = await ask({ title: 'Rename account', value: acc.name, okLabel: 'Save' });
+        const res = await ask({ title: tr('Rename account'), value: acc.name, okLabel: tr('Save') });
         if (res && res.value) { acc.name = res.value; await persist(); renderTabs(); }
       },
     },
     {
-      label: 'Change colour…',
+      label: tr('Change colour…'),
       icon: 'colour',
       run: async () => {
-        const res = await ask({ title: 'Choose colour', colors: true, current: acc.color, okLabel: 'Save' });
+        const res = await ask({ title: tr('Choose colour'), colors: true, current: acc.color, okLabel: tr('Save') });
         if (res && res.color) { acc.color = res.color; await persist(); renderTabs(); }
       },
     },
@@ -1216,16 +1219,16 @@ function openMenu(e, id) {
     SEPARATOR,
     ...workHoursMenu(acc),
     Quiet.mutedByHand(acc, Date.now())
-      ? { label: 'Unmute', icon: 'unmute', run: () => setMute(acc, 0) }
-      : { label: 'Mute', icon: 'mute', submenu: MUTE_OPTIONS.map((o) => ({ label: o.label, run: () => setMute(acc, o.ms) })) },
+      ? { label: tr('Unmute'), icon: 'unmute', run: () => setMute(acc, 0) }
+      : { label: tr('Mute'), icon: 'mute', submenu: MUTE_OPTIONS.map((o) => ({ label: tr(o.label), run: () => setMute(acc, o.ms) })) },
     {
-      label: 'Group',
+      label: tr('Group'),
       icon: 'group',
       submenu: [
         ...groups.map((g) => ({ label: g, type: 'radio', checked: g === acc.group, run: () => setGroup(acc, g) })),
         ...(groups.length ? [SEPARATOR] : []),
-        { label: 'New group…', icon: 'add', run: () => askNewGroup(acc) },
-        ...(acc.group ? [{ label: `Remove from \u201c${acc.group}\u201d`, icon: 'ungroup', run: () => setGroup(acc, '') }] : []),
+        { label: tr('New group…'), icon: 'add', run: () => askNewGroup(acc) },
+        ...(acc.group ? [{ label: tr('Remove from \u201c{group}\u201d', { group: acc.group }), icon: 'ungroup', run: () => setGroup(acc, '') }] : []),
       ],
     },
     ...sleepMenuItems(acc),
@@ -1238,7 +1241,7 @@ function openMenu(e, id) {
     SEPARATOR,
     // Google refuses sign-in inside apps; this does it in Chrome / Edge / Brave.
     {
-      label: 'Sign in to Google with browser…',
+      label: tr('Sign in to Google with browser…'),
       icon: 'signIn',
       run: async () => {
         const result = await window.api.googleSignIn(acc.id);
@@ -1249,9 +1252,9 @@ function openMenu(e, id) {
       },
     },
     SEPARATOR,
-    { label: 'Remove & log out…', icon: 'remove', danger: true, run: () => removeAccount(acc.id) },
+    { label: tr('Remove & log out…'), icon: 'remove', danger: true, run: () => removeAccount(acc.id) },
   ];
-  MenuUI.open(items, { x: e.clientX, y: e.clientY }, { label: `${acc.name}, ${serviceName(acc)}` });
+  MenuUI.open(items, { x: e.clientX, y: e.clientY }, { label: [acc.name, serviceName(acc)].join(tr(', ')) });
 }
 
 // A group at the top of its menu: its accounts' colours, its name and size.
@@ -1264,7 +1267,7 @@ function menuGroupHeader(name) {
     dot.style.background = a.color;
     avatar.appendChild(dot);
   });
-  return { type: 'header', title: name, detail: `${members.length} account${members.length === 1 ? '' : 's'}`, avatar };
+  return { type: 'header', title: isolate(name), detail: accountCount(members.length), avatar };
 }
 
 function openGroupMenu(e, name) {
@@ -1276,9 +1279,9 @@ function openGroupMenu(e, name) {
   const items = [
     menuGroupHeader(name),
     SEPARATOR,
-    { label: 'Add account to this group…', icon: 'add', run: () => openAddPage(name) },
-    { label: folded ? 'Show accounts' : 'Fold group', icon: folded ? 'unfold' : 'fold', run: () => toggleGroup(name) },
-    { label: 'Rename group…', icon: 'rename', run: () => renameGroup(name) },
+    { label: tr('Add account to this group…'), icon: 'add', run: () => openAddPage(name) },
+    { label: folded ? tr('Show accounts') : tr('Fold group'), icon: folded ? 'unfold' : 'fold', run: () => toggleGroup(name) },
+    { label: tr('Rename group…'), icon: 'rename', run: () => renameGroup(name) },
     moveMenuItem(at > 0, at < blocks.length - 1, {
       toUp: () => moveGroupBy(name, -1),
       toTop: () => moveGroup(name, blocks[0].key, false),
@@ -1286,9 +1289,9 @@ function openGroupMenu(e, name) {
       toBottom: () => moveGroup(name, null, true),
     }),
     SEPARATOR,
-    { label: 'Ungroup (keep the accounts)', icon: 'ungroup', run: () => ungroup(name) },
+    { label: tr('Ungroup (keep the accounts)'), icon: 'ungroup', run: () => ungroup(name) },
   ];
-  MenuUI.open(items, { x: e.clientX, y: e.clientY }, { label: `Group ${name}` });
+  MenuUI.open(items, { x: e.clientX, y: e.clientY }, { label: tr('Group {name}', { name }) });
 }
 
 // ---------- share ----------
@@ -1309,7 +1312,7 @@ function toast(text, { sticky = false } = {}) {
   if (!sticky) toast.timer = setTimeout(() => { el.hidden = true; }, 6000);
 }
 
-const NOT_SAVED = 'InboxHub couldn\u2019t save your list of accounts. The disk may be full.';
+const NOT_SAVED = trKey('InboxHub couldn\u2019t save your list of accounts. The disk may be full.');
 
 // What gets copied for services that can't open a ready message.
 const shareCopyText = (share) => SHARE.shareText(share) || share.to || '';
@@ -1340,12 +1343,12 @@ function shareRow(acc, share) {
   const label = document.createElement('span');
   const name = document.createElement('div');
   name.className = 'share-name';
-  name.textContent = `${acc.name} · ${svc.label}`;
+  name.textContent = `${isolate(acc.name)} · ${isolate(svc.label)}`;
   const how = document.createElement('div');
   how.className = 'share-how';
-  how.textContent = share.chat && opens ? 'Opens the chat'
-    : opens ? 'Opens a new message, ready to send'
-    : 'Copies the message for you to paste in a chat';
+  how.textContent = share.chat && opens ? tr('Opens the chat')
+    : opens ? tr('Opens a new message, ready to send')
+    : tr('Copies the message for you to paste in a chat');
   label.append(name, how);
   b.append(avatar, label);
   b.onclick = () => shareWith(acc, share);
@@ -1360,11 +1363,12 @@ function openSharePicker(share) {
   const bestAccounts = accounts.filter((a) => best.includes(a.service));
   // Others take the message by pasting; a bare m.me chat link has nothing to paste.
   const others = copyText ? accounts.filter((a) => !best.includes(a.service)) : [];
-  const where = share.service === 'email' ? 'email' : share.service ? (SERVICES[share.service] || {}).label : '';
-  document.getElementById('share-title').textContent = share.service === 'email' ? 'Write an email with' : 'Share with';
+  const email = share.service === 'email';
+  const where = email ? 'email' : share.service ? (SERVICES[share.service] || {}).label : '';
+  document.getElementById('share-title').textContent = share.service === 'email' ? tr('Write an email with') : tr('Share with');
   const preview = share.service === 'email'
-    ? [share.to && `To: ${share.to}`, share.subject && `Subject: ${share.subject}`, share.text].filter(Boolean).join('\n')
-    : share.chat ? `Chat with ${share.chat}` : copyText;
+    ? [share.to && tr('To: {to}', { to: share.to }), share.subject && tr('Subject: {subject}', { subject: share.subject }), share.text].filter(Boolean).join('\n')
+    : share.chat ? tr('Chat with {name}', { name: share.chat }) : copyText;
   document.getElementById('share-preview').textContent = preview;
 
   const section = (text) => {
@@ -1375,16 +1379,16 @@ function openSharePicker(share) {
   };
   const rows = [];
   if (bestAccounts.length) {
-    if (others.length) rows.push(section(`Your ${where} accounts`));
+    if (others.length) rows.push(section(email ? tr('Your email accounts') : tr('Your {service} accounts', { service: where })));
     rows.push(...bestAccounts.map((a) => shareRow(a, share)));
   } else if (where) {
     const none = document.createElement('div');
     none.className = 'share-empty';
-    none.textContent = `You haven't added ${where === 'email' ? 'an email' : `a ${where}`} account.`;
+    none.textContent = email ? tr('You haven\u2019t added an email account.') : tr('You haven\u2019t added a {service} account.', { service: where });
     rows.push(none);
   }
   if (others.length) {
-    if (where) rows.push(section('Other accounts'));
+    if (where) rows.push(section(tr('Other accounts')));
     rows.push(...others.map((a) => shareRow(a, share)));
   }
   shareList.replaceChildren(...rows);
@@ -1392,9 +1396,9 @@ function openSharePicker(share) {
   const link = share.link || '';
   document.getElementById('share-copy').hidden = !copyText;
   shareExternal.textContent = !link ? ''
-    : /^https?:/.test(link) ? 'Open in browser'
-    : /^mailto:/.test(link) ? 'Open in mail app'
-    : 'Open in other app';
+    : /^https?:/.test(link) ? tr('Open in browser')
+    : /^mailto:/.test(link) ? tr('Open in mail app')
+    : tr('Open in other app');
   if (!shareDlg.open) shareDlg.showModal();
   const first = shareList.querySelector('.share-item');
   if (first) first.focus();
@@ -1411,7 +1415,7 @@ function shareWith(acc, share) {
   window.api.focusWindow();
   if (!target) {
     window.api.copyText(shareCopyText(share));
-    toast(`Message copied. Open a chat in ${acc.name} and paste it (${platform === 'darwin' ? '⌘V' : 'Ctrl+V'}).`);
+    toast(tr('Message copied. Open a chat in {name} and paste it ({shortcut}).', { name: acc.name, shortcut: platform === 'darwin' ? '⌘V' : 'Ctrl+V' }));
     return;
   }
   if (wasAsleep) return;
@@ -1433,7 +1437,7 @@ document.getElementById('share-copy').onclick = () => {
   if (!pendingShare) return;
   window.api.copyText(shareCopyText(pendingShare));
   shareDlg.close();
-  toast('Message copied.');
+  toast(tr('Message copied.'));
 };
 shareExternal.onclick = () => {
   if (pendingShare && pendingShare.link) window.api.openLink(pendingShare.link);
@@ -1466,16 +1470,19 @@ function renderUpdate(state) {
   updateBtn.dataset.preparing = String(Boolean(preparing));
   const busy = phase === 'installing' || (phase === 'downloading' && preparing);
   updateBtn.setAttribute('aria-disabled', String(busy));
-  updateLabel.textContent = { available: 'Update', downloading: preparing ? 'Checking' : `${percent}%`, paused: 'Paused', ready: 'Restart', installing: 'Restart', failed: 'Retry' }[phase];
-  const title = {
-    available: inBrowser ? `InboxHub ${v} is available. Click to download it.` : `InboxHub ${v} is available. Click to update.`,
-    downloading: preparing ? `Checking InboxHub ${v} before installing it…` : `Downloading InboxHub ${v}… ${percent}%. Click to pause.`,
-    paused: `The InboxHub ${v} download is paused at ${percent}%. Click to continue.`,
-    ready: `InboxHub ${v} is ready. Click to restart and update.`,
-    installing: `Installing InboxHub ${v}…`,
-    failed: `The update didn’t finish: ${String(error || 'unknown problem').replace(/\.$/, '')}. Click to try again.`,
+  updateLabel.textContent = {
+    available: tr('Update'), downloading: preparing ? tr('Checking') : `${percent}%`, paused: tr('Paused'), ready: tr('Restart'), installing: tr('Restart'), failed: tr('Retry'),
   }[phase];
-  updateBtn.title = busy ? title : `${title}\nRight-click for what’s new.`;
+  const at = { version: v, percent };
+  const title = {
+    available: inBrowser ? tr('InboxHub {version} is available. Click to download it.', at) : tr('InboxHub {version} is available. Click to update.', at),
+    downloading: preparing ? tr('Checking InboxHub {version} before installing it…', at) : tr('Downloading InboxHub {version}… {percent}%. Click to pause.', at),
+    paused: tr('The InboxHub {version} download is paused at {percent}%. Click to continue.', at),
+    ready: tr('InboxHub {version} is ready. Click to restart and update.', at),
+    installing: tr('Installing InboxHub {version}…', at),
+    failed: tr('The update didn’t finish: {error}. Click to try again.', { error: String(error || tr('unknown problem')).replace(/\.$/, '') }),
+  }[phase];
+  updateBtn.title = busy ? title : `${title}\n${tr('Right-click for what’s new.')}`;
   updateBtn.setAttribute('aria-label', title);
   // Checking: a short arc that spins, since there's no percentage to show.
   const filled = preparing ? 0.28 : Math.max(0, Math.min(100, percent)) / 100;
@@ -1499,14 +1506,14 @@ updateBtn.oncontextmenu = (e) => {
   e.preventDefault();
   const { phase, version } = updateState;
   if (phase === 'idle') return;
-  const items = [{ label: `What’s new in ${version}`, icon: 'notes', run: () => window.api.updateNotes() }];
-  if (phase === 'ready') items.push({ label: 'Restart to update', icon: 'reload', run: () => window.api.restartToUpdate() });
-  if (phase === 'downloading' && !updateState.preparing) items.push({ label: 'Pause download', icon: 'pause', run: () => window.api.pauseUpdate() });
-  if (phase === 'paused') items.push({ label: 'Resume download', icon: 'resume', run: () => window.api.startUpdate() });
+  const items = [{ label: tr('What’s new in {version}', { version }), icon: 'notes', run: () => window.api.updateNotes() }];
+  if (phase === 'ready') items.push({ label: tr('Restart to update'), icon: 'reload', run: () => window.api.restartToUpdate() });
+  if (phase === 'downloading' && !updateState.preparing) items.push({ label: tr('Pause download'), icon: 'pause', run: () => window.api.pauseUpdate() });
+  if (phase === 'paused') items.push({ label: tr('Resume download'), icon: 'resume', run: () => window.api.startUpdate() });
   if (phase === 'available' || phase === 'failed' || phase === 'paused' || phase === 'ready') {
-    items.push({ type: 'separator' }, { label: 'Skip this version', icon: 'skip', run: () => window.api.skipUpdate() });
+    items.push({ type: 'separator' }, { label: tr('Skip this version'), icon: 'skip', run: () => window.api.skipUpdate() });
   }
-  MenuUI.open(items, { x: e.clientX, y: e.clientY }, { label: 'Update' });
+  MenuUI.open(items, { x: e.clientX, y: e.clientY }, { label: tr('Update') });
 };
 window.api.on('update-state', renderUpdate);
 window.api.on('update-note', (text) => toast(text));
@@ -1517,10 +1524,10 @@ const helpDlg = document.getElementById('help-dlg');
 function showHelp() {
   MenuUI.close();
   const dev = appInfo.developer;
-  document.getElementById('help-version').textContent = appInfo.version ? `Version ${appInfo.version}` : '';
+  document.getElementById('help-version').textContent = appInfo.version ? tr('Version {version}', { version: appInfo.version }) : '';
   if (dev) {
     const mail = document.getElementById('help-mail');
-    mail.href = `mailto:${dev.email}?subject=${encodeURIComponent('InboxHub help')}`;
+    mail.href = `mailto:${dev.email}?subject=${encodeURIComponent(tr('InboxHub help'))}`;
     mail.textContent = dev.email;
     document.getElementById('help-issues').href = dev.issues;
     document.getElementById('help-linkedin').href = dev.linkedin;
@@ -1554,8 +1561,8 @@ function showMuteAll(next) {
   muteAllBtn.innerHTML = muteAll ? BELL_OFF : BELL; // static SVG defined above
   muteAllBtn.classList.toggle('on', muteAll);
   muteAllBtn.title = muteAll
-    ? 'All notifications are muted \u2014 click to turn them back on'
-    : 'Mute all notifications';
+    ? tr('All notifications are muted \u2014 click to turn them back on')
+    : tr('Mute all notifications');
   muteAllBtn.setAttribute('aria-label', muteAllBtn.title);
   muteAllBtn.setAttribute('aria-pressed', String(muteAll));
   document.body.classList.toggle('all-muted', muteAll);
@@ -1565,10 +1572,10 @@ function showMuteAll(next) {
 muteAllBtn.onclick = () => {
   showMuteAll(!muteAll);
   window.api.setMuteAll(muteAll);
-  toast(muteAll ? 'All notifications muted. Calls still come through.' : 'Notifications are on again.');
+  toast(muteAll ? tr('All notifications muted. Calls still come through.') : tr('Notifications are on again.'));
 };
 window.api.on('mute-all', (muted) => {
-  if (muted !== muteAll) toast(muted ? 'All notifications muted. Calls still come through.' : 'Notifications are on again.');
+  if (muted !== muteAll) toast(muted ? tr('All notifications muted. Calls still come through.') : tr('Notifications are on again.'));
   showMuteAll(muted);
 });
 window.api.on('shake-on-message', (on) => { shakeOn = Boolean(on); });
@@ -1579,7 +1586,7 @@ const THEME_ICONS = {
   light: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm0-5 1 3h-2l1-3Zm0 20-1-3h2l-1 3ZM2 12l3-1v2l-3-1Zm20 0-3 1v-2l3 1ZM4.9 4.9l2.8 1.4-1.4 1.4-1.4-2.8Zm14.2 14.2-2.8-1.4 1.4-1.4 1.4 2.8Zm0-14.2-1.4 2.8-1.4-1.4 2.8-1.4ZM4.9 19.1l1.4-2.8 1.4 1.4-2.8 1.4Z"/></svg>',
   dark: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M20.7 14.6A8.5 8.5 0 0 1 9.4 3.3 9 9 0 1 0 20.7 14.6Z"/></svg>',
 };
-const THEME_NAMES = { system: 'System', light: 'Light', dark: 'Dark' };
+const THEME_NAMES = { system: trKey('System'), light: trKey('Light'), dark: trKey('Dark') };
 const THEME_ORDER = ['system', 'light', 'dark'];
 const themeBtn = document.getElementById('theme');
 let theme = 'system';
@@ -1588,7 +1595,7 @@ function showTheme(next) {
   theme = THEME_ORDER.includes(next) ? next : 'system';
   const after = THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length];
   themeBtn.innerHTML = THEME_ICONS[theme]; // static SVG defined above
-  themeBtn.title = `Theme: ${THEME_NAMES[theme]} — click for ${THEME_NAMES[after]}`;
+  themeBtn.title = tr('Theme: {theme} — click for {next}', { theme: tr(THEME_NAMES[theme]), next: tr(THEME_NAMES[after]) });
   themeBtn.setAttribute('aria-label', themeBtn.title);
 }
 
@@ -1633,7 +1640,7 @@ window.api.on('notify-reply', ({ accountId, id, load, text }) => {
     activate(accountId);
     window.api.focusWindow();
     window.api.copyText(text);
-    toast('This account was asleep, so your reply wasn\u2019t sent. It\u2019s copied: open the chat and paste it.');
+    toast(tr('This account was asleep, so your reply wasn\u2019t sent. It\u2019s copied: open the chat and paste it.'));
     return;
   }
   lastUsed[accountId] = Date.now(); // don't fall asleep while sending it
@@ -1669,7 +1676,7 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
   accounts.forEach((acc) => (acc.sleep === true && acc !== first ? startAsleep(acc) : createView(acc)));
   showMuteAll(data.muteAll);
   // The accounts open all the same, even when the file can't be written now.
-  await persist().catch((err) => { console.error(err); toast(NOT_SAVED); });
+  await persist().catch((err) => { console.error(err); toast(tr(NOT_SAVED)); });
   if (first) activate(first.id);
   else openAddPage();
 })();
