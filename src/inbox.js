@@ -146,12 +146,18 @@ function inboxOpenEntry(entry) {
 
 const REPLY_FAILED = {
   gone: 'Not sent. The account\u2019s page no longer has this message open, so it can\u2019t be answered from here.',
-  'no-box': 'Not sent. The chat didn\u2019t open in time.',
+  'no-chat': 'Not sent. InboxHub couldn\u2019t make sure the right chat was open. Open it and reply there.',
+  'same-name': 'Not sent. More than one chat has this name, so InboxHub can\u2019t tell which is open. Open it and reply there.',
+  draft: 'Not sent. There\u2019s already a draft in this chat. Open it to finish or clear the draft first.',
+  'no-box': 'Not sent. The chat\u2019s message box didn\u2019t show up.',
   'no-type': 'Not sent. InboxHub couldn\u2019t type in the chat\u2019s message box.',
   busy: 'Not sent. The account was being used at the same moment.',
   'not-sent': 'Not sent yet. Your reply is typed in the chat: open it and press Enter.',
+  mixed: 'Not sent yet. The chat\u2019s message box has something else in it besides your reply: open it and check before pressing Enter.',
+  'left-typed': 'Not sent. The page switched chats while your reply was being typed, so it may be in another chat\u2019s message box. Check there before pressing Enter.',
 };
-const RETRY = new Set(['no-box', 'no-type', 'busy']); // nothing was typed, so trying again is safe
+const RETRY = new Set(['no-chat', 'draft', 'no-box', 'no-type', 'busy']); // nothing was typed, so trying again is safe
+const TYPED = new Set(['not-sent', 'mixed']); // the text is in the chat's own box
 
 function inboxSetReply(entry, reply) {
   entry.reply = { ...entry.reply, ...reply };
@@ -191,6 +197,24 @@ function inboxSend(entry) {
   setTimeout(() => {
     if (entry.reply.ref === ref && entry.reply.state === 'sending') inboxSetReply(entry, { state: 'unsure' });
   }, REPLY_WAIT_MS);
+}
+
+// How a reply from a desktop notification went wrong, for the note in the
+// window. The chat is on screen by then. The reply was typed in the
+// notification, which is gone, so it's put on the clipboard, and the note says so.
+function noteReplyFailed(reason, text) {
+  const why = {
+    gone: 'That notification is no longer open in the chat, so your reply wasn\u2019t sent.',
+    'no-chat': 'Your reply wasn\u2019t sent: InboxHub couldn\u2019t make sure the right chat was open. Check the chat and reply there.',
+    'same-name': 'Your reply wasn\u2019t sent: more than one chat has this name. Check the chat and reply there.',
+    draft: 'Your reply wasn\u2019t sent: there\u2019s already a draft in this chat.',
+  }[reason];
+  if (!why && TYPED.has(reason)) return toast(REPLY_FAILED[reason]);
+  if (!why && !Object.hasOwn(REPLY_FAILED, reason)) {
+    return toast('InboxHub couldn\u2019t check that your reply was sent. Look in the chat before sending it again.');
+  }
+  if (text) window.api.copyText(text);
+  toast(`${why || REPLY_FAILED[reason]}${text ? ` Your reply is copied: paste it with ${platform === 'darwin' ? '\u2318V' : 'Ctrl+V'}.` : ''}`);
 }
 
 // The page's answer to a reply. False when the reply wasn't sent from here.
@@ -385,8 +409,8 @@ function inboxMessage(entry, chat, acc, now) {
     const mine = make('span', 'inbox-mine', said);
     mine.dir = 'auto';
     box.append(mine, make('span', 'inbox-how', inboxReplyText(entry.reply)));
-    if (stuck) {
-      if (reason !== 'not-sent') box.append(inboxButton('inbox-act', 'Copy text', `${entry.key}:copy`, () => window.api.copyText(said)));
+    if (how === 'failed' || how === 'unsure') {
+      if (stuck && !TYPED.has(reason)) box.append(inboxButton('inbox-act', 'Copy text', `${entry.key}:copy`, () => window.api.copyText(said)));
       box.append(inboxButton('inbox-act', entry.live ? 'Open chat' : `Open ${acc.name}`, `${entry.key}:goto`, () => inboxOpenEntry(entry)));
     }
     li.append(box);

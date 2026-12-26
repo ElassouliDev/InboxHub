@@ -802,16 +802,16 @@ function createView(acc) {
     } else if (e.channel === 'notify-reply-result') {
       const r = e.args[0] || {};
       if (inboxReplyResult(acc.id, r)) return; // the reply came from the Inbox, which shows how it went
+      const noteKey = `${acc.id}:${r.load}:${r.id}`;
+      const text = noteReplies.get(noteKey);
+      noteReplies.delete(noteKey);
       if (r.ok) {
         inboxOpened(acc.id, r);
       } else {
         // The reply couldn't be sent from the notification: show the chat so you can finish it.
         activate(acc.id);
         window.api.focusWindow();
-        toast(r.reason === 'not-sent' ? 'Your reply is typed in. Press Enter to send it.'
-          : r.reason === 'unsure' ? 'InboxHub couldn\u2019t check that your reply was sent. Look in the chat before sending it again.'
-          : r.reason === 'gone' ? 'That notification is no longer open in the chat. Reply here instead.'
-          : 'Couldn\u2019t send the reply from the notification. Reply here instead.');
+        noteReplyFailed(r.reason, text);
       }
     } else if (e.channel === 'call-ended') {
       window.api.callEnded(acc.id);
@@ -1549,7 +1549,10 @@ window.api.on('notify-click', ({ accountId, id, load }) => {
   activate(accountId);
   try { views[accountId].send('chat-mgr:notify-click', { id, load }); } catch {}
 });
+const noteReplies = new Map(); // reply on its way -> its text, kept until the page says how it went
 window.api.on('notify-reply', ({ accountId, id, load, text }) => {
+  noteReplies.set(`${accountId}:${load}:${id}`, text);
+  if (noteReplies.size > 20) noteReplies.delete(noteReplies.keys().next().value);
   try { views[accountId]?.send('chat-mgr:notify-reply', { id, load, text }); } catch {}
 });
 window.api.on('reload-current', () => activeId && views[activeId]?.reload());
