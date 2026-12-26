@@ -1,0 +1,18 @@
+/* "Other website" on the Add account page, and its permissions (custom-sites-ui.js) */
+.add-field[hidden] { display: none; }
+#add-address { width: 240px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font-size: 14px; outline: none; }
+#add-address:focus { border-color: var(--accent); }
+#add-address::placeholder { color: var(--muted); }
+#add-site-note { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#add-site-note.site-problem { color: var(--danger); }
+.site-suggest { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.site-suggest:hover { text-decoration: underline; }
+.site-suggest:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+dialog.site-perms { width: 420px; max-height: calc(100vh - var(--title-bar) - 32px); overflow-y: auto; }
+dialog.site-perms h3, dialog.site-perms h4 { overflow-wrap: anywhere; }
+dialog.site-perms h4 { margin: 16px 0 4px; font-size: 14px; }
+dialog.site-perms .set-row { padding: 7px 0; font-size: 14px; }
+dialog.site-perms .set-label { font-weight: 400; }
+dialog.site-perms select:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }

@@ -98,7 +98,7 @@ async function addRestoredAccounts(restored) {
     renderTabs();
     throw err;
   }
-  restored.forEach(createView);
+  restored.forEach((acc) => createView(acc));
   renderTabs();
 }
 
@@ -110,7 +110,7 @@ Settings.addSection({
     const { el } = Settings;
     const SETTING_NAMES = {
       theme: 'theme', muteAll: 'notifications', shakeOnMessage: 'notifications',
-      autoUpdateCheck: 'updates', autoInstallUpdates: 'updates', workHours: 'work hours',
+      autoUpdateCheck: 'updates', autoInstallUpdates: 'updates', workHours: 'work hours', savedReplies: 'saved replies',
     };
     const intro = el('p', 'set-intro', 'Save your list of accounts (names, services, colours, groups, order and mutes) and your settings to a file. Restore it here or on another computer.');
     const warning = el('p', 'set-intro');
@@ -135,7 +135,7 @@ Settings.addSection({
     const say = (text) => result.replaceChildren(el('p', 'backup-note', text));
 
     // What the chosen file would do. Nothing happens before "Restore".
-    function preview({ file, add, same, unknown, settings }) {
+    function preview({ file, add, same, unknown, unusable, settings }) {
       const box = el('div', 'backup-preview');
       box.tabIndex = -1;
       box.append(el('h3', '', `Restore from ${file}?`));
@@ -146,10 +146,11 @@ Settings.addSection({
         items.forEach((text) => ul.append(el('li', '', text)));
         box.append(ul);
       };
-      const label = (a) => `${a.name} \u00b7 ${SERVICES[a.service].label}${a.group ? ` \u00b7 ${a.group}` : ''}`;
+      const label = (a) => `${a.name} \u00b7 ${serviceOf(a).label}${a.group ? ` \u00b7 ${a.group}` : ''}`;
       list(`${plural(add.length, 'account')} will be added:`, add.map(label));
       list(`Already in InboxHub, so skipped (${same.length}):`, same.map(label));
       list('Skipped, because this version of InboxHub doesn\u2019t have these services. Update InboxHub to add them:', unknown.map((a) => `${a.name} \u00b7 ${a.service}`));
+      list('Skipped, because the address of these websites can\u2019t be opened:', unusable);
       if (!add.length) box.append(el('p', '', 'There are no new accounts in this file.'));
       let withSettings = null;
       if (settings.length) {

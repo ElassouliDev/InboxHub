@@ -40,20 +40,23 @@ const ACTIONS = {
   search: (_contents, item) => shell.openExternal(searchUrl(item.value)),
 };
 
-// isChat: whether the page belongs to an account. sessions: every account's session.
-function attachChatMenu(contents, { isChat, sessions }) {
+// isChat: whether the page belongs to an account. sessions: every account's
+// session. replies: { list(), insert(frame, reply), manage() }.
+function attachChatMenu(contents, { isChat, sessions, replies }) {
   contents.on('context-menu', (_e, params) => {
     if (!isChat()) return;
-    const template = chatMenuGroups(params).flatMap((group, i) => [
-      ...(i ? [{ type: 'separator' }] : []),
-      ...group.map((item) => ({
-        label: item.label,
-        enabled: item.enabled !== false,
-        click: () => {
-          if (!contents.isDestroyed()) ACTIONS[item.id]?.(contents, item, params, sessions);
-        },
-      })),
-    ]);
+    const toItem = (item) => (item.id === 'separator' ? { type: 'separator' } : {
+      label: item.label,
+      enabled: item.enabled !== false,
+      ...(item.submenu ? { submenu: item.submenu.map(toItem) } : {}),
+      click: () => {
+        if (contents.isDestroyed()) return;
+        if (item.id === 'insert-reply') replies.insert(params.frame || contents.mainFrame, item.value);
+        else if (item.id === 'manage-replies') replies.manage();
+        else ACTIONS[item.id]?.(contents, item, params, sessions);
+      },
+    });
+    const template = chatMenuGroups(params, replies.list()).flatMap((group, i) => [...(i ? [{ type: 'separator' }] : []), ...group.map(toItem)]);
     if (!template.length) return;
     const window = BrowserWindow.fromWebContents(contents);
     if (!window) return;

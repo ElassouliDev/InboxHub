@@ -16,6 +16,9 @@ const { ipcRenderer, webFrame } = require('electron');
 // any other mark never reaches the page.
 const PAGE_LOAD = Date.now().toString(36) + Math.random().toString(36).slice(2, 12).padEnd(10, '0');
 
+// A website added by its address has to ask before it may notify (main.js).
+const ASKS_FIRST = typeof process !== 'undefined' && (process.argv || []).includes('--inboxhub-website');
+
 // Tells a ringing call from a message. A call opens the call popup and gets
 // through mute, and a message can say anything ("video call at 5?", "Missed
 // voice call"), so only wording that is the whole title or the whole text
@@ -507,9 +510,12 @@ webFrame.executeJavaScript(`
           super.addEventListener(type, ...rest);
         }
       }
-      Object.defineProperty(Wrapped, 'permission', { get: () => Native.permission });
+      // Electron knows only yes and no, so before anybody was asked it says
+      // "denied", and a page that sees that never asks.
+      let asked = !${ASKS_FIRST};
+      Object.defineProperty(Wrapped, 'permission', { get: () => (Native.permission === 'denied' && !asked ? 'default' : Native.permission) });
       Object.defineProperty(Wrapped, 'maxActions', { get: () => Native.maxActions });
-      Wrapped.requestPermission = (...args) => Native.requestPermission(...args);
+      Wrapped.requestPermission = (...args) => Native.requestPermission(...args).finally(() => { asked = true; });
       window.Notification = Wrapped;
     }
 

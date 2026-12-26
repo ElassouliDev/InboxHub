@@ -3,6 +3,11 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { SERVICES, SIGN_IN_HOSTS, SHARE } = require('./services');
+const { isCustom, serviceFor, siteHosts, within } = require('./custom-sites');
+const { domainNow, findDomain } = require('./site-domain');
+const { KINDS, kindsOf, askingOrigin, originOf, cleanSites, sitesOfAccounts, createSitePermissions } = require('./site-permissions');
+const { cleanReplies } = require('./reply-list');
+const { insertReply, rememberBox } = require('./insert-reply');
 const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
 const { createStore, isAccountList, isObject, rebuildAccounts } = require('./storage');
 const { findUpdate, downloadUpdate } = require('./updates');
@@ -119,7 +124,7 @@ const settingsStore = createStore(SETTINGS, isObject);
 function loadAccounts() {
   const firstRun = () => [{ id: 'acc-' + Date.now(), name: 'Account 1', color: '#25D366', service: 'whatsapp', mutedUntil: 0 }];
   const accounts = accountStore.load(firstRun, () => {
-    const rebuilt = rebuildAccounts(path.join(DATA, 'Partitions'));
+    const rebuilt = rebuildAccounts(path.join(DATA, 'Partitions'), cleanSites(settings.customSites));
     return rebuilt.length ? rebuilt : firstRun();
   });
   return accounts.map((a) => ({ service: 'whatsapp', mutedUntil: 0, ...a }));
@@ -140,6 +145,7 @@ function saveSettings() {
 // settings, through the setters below. Each one ends here, so that wherever a
 // setting is changed, the others show it at once.
 const workHours = () => cleanWorkHours(settings.workHours) || noWorkHours();
+const savedReplies = () => cleanReplies(settings.savedReplies) || [];
 
 const settingsView = () => ({
   theme: nativeTheme.themeSource,
@@ -149,6 +155,7 @@ const settingsView = () => ({
   autoUpdateCheck: autoUpdateCheck(),
   autoInstallUpdates: autoInstallUpdates(),
   workHours: workHours(),
+  savedReplies: savedReplies(),
   canOpenAtLogin: IS_MAC || IS_WIN,
   canInstallUpdates: canSelfInstall(),
 });
@@ -167,6 +174,11 @@ const SETTING_SETTERS = {
   autoUpdateCheck: (v) => setAutoUpdateCheck(v),
   autoInstallUpdates: (v) => setAutoInstallUpdates(v),
   workHours: (v) => setWorkHours(v),
+  savedReplies: (v) => {
+    settings.savedReplies = v;
+    saveSettings();
+    settingsChanged();
+  },
 };
 
 // From the Settings page or a backup file: only settings we know, with a value that makes sense.
@@ -641,17 +653,83 @@ const sleepCheck = createSleepCheck({
   isSigningIn: (ses) => signingIn.has(ses) || autoSignIn.has(ses),
 });
 
-function configurePartition(partition, service) {
+// ---------- websites added by their address ----------
+// The question a website's page asks, answered once per account and site
+// (site-permissions.js). The built-in services never get here.
+const SITE_ASKS = {
+  notifications: 'show notifications', microphone: 'use your microphone', camera: 'use your camera',
+  screen: 'share your screen', clipboard: 'read what you copied (the clipboard)',
+};
+const sitePermissions = createSitePermissions({
+  read: () => cleanSites(settings.customSites),
+  write: (sites) => {
+    settings.customSites = sites;
+    saveSettings();
+    send('site-notify', sitesMayNotify());
+  },
+  canAsk: (contents, id) => {
+    const host = BrowserWindow.fromWebContents(contents);
+    if (!host || !host.isVisible() || host.isMinimized()) return false;
+    return contents.getType() !== 'webview' || status.activeId === id;
+  },
+  ask: async ({ id, origin, kinds, contents }) => {
+    const acc = savedAccounts.find((a) => a.id === id) || {};
+    const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(contents) || win, {
+      type: 'question',
+      message: `Let ${new URL(origin).host} ${kinds.map((k) => SITE_ASKS[k]).join(' and ')}?`,
+      detail:
+        `This website is open in your account \u201c${acc.name || ''}\u201d. ${APP_NAME} remembers your answer for this account. ` +
+        'To change it later, right-click the account and choose \u201cWebsite permissions\u2026\u201d.',
+      buttons: ['Allow', 'Block', 'Not Now'],
+      defaultId: 2, // Enter pressed while typing in the page gives nothing away
+      cancelId: 2,
+    });
+    return ['allow', 'block', 'later'][response];
+  },
+});
+
+// Accounts of websites that may notify; the window ignores messages from the others.
+const sitesMayNotify = () => savedAccounts.filter((a) => isCustom(a) && sitePermissions.mayNotify(a.id)).map((a) => a.id);
+
+// New, changed and removed websites: their answers follow the accounts.
+function keepSites(accounts) {
+  const before = cleanSites(settings.customSites);
+  const now = sitesOfAccounts(before, accounts);
+  if (JSON.stringify(before) === JSON.stringify(now)) return;
+  settings.customSites = now;
+  saveSettings();
+}
+
+// Widens "chat.example.com" to all of example.com, so that a site may send you
+// to its own sign-in page. Meanwhile the account keeps to the host itself.
+async function widenSites(accounts) {
+  await Promise.all(accounts.filter(isCustom).map(async ({ id }) => {
+    const svc = serviceBySession.get(session.fromPartition(`persist:${id}`));
+    if (svc && svc.site) svc.hosts = siteHosts(await findDomain(svc.site), svc.port);
+  }));
+}
+
+function configurePartition(partition, acc) {
   const ses = session.fromPartition(partition);
   sleepCheck.watch(ses);
-  serviceBySession.set(ses, SERVICES[service] || SERVICES.whatsapp);
-  accountBySession.set(ses, partition.replace(/^persist:/, ''));
+  const svc = serviceFor(acc);
+  if (svc.custom && svc.site) svc.hosts = siteHosts(domainNow(svc.site), svc.port);
+  const id = partition.replace(/^persist:/, '');
+  serviceBySession.set(ses, svc);
+  accountBySession.set(ses, id);
   setUpSpelling(ses, { preferred: app.getPreferredSystemLanguages(), isMac: IS_MAC });
   ses.setUserAgent(CHROME_UA);
   ses.setPermissionRequestHandler((wc, permission, cb, details) => {
     // whatsapp://, tg://, fb-messenger:// and mailto: links ask to open another app.
     if (permission === 'openExternal' && wc && details && details.externalURL && offerShare(wc, details.externalURL)) return cb(false);
     if (!ALLOWED_PERMISSIONS.has(permission)) return cb(false);
+    if (!svc.custom) return allow(wc, permission, cb, details);
+    const origin = wc ? askingOrigin({ requesting: (details && (details.securityOrigin || details.requestingUrl)) || '', page: wc.getURL() }, svc.hosts) : '';
+    sitePermissions.request({ id, origin, kinds: kindsOf(permission, details), contents: wc })
+      .then((yes) => (yes ? allow(wc, permission, cb, details) : cb(false)), () => cb(false));
+  });
+  // A page that may use this gets it, once the system and the screen picker agree.
+  const allow = (wc, permission, cb, details) => {
     if (/^(media|display-capture)$/.test(permission) && wc && details && details.isMainFrame === false) sleepCheck.frameAsksForMedia(wc);
     if (permission === 'display-capture') {
       screenShare.allow(wc, details).then(cb, () => cb(false));
@@ -664,8 +742,13 @@ function configurePartition(partition, service) {
     }
     if (permission === 'media' && IS_WIN) winMediaAccess((details && details.mediaTypes) || []);
     cb(true);
+  };
+  ses.setPermissionCheckHandler((wc, permission, requesting, details = {}) => {
+    if (!ALLOWED_PERMISSIONS.has(permission)) return false;
+    if (!svc.custom) return true;
+    const origin = askingOrigin({ requesting, page: wc ? wc.getURL() : '', embedding: details.embeddingOrigin }, svc.hosts);
+    return sitePermissions.check({ id, origin, permission, mediaType: details.mediaType });
   });
-  ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
   // onBeforeRequest, not will-navigate: it also sees loadURL, server redirects and a popup's first page, and can hold the load.
   ses.webRequest.onBeforeRequest({ urls: ['https://accounts.google.com/*'] }, (details, callback) => {
     holdForBrowserSignIn(ses, details).then(callback, () => callback({}));
@@ -717,6 +800,7 @@ function createWindow() {
     }
   });
   win.on('focus', () => win.flashFrame(false));
+  for (const seen of ['show', 'restore']) win.on(seen, () => sitePermissions.recheck());
   // In full screen there are no window buttons to leave room for.
   win.on('enter-full-screen', () => send('full-screen', true));
   win.on('leave-full-screen', () => send('full-screen', false));
@@ -1154,6 +1238,8 @@ function editMenuItems() {
     { label: 'Find in Page…', accelerator: 'CmdOrCtrl+F', click: find('open') },
     { label: 'Find Next', accelerator: IS_MAC ? 'Cmd+G' : 'F3', click: find('next') },
     { label: 'Find Previous', accelerator: IS_MAC ? 'Cmd+Shift+G' : 'Shift+F3', click: find('previous') },
+    { type: 'separator' },
+    { label: 'Insert Saved Reply…', accelerator: 'CmdOrCtrl+;', click: openReplies },
     ...(IS_MAC
       ? [
           { type: 'separator' },
@@ -1186,7 +1272,41 @@ function switchBy(step) {
   showWindow();
   send('switch-by', step);
 }
-const APP_KEYS = { switcher: openSwitcher, next: () => switchBy(1), previous: () => switchBy(-1) };
+
+// ---------- saved replies ----------
+// The list opens over the account; the text goes where you were typing.
+const accountPage = (id) => {
+  const ses = id && accountIds.includes(id) ? session.fromPartition(`persist:${id}`) : null;
+  return (ses && webContents.getAllWebContents().find((c) => c.getType() === 'webview' && c.session === ses)) || null;
+};
+let replyFrame = null; // the part of the page that had the cursor when the list opened
+
+async function openReplies() {
+  // First of all: showing the window can take the keyboard from the page.
+  const page = accountPage(status.activeId);
+  replyFrame = page && (page.focusedFrame || page.mainFrame);
+  if (replyFrame) await rememberBox(replyFrame);
+  showWindow();
+  if (win) win.webContents.focus();
+  send('saved-replies', 'pick');
+}
+
+const REPLY_COPIED = {
+  'no-box': 'Copied. Click in a message box and paste it.',
+  failed: 'InboxHub couldn\u2019t type it in this box, so it\u2019s copied. If it isn\u2019t there, paste it.',
+};
+async function insertReplyIn(frame, reply) {
+  const result = await insertReply(frame, reply.text);
+  if (REPLY_COPIED[result]) send('update-note', REPLY_COPIED[result]);
+}
+ipcMain.handle('replies:insert', (e, index) => {
+  const reply = win && e.sender === win.webContents && savedReplies()[index];
+  const frame = replyFrame;
+  replyFrame = null;
+  return reply ? insertReplyIn(frame, reply) : undefined;
+});
+
+const APP_KEYS = { replies: openReplies, switcher: openSwitcher, next: () => switchBy(1), previous: () => switchBy(-1) };
 
 function buildMenu() {
   const template = [
@@ -1413,10 +1533,17 @@ const CALL_NETWORK_POLICY = 'default_public_and_private_interfaces';
 app.on('web-contents-created', (_e, contents) => {
   contents.setWebRTCIPHandlingPolicy(CALL_NETWORK_POLICY);
   watchForGoogleRefusal(contents);
-  attachChatMenu(contents, { isChat: () => serviceBySession.has(contents.session), sessions: () => serviceBySession.keys() });
+  attachChatMenu(contents, { isChat: () => serviceBySession.has(contents.session), sessions: () => serviceBySession.keys(), replies: {
+    list: savedReplies,
+    insert: (frame, reply) => insertReplyIn(frame, reply),
+    manage: () => { showWindow(); send('saved-replies', 'manage'); },
+  } });
   if (contents.getType() === 'window') {
     // Keep background accounts fully awake so their messages and calls arrive on time.
-    contents.on('will-attach-webview', (_ev, webPreferences) => {
+    contents.on('will-attach-webview', (_ev, webPreferences, params) => {
+      // Read by webview-preload.js: this page has to ask before it may notify.
+      const acc = savedAccounts.find((a) => `persist:${a.id}` === params.partition);
+      if (acc && isCustom(acc)) webPreferences.additionalArguments = ['--inboxhub-website'];
       webPreferences.backgroundThrottling = false;
       webPreferences.nodeIntegration = false;
       webPreferences.contextIsolation = true;
@@ -1495,11 +1622,13 @@ app.on('web-contents-created', (_e, contents) => {
 // ---------- messages from the window ----------
 let savedAccounts = []; // as the window last loaded or saved them
 
-ipcMain.handle('accounts:load', () => {
+ipcMain.handle('accounts:load', async () => {
   const accounts = loadAccounts();
   savedAccounts = accounts;
-  accounts.forEach((a) => configurePartition(`persist:${a.id}`, a.service));
+  keepSites(accounts);
+  accounts.forEach((a) => configurePartition(`persist:${a.id}`, a));
   accountIds = accounts.map((a) => a.id);
+  await widenSites(accounts);
   return {
     accounts,
     recent: cleanRecent(settings.recentAccounts, accountIds),
@@ -1511,19 +1640,37 @@ ipcMain.handle('accounts:load', () => {
     muteAll: allMuted(),
     shakeOnMessage: shakeOnMessage(),
     settings: settingsView(),
+    siteNotify: sitesMayNotify(),
     userAgent: CHROME_UA,
     webviewPreload: pathToFileURL(path.join(__dirname, 'webview-preload.js')).href,
   };
 });
 
-ipcMain.handle('accounts:save', (_e, accounts) => {
-  accounts.forEach((a) => configurePartition(`persist:${a.id}`, a.service));
+ipcMain.handle('accounts:save', async (_e, accounts) => {
+  accounts.forEach((a) => configurePartition(`persist:${a.id}`, a));
   accountStore.save(accounts);
   savedAccounts = accounts;
+  keepSites(accounts);
   // The last account left a group: its work hours go with it.
   const hours = keepGroups(workHours(), accounts.map((a) => a.group));
   if (hours.groups.length < workHours().groups.length) setWorkHours(hours);
   accountIds = accounts.map((a) => a.id);
+  send('site-notify', sitesMayNotify());
+  await widenSites(accounts); // last: a later save must never be overtaken by this one
+});
+
+// "Website permissions…" in the menu of a website's account.
+ipcMain.handle('site:permissions', (_e, id) => {
+  const page = accountIds.includes(id) ? accountPage(id) : null;
+  const svc = page && serviceBySession.get(page.session);
+  const origin = page ? originOf(page.getURL()) : '';
+  return sitePermissions.list(id, svc && origin && svc.hosts.some((h) => within(new URL(origin).host, h)) ? origin : '');
+});
+ipcMain.handle('site:permission-set', (_e, id, origin, kind, value) => {
+  const svc = accountIds.includes(id) && serviceBySession.get(session.fromPartition(`persist:${id}`));
+  if (!svc || !svc.custom || !KINDS.includes(kind) || !['ask', 'allow', 'block'].includes(value)) return;
+  if (!origin || originOf(origin) !== origin || !svc.hosts.some((h) => within(new URL(origin).host, h))) return;
+  sitePermissions.set(id, origin, kind, value === 'ask' ? undefined : value === 'allow');
 });
 
 ipcMain.handle('accounts:wipe', async (_e, id) => {
@@ -1558,6 +1705,7 @@ ipcMain.on('badge:set', (_e, next) => {
   if (win) win.setTitle(total > 0 ? `(${total}) ${APP_NAME}` : APP_NAME);
   updateTray();
   refreshAccountMenu();
+  sitePermissions.recheck(); // another account may be on screen now
 });
 
 ipcMain.on('window:focus', () => showWindow());

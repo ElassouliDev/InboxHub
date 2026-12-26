@@ -25,7 +25,7 @@ test('settings, work hours and backup', { timeout: 90000 }, async (t) => {
 
   await t.test('one page at a time', () => {
     assert.deepEqual(r.opened, { settings: true, add: false, view: 0 });
-    assert.deepEqual(r.sections, ['General', 'Notifications', 'Updates', 'Backup']);
+    assert.deepEqual(r.sections, ['General', 'Notifications', 'Saved replies', 'Updates', 'Backup']);
     assert.deepEqual(r.addOpened, { settings: false, add: true, view: 0 });
     assert.deepEqual(r.settingsAgain, { settings: true, add: false, view: 0 });
     assert.deepEqual(r.closed, { settings: false, add: false, view: 1 });

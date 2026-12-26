@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { SERVICES } = require('./services');
+const { CUSTOM, serviceFor } = require('./custom-sites');
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 // No accounts at all is fine: that is what removing the last one leaves.
@@ -155,7 +156,8 @@ function serviceOfFolder(dir) {
   return [...scores].sort((a, b) => b[1] - a[1]).map(([key]) => key)[0] || null;
 }
 
-function rebuildAccounts(partitionsDir) {
+// sites: what the settings know of accounts on other websites, { id: { url } }.
+function rebuildAccounts(partitionsDir, sites = {}) {
   let folders = [];
   try {
     folders = fs.readdirSync(partitionsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
@@ -163,14 +165,20 @@ function rebuildAccounts(partitionsDir) {
   const count = {};
   const accounts = [];
   for (const folder of folders) {
-    // Removing an account empties its folder but leaves it behind, so a
-    // folder no service left anything in is not brought back.
-    const service = serviceOfFolder(path.join(partitionsDir, folder));
-    if (!service) continue;
     let id = folder;
     try {
       id = decodeURIComponent(folder); // Chromium escapes unusual characters
     } catch {}
+    if (Object.hasOwn(sites, id)) {
+      const { url } = sites[id];
+      const { label, color } = serviceFor({ service: CUSTOM, url });
+      accounts.push({ id, name: label, color, service: CUSTOM, url, mutedUntil: 0 });
+      continue;
+    }
+    // Removing an account empties its folder but leaves it behind, so a
+    // folder no service left anything in is not brought back.
+    const service = serviceOfFolder(path.join(partitionsDir, folder));
+    if (!service) continue;
     count[service] = (count[service] || 0) + 1;
     const { label, color } = SERVICES[service];
     accounts.push({ id, name: count[service] > 1 ? `${label} ${count[service]}` : label, color, service, mutedUntil: 0 });
