@@ -178,4 +178,4 @@ function rebuildAccounts(partitionsDir) {
   return accounts;
 }
 
-module.exports = { createStore, isAccountList, isObject, rebuildAccounts };
+module.exports = { createStore, writeWhole, isAccountList, isObject, rebuildAccounts };

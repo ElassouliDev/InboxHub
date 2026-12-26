@@ -6,6 +6,9 @@ const { SERVICES, SIGN_IN_HOSTS, SHARE } = require('./services');
 const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
 const { createStore, isAccountList, isObject, rebuildAccounts } = require('./storage');
 const { findUpdate, downloadUpdate } = require('./updates');
+const { noWorkHours, cleanWorkHours, renameGroup, keepGroups } = require('./quiet');
+const { cleanSetting } = require('./app-settings');
+const { setUpBackup } = require('./backup-files');
 const { spawn, execFile } = require('child_process');
 
 const APP_NAME = 'InboxHub';
@@ -125,6 +128,55 @@ function saveSettings() {
   }
 }
 
+// ---------- settings page ----------
+// The Settings page, the menus, the tray and the sidebar all change the same
+// settings, through the setters below. Each one ends here, so that wherever a
+// setting is changed, the others show it at once.
+const workHours = () => cleanWorkHours(settings.workHours) || noWorkHours();
+
+const settingsView = () => ({
+  theme: nativeTheme.themeSource,
+  openAtLogin: isOpenAtLogin(),
+  muteAll: allMuted(),
+  shakeOnMessage: shakeOnMessage(),
+  autoUpdateCheck: autoUpdateCheck(),
+  autoInstallUpdates: autoInstallUpdates(),
+  workHours: workHours(),
+  canOpenAtLogin: IS_MAC || IS_WIN,
+  canInstallUpdates: canSelfInstall(),
+});
+
+function settingsChanged() {
+  buildMenu();
+  updateTray();
+  send('settings', settingsView());
+}
+
+const SETTING_SETTERS = {
+  theme: (v) => setTheme(v),
+  openAtLogin: (v) => setOpenAtLogin(v),
+  muteAll: (v) => setMuteAll(v),
+  shakeOnMessage: (v) => setShakeOnMessage(v),
+  autoUpdateCheck: (v) => setAutoUpdateCheck(v),
+  autoInstallUpdates: (v) => setAutoInstallUpdates(v),
+  workHours: (v) => setWorkHours(v),
+};
+
+// From the Settings page or a backup file: only settings we know, with a value that makes sense.
+function applySetting(key, value) {
+  const clean = cleanSetting(key, value);
+  if (clean === undefined || JSON.stringify(clean) === JSON.stringify(settingsView()[key])) return;
+  SETTING_SETTERS[key](clean);
+}
+
+function setWorkHours(next) {
+  settings.workHours = next;
+  saveSettings();
+  settingsChanged();
+}
+
+const settingsItem = () => ({ label: 'Settings\u2026', accelerator: 'CmdOrCtrl+,', click: () => { showWindow(); send('open-settings'); } });
+
 // ---------- theme ----------
 // nativeTheme drives prefers-color-scheme for our sidebar and for the
 // WhatsApp and Telegram pages (when their own theme is "System default").
@@ -142,8 +194,7 @@ function setTheme(theme) {
   nativeTheme.themeSource = theme;
   settings.theme = theme;
   saveSettings();
-  buildMenu();
-  updateTray();
+  settingsChanged();
   send('theme', theme);
 }
 
@@ -162,23 +213,36 @@ const shakeOnMessage = () => settings.shakeOnMessage !== false;
 function setMuteAll(muted) {
   settings.muteAll = Boolean(muted);
   saveSettings();
-  buildMenu();
-  updateTray();
+  settingsChanged();
   send('mute-all', settings.muteAll);
 }
 
 function setShakeOnMessage(enabled) {
   settings.shakeOnMessage = Boolean(enabled);
   saveSettings();
-  buildMenu();
-  updateTray();
+  settingsChanged();
   send('shake-on-message', settings.shakeOnMessage);
 }
 
 const notificationMenuItems = () => [
   { label: 'Mute All Notifications', type: 'checkbox', accelerator: 'CmdOrCtrl+Shift+M', checked: allMuted(), click: (item) => setMuteAll(item.checked) },
   { label: 'Shake on New Messages', type: 'checkbox', checked: shakeOnMessage(), click: (item) => setShakeOnMessage(item.checked) },
+  ...workHoursMenuItems(),
 ];
+
+// Outside work hours: "Quiet until Mon 09:00", and a way to turn notifications
+// on anyway. The window works this out (work-hours.js) and sends it with the counts.
+function workHoursMenuItems() {
+  const { note, action } = status.workHours || {};
+  if (!note) return [];
+  return [
+    { type: 'separator' },
+    { label: note, enabled: false },
+    action === 'follow'
+      ? { label: 'Follow Work Hours Again', click: () => send('work-hours-on', false) }
+      : { label: 'Turn On Until Next Work Period', click: () => send('work-hours-on', true) },
+  ];
+}
 
 const themeMenuItems = () =>
   THEMES.map((t) => ({
@@ -676,8 +740,7 @@ function setAutoInstallUpdates(enabled) {
   settings.autoInstallUpdates = Boolean(enabled);
   saveSettings();
   scheduleUpdateChecks();
-  buildMenu();
-  updateTray();
+  settingsChanged();
   if (enabled && (upd.phase === 'available' || upd.phase === 'paused')) startUpdate();
   else if (enabled && upd.phase === 'idle') checkForUpdates({ manual: false });
 }
@@ -686,8 +749,7 @@ function setAutoUpdateCheck(enabled) {
   settings.autoUpdateCheck = enabled;
   saveSettings();
   scheduleUpdateChecks();
-  buildMenu();
-  updateTray();
+  settingsChanged();
 }
 
 function scheduleUpdateChecks() {
@@ -979,7 +1041,7 @@ function accountMenuItems() {
 // Rebuilding the menu bar only when what it shows changed.
 let accountMenuKey = '';
 function refreshAccountMenu() {
-  const key = JSON.stringify([status.activeId, status.accounts.map((a) => [a.id, a.name, a.label, a.group, a.muted, a.unread])]);
+  const key = JSON.stringify([status.activeId, status.workHours, status.accounts.map((a) => [a.id, a.name, a.label, a.group, a.muted, a.unread])]);
   if (key === accountMenuKey) return;
   accountMenuKey = key;
   buildMenu();
@@ -994,6 +1056,8 @@ function buildMenu() {
             { role: 'about' },
             shareAppItem(),
             ...updateMenuItems(),
+            { type: 'separator' },
+            settingsItem(),
             { type: 'separator' },
             { role: 'services' },
             { type: 'separator' },
@@ -1010,7 +1074,7 @@ function buildMenu() {
         { label: 'Reload Current Account', accelerator: 'CmdOrCtrl+R', click: () => send('reload-current') },
         { type: 'separator' },
         { label: 'Close Window', accelerator: 'CmdOrCtrl+W', click: () => win && win.hide() },
-        ...(IS_MAC ? [] : [{ label: 'Quit', accelerator: 'Ctrl+Q', click: () => app.quit() }]),
+        ...(IS_MAC ? [] : [settingsItem(), { type: 'separator' }, { label: 'Quit', accelerator: 'Ctrl+Q', click: () => app.quit() }]),
       ],
     },
     { role: 'editMenu' },
@@ -1053,11 +1117,16 @@ function buildMenu() {
 }
 
 function isOpenAtLogin() {
-  return app.getLoginItemSettings().openAtLogin;
+  // Windows compares the arguments as well, so they must match the ones set below.
+  const login = app.getLoginItemSettings({ args: LOGIN_ARGS });
+  // Turned off in Task Manager: still listed there, but Windows won't open it.
+  return login.openAtLogin && !(IS_WIN && login.executableWillLaunchAtLogin === false);
 }
+const LOGIN_ARGS = ['--hidden'];
 
 function setOpenAtLogin(enabled) {
-  app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: true, args: ['--hidden'] });
+  app.setLoginItemSettings({ openAtLogin: enabled, openAsHidden: true, args: LOGIN_ARGS });
+  settingsChanged(); // shows what the system says now, which may still be no
 }
 
 function createTray() {
@@ -1097,12 +1166,13 @@ function updateTray() {
       ? [{ label: 'Install Updates Automatically', type: 'checkbox', checked: autoInstallUpdates(), click: (item) => setAutoInstallUpdates(item.checked) }]
       : []),
     shareAppItem(),
+    settingsItem(),
     { type: 'separator' },
     { label: `Quit ${APP_NAME}`, click: () => app.quit() },
   ]);
   tray.setContextMenu(menu);
   tray.setToolTip(
-    (status.total > 0 ? `${APP_NAME} — ${status.total} unread` : APP_NAME) + (allMuted() ? ' (notifications muted)' : ''),
+    (status.total > 0 ? `${APP_NAME} — ${status.total} unread` : APP_NAME) + (allMuted() ? ' (notifications muted)' : status.workHours?.note ? ` (${status.workHours.note})` : ''),
   );
   if (IS_MAC) tray.setTitle(status.total > 0 ? String(status.total) : status.dot ? '•' : '');
 }
@@ -1246,8 +1316,11 @@ app.on('web-contents-created', (_e, contents) => {
 });
 
 // ---------- messages from the window ----------
+let savedAccounts = []; // as the window last loaded or saved them
+
 ipcMain.handle('accounts:load', () => {
   const accounts = loadAccounts();
+  savedAccounts = accounts;
   accounts.forEach((a) => configurePartition(`persist:${a.id}`, a.service));
   return {
     accounts,
@@ -1257,6 +1330,7 @@ ipcMain.handle('accounts:load', () => {
     theme: nativeTheme.themeSource,
     muteAll: allMuted(),
     shakeOnMessage: shakeOnMessage(),
+    settings: settingsView(),
     userAgent: CHROME_UA,
     webviewPreload: pathToFileURL(path.join(__dirname, 'webview-preload.js')).href,
   };
@@ -1265,6 +1339,10 @@ ipcMain.handle('accounts:load', () => {
 ipcMain.handle('accounts:save', (_e, accounts) => {
   accounts.forEach((a) => configurePartition(`persist:${a.id}`, a.service));
   accountStore.save(accounts);
+  savedAccounts = accounts;
+  // The last account left a group: its work hours go with it.
+  const hours = keepGroups(workHours(), accounts.map((a) => a.group));
+  if (hours.groups.length < workHours().groups.length) setWorkHours(hours);
 });
 
 ipcMain.handle('accounts:wipe', async (_e, id) => {
@@ -1273,6 +1351,7 @@ ipcMain.handle('accounts:wipe', async (_e, id) => {
 });
 
 ipcMain.on('badge:set', (_e, next) => {
+  const before = status.total;
   status = next;
   const { total, dot } = next;
   if (IS_MAC) app.dock.setBadge(total > 0 ? String(total) : dot ? '•' : '');
@@ -1281,7 +1360,8 @@ ipcMain.on('badge:set', (_e, next) => {
     // The Windows taskbar has no badge API, so draw the count as an overlay.
     const overlay = next.overlay ? nativeImage.createFromDataURL(next.overlay) : null;
     win.setOverlayIcon(overlay, total > 0 ? `${total} unread` : '');
-    if (total > 0 && !win.isFocused()) win.flashFrame(true);
+    // Only for more unread than before: quiet accounts aren't in the total, so they never flash.
+    if (total > before && !allMuted() && !win.isFocused()) win.flashFrame(true);
   }
   if (win) win.setTitle(total > 0 ? `(${total}) ${APP_NAME}` : APP_NAME);
   updateTray();
@@ -1292,6 +1372,26 @@ ipcMain.on('window:focus', () => showWindow());
 // A page's microphone recorded only silence (Windows blocks it without saying so).
 ipcMain.on('media:silent', () => {
   if (IS_WIN) offerMediaFix('microphone', { silent: true });
+});
+
+// Settings page. Asked for again each time it opens or the window gets the
+// focus: "Open at login" can also be changed in the system's own settings.
+ipcMain.handle('settings:get', () => {
+  updateTray();
+  return settingsView();
+});
+ipcMain.on('settings:set', (_e, key, value) => applySetting(key, value));
+ipcMain.on('work-hours:rename-group', (_e, from, to) => {
+  if (typeof from !== 'string' || typeof to !== 'string' || !to) return;
+  if (workHours().groups.some((g) => g.group === from)) setWorkHours(renameGroup(workHours(), from, to));
+});
+setUpBackup({
+  getWindow: () => win,
+  folder: () => app.getPath('documents'),
+  version: app.getVersion(),
+  accounts: () => savedAccounts,
+  settings: settingsView,
+  applySetting,
 });
 
 ipcMain.on('mute-all:set', (_e, muted) => setMuteAll(muted));
@@ -1537,6 +1637,8 @@ app.whenReady().then(() => {
     flushCookies();
   });
   powerMonitor.on('suspend', () => { flushCookies(); });
+  // Work hours may have started or ended while the computer slept.
+  powerMonitor.on('resume', () => send('recheck-work-hours'));
 });
 
 app.on('activate', () => {

@@ -31,7 +31,10 @@ let shakeOn = true; // "Shake on New Messages"
 
 const serviceOf = (acc) => SERVICES[acc.service] || SERVICES.whatsapp;
 const serviceName = (acc) => serviceOf(acc).fullName || serviceOf(acc).label;
-const isMuted = (acc) => acc.mutedUntil === MUTE_FOREVER || acc.mutedUntil > Date.now();
+// quiet.js decides, from the mutes and the work hours.
+const quietOf = (acc) => Quiet.quietState(acc, { muteAll, workHours }, Date.now());
+const isMuted = (acc) => !quietOf(acc).counted; // muted, or outside its work hours: not in the totals
+const isQuiet = (acc) => quietOf(acc).quiet; // no notifications, sounds or shaking
 
 function mutedLabel(acc) {
   if (acc.mutedUntil === MUTE_FOREVER) return 'Muted until you unmute';
@@ -40,6 +43,10 @@ function mutedLabel(acc) {
   const time = t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return `Muted until ${sameDay ? time : t.toLocaleDateString([], { weekday: 'short' }) + ' ' + time}`;
 }
+
+// Why an account is quiet, for its tooltip.
+const quietLabel = (acc) =>
+  [Quiet.mutedByHand(acc, Date.now()) ? mutedLabel(acc) : '', workHoursNote(workHoursOf(acc))].filter(Boolean).join('\n');
 
 // ---------- dialogs ----------
 const dlg = document.getElementById('dlg');
@@ -170,7 +177,8 @@ async function renameGroup(oldName) {
   const res = await ask({ title: 'Rename group', value: oldName, okLabel: 'Save' });
   const name = res && res.value;
   if (!name || name === oldName) return;
-  // Renaming to an existing group's name merges the two.
+  // Renaming to an existing group's name merges the two, and that group's work hours stay.
+  if (!groupNames().includes(name)) window.api.renameWorkHoursGroup(oldName, name);
   accounts.forEach((a) => { if (a.group === oldName) a.group = name; });
   if (collapsedGroups.delete(oldName)) collapsedGroups.add(name);
   normalizeGroups();
@@ -270,7 +278,7 @@ function groupHeader(name, members) {
 // A folded group shows its accounts as small dots and adds up their unread counts.
 function foldedSummary(name, members) {
   const wrap = document.createElement('button');
-  wrap.className = 'group-folded' + (members.some((a) => a.id === activeId) && !isAddPageOpen() ? ' active' : '');
+  wrap.className = 'group-folded' + (members.some((a) => a.id === activeId) && !isPageOpen() ? ' active' : '');
   wrap.title = members.map((a) => a.name).join(', ');
   const dots = document.createElement('span');
   dots.className = 'group-dots';
@@ -312,14 +320,14 @@ function renderTabs() {
     const svc = serviceOf(acc);
     const muted = isMuted(acc);
     const b = document.createElement('div');
-    b.className = 'tab' + (acc.id === activeId && !isAddPageOpen() ? ' active' : '') + (muted ? ' muted' : '') +
+    b.className = 'tab' + (acc.id === activeId && !isPageOpen() ? ' active' : '') + (muted ? ' muted' : '') +
       (loadProblem[acc.id] ? ' problem' : '');
     b.dataset.id = acc.id;
     b.setAttribute('role', 'button');
     b.tabIndex = 0;
     b.style.background = acc.color;
     const keys = i < 9 ? `  (${mod}${i + 1})` : '';
-    b.title = `${acc.name} · ${serviceName(acc)}${acc.group ? ' · ' + acc.group : ''}${keys}${muted ? '\n' + mutedLabel(acc) : ''}\nDrag to reorder or into a group`;
+    b.title = `${acc.name} · ${serviceName(acc)}${acc.group ? ' · ' + acc.group : ''}${keys}${quietLabel(acc) && '\n' + quietLabel(acc)}\nDrag to reorder or into a group`;
     b.append(initials(acc.name));
 
     const kind = document.createElement('span');
@@ -364,11 +372,15 @@ function renderTabs() {
   const counted = accounts.filter((a) => !isMuted(a));
   const total = counted.reduce((sum, a) => sum + Math.max(0, unread[a.id] || 0), 0);
   const dot = total === 0 && counted.some((a) => unread[a.id] < 0);
+  // Muted, unmuted, moved to a group with other hours, or the hours ended: tell the page.
+  accounts.forEach((a) => { if (toldQuiet[a.id] !== isQuiet(a)) sendMuteState(a); });
+  Settings.refresh();
   window.api.setBadge({
     total,
     dot,
+    workHours: workHoursStatus(),
     overlay: overlayImage(total, dot),
-    activeId: isAddPageOpen() ? null : activeId,
+    activeId: isPageOpen() ? null : activeId,
     accounts: accounts.map((a) => ({
       id: a.id, name: a.name, label: serviceName(a), group: a.group || '', unread: unread[a.id] || 0, muted: isMuted(a),
     })),
@@ -532,7 +544,7 @@ const lastShake = {}; // id -> time of the last shake
 
 function messageArrived(id, { fromNotification = false } = {}) {
   const acc = accounts.find((a) => a.id === id);
-  if (!acc || muteAll || !shakeOn || isMuted(acc)) return;
+  if (!acc || !shakeOn || isQuiet(acc)) return;
   if (!fromNotification && Date.now() < (quietUntil[id] || 0)) return;
   if (Date.now() - (lastShake[id] || 0) < SHAKE_GAP_MS) return;
   lastShake[id] = Date.now();
@@ -557,8 +569,10 @@ function unreadFromTitle(svc, title) {
   return svc.titleDot && svc.titleDot.test(title) ? -1 : 0;
 }
 
+const toldQuiet = {}; // id -> what its page was last told
 function sendMuteState(acc) {
-  try { views[acc.id]?.send('chat-mgr:muted', muteAll || isMuted(acc)); } catch {}
+  toldQuiet[acc.id] = isQuiet(acc);
+  try { views[acc.id]?.send('chat-mgr:muted', toldQuiet[acc.id]); } catch {}
 }
 
 // ---------- pages that fail to load ----------
@@ -762,6 +776,8 @@ function createView(acc) {
       openSharePicker({ service: '', text: text || (url ? '' : title), url, phone: '', chat: '', to: '', subject: title, link: '' });
     } else if (e.channel === 'notify') {
       // A chat message: the app shows it with a Reply box (see webview-preload.js).
+      // The page may not have heard yet that it is quiet now (just after the computer wakes up).
+      if (isQuiet(acc)) return;
       const n = e.args[0] || {};
       window.api.notify({
         accountId: acc.id, id: n.id, title: n.title, body: n.body, tag: n.tag, icon: n.icon, silent: n.silent,
@@ -796,6 +812,7 @@ function createView(acc) {
 function activate(id) {
   if (!views[id]) return;
   closeAddPage();
+  Settings.close();
   activeId = id;
   // Showing an account unfolds its group.
   const acc = accounts.find((a) => a.id === id);
@@ -834,6 +851,8 @@ let nameEdited = false;
 function isAddPageOpen() {
   return !document.getElementById('add-page').hidden;
 }
+// The Add or the Settings page covers the accounts.
+const isPageOpen = () => isAddPageOpen() || Settings.isOpen();
 
 function serviceGroups() {
   const listed = new Set(SERVICE_GROUPS.flatMap(([, keys]) => keys));
@@ -950,6 +969,7 @@ function renderServiceCards() {
 }
 
 function openAddPage(group = null) {
+  Settings.close();
   addGroup = typeof group === 'string' ? group : null;
   addPage.querySelector('h1').textContent = addGroup ? `Add an account to \u201c${addGroup}\u201d` : 'Add an account';
   addService = null;
@@ -1037,6 +1057,7 @@ async function removeAccount(id) {
   delete unreadBySource[id];
   delete quietUntil[id];
   delete lastShake[id];
+  delete toldQuiet[id];
   accounts = accounts.filter((a) => a.id !== id);
   await window.api.wipe(id);
   await persist();
@@ -1092,7 +1113,8 @@ function openMenu(e, id) {
     }),
     document.createElement('hr'),
   ];
-  if (isMuted(acc)) {
+  items.push(...workHoursMenu(acc));
+  if (Quiet.mutedByHand(acc, Date.now())) {
     const note = document.createElement('div');
     note.className = 'menu-note';
     note.textContent = mutedLabel(acc);
@@ -1523,6 +1545,8 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
   platform = data.platform;
   showTheme(data.theme);
   shakeOn = data.shakeOnMessage !== false;
+  workHours = data.settings.workHours;
+  Settings.update(data.settings);
   accounts.forEach(createView);
   showMuteAll(data.muteAll);
   await persist();
