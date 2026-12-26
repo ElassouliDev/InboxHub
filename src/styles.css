@@ -41,21 +41,43 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 /* the title bar across the top, the sidebar and the pages below it (menus.css) */
 body { display: grid; grid-template: var(--title-bar) minmax(0, 1fr) / auto minmax(0, 1fr); }
 
-#sidebar { width: 72px; flex: none; background: var(--side); display: flex; flex-direction: column;
+#sidebar { --tab: 48px; width: 72px; flex: none; background: var(--side); display: flex; flex-direction: column;
   align-items: center; padding: 12px 0; gap: 10px; border-inline-end: 1px solid var(--line);
   -webkit-app-region: drag; }
+#tabs-box { position: relative; display: flex; flex-direction: column; align-self: stretch; min-height: 0; margin-top: -8px; }
 #tabs { display: flex; flex-direction: column; gap: 10px; align-items: center; overflow-y: auto; overflow-x: hidden;
-  padding: 8px 8px; margin-top: -8px; }
-#tabs, .side-btn, .theme-btn { -webkit-app-region: no-drag; }
+  padding: 8px; scrollbar-width: none; scroll-padding-block: 30px; --fade-up: 0px; --fade-down: 0px;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-up), #000 calc(100% - var(--fade-down)), transparent); }
+#tabs:not(.more-up, .more-down) { mask-image: none; }
+#tabs.more-up { --fade-up: 34px; }
+#tabs.more-down { --fade-down: 34px; }
+/* the arrow where there are more accounts (sidebar.js) */
+.tabs-more { position: absolute; inset-inline: 0; margin-inline: auto; z-index: 1; width: 34px; height: 20px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 10px; background: var(--chip); color: var(--text);
+  cursor: pointer; box-shadow: 0 1px 4px var(--shadow); }
+.tabs-more[hidden] { display: none; }
+.tabs-more svg { width: 14px; height: 14px; }
+.tabs-more:hover { filter: brightness(1.08); }
+.tabs-more.news { background: var(--accent); color: var(--on-accent); }
+body.all-muted .tabs-more.news { background: var(--muted); color: #fff; }
+#tabs-up { top: 2px; }
+#tabs-down { bottom: 2px; }
+/* more accounts than fit: everything a little smaller */
+#sidebar.compact { --tab: 42px; gap: 6px; }
+.compact #tabs, .compact .group { gap: 8px; }
+.compact .tab { font-size: 15px; }
+.compact .side-btn { width: 40px; height: 40px; font-size: 22px; }
+.compact .theme-btn { width: 36px; height: 34px; }
+#tabs, .tabs-more, .side-btn, .theme-btn { -webkit-app-region: no-drag; }
 
 /* account icons are divs so they can hold the × button */
-.tab { position: relative; flex: none; width: 48px; height: 48px; border-radius: 50%; border: none; cursor: pointer;
+.tab { position: relative; flex: none; width: var(--tab); height: var(--tab); border-radius: 50%; border: none; cursor: pointer;
   display: grid; place-items: center; user-select: none; outline: none;
   color: #fff; font-weight: 600; font-size: 17px; opacity: .55; transition: opacity .15s, border-radius .15s; }
 .tab:hover { opacity: .85; }
 .tab:focus-visible { box-shadow: 0 0 0 2px var(--text); }
 .tab.active { opacity: 1; border-radius: 14px; }
-.tab.active::before { content: ""; position: absolute; inset-inline-start: -12px; top: 10px; width: 4px; height: 28px;
+.tab.active::before { content: ""; position: absolute; inset-inline-start: calc((var(--tab) - 72px) / 2); top: calc((var(--tab) - 28px) / 2); width: 4px; height: 28px;
   border-start-end-radius: 4px; border-end-end-radius: 4px; background: var(--text); }
 .tab .badge { position: absolute; top: -4px; inset-inline-end: -6px; min-width: 20px; height: 20px; padding: 0 5px;
   border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700;

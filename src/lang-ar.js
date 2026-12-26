@@ -162,6 +162,10 @@
     'Search Google for “{text}”': 'البحث في Google عن «{text}»',
 
     // ---------- sidebar and account menu ----------
+    'More accounts above': 'حسابات أخرى في الأعلى',
+    'More accounts below': 'حسابات أخرى في الأسفل',
+    'Unread messages in accounts above': 'رسائل غير مقروءة في حسابات في الأعلى',
+    'Unread messages in accounts below': 'رسائل غير مقروءة في حسابات في الأسفل',
     'Add account (Ctrl/Cmd+N)': 'إضافة حساب (Ctrl/Cmd+N)',
     'Help & contact': 'المساعدة والتواصل',
     'Help and contact': 'المساعدة والتواصل',
