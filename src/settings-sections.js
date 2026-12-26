@@ -130,6 +130,7 @@ Settings.addSection({
     buttons.append(exportBtn, chooseBtn);
     const result = el('div', 'backup-result');
     result.setAttribute('role', 'status');
+    result.dataset.answer = '';
     body.append(intro, warning, buttons, result);
 
     const say = (text) => result.replaceChildren(el('p', 'backup-note', text));

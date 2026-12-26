@@ -703,7 +703,7 @@
     'Remove all accounts': 'إزالة كل الحسابات',
     'Removing your accounts…': 'جارٍ إزالة حساباتك…',
     'Not everything could be removed, so InboxHub stays locked. Try again.': 'تعذّرت إزالة كل شيء، لذا يبقى InboxHub مقفلًا. حاول مرة أخرى.',
-    'Type {word} to confirm': 'اكتب {word} للتأكيد',
+    'Type {word} to confirm': 'اكتب «{word}» للتأكيد',
     'REMOVE': 'إزالة', // typed on the lock screen; the English word works as well
 
     // ---------- backup ----------

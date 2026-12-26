@@ -151,7 +151,7 @@ async function run() {
     inPage(`navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }).then((s) => s.getTracks().map((t) => t.kind).join(), (e) => e.name)`, contents);
 
   let answer = ask();
-  result.picker = await inPicker(`({ who: who.textContent, site: site.hidden, share: share.disabled || document.getElementById('share').disabled,
+  result.picker = await inPicker(`({ who: who.querySelector('b').textContent, site: site.hidden, share: share.disabled || document.getElementById('share').disabled,
     sources: [...document.querySelectorAll('.source .name')].map((n) => n.textContent), sound: !document.getElementById('sound').hidden })`);
   result.pickerParent = (await picker()).getParentWindow() === win;
   await inPicker(`setTimeout(() => document.getElementById('cancel').click()); 0`);
@@ -175,7 +175,7 @@ async function run() {
   call.destroy(); // hung up while choosing
   await fromCall.catch(() => {});
   result.otherParent = await until('the next picker', () => pickers()[0]?.getParentWindow() === win);
-  result.otherWho = await inPicker('who.textContent');
+  result.otherWho = await inPicker('who.querySelector("b").textContent');
   (await picker()).close();
   result.other = await fromOther;
 

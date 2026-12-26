@@ -7,3 +7,5 @@
 :root:lang(ar) :is(h2, h4, legend, .share-section) { text-transform: none !important; }
 /* Room beside the icon on the Add account page. */
 :root:lang(ar) .svc-note { font-size: 10px; inset-inline-end: 6px; }
+/* The words on the update button are longer: two lines, inside its edges. */
+:root:lang(ar) .update-label { max-width: 46px; text-align: center; line-height: 1.3; white-space: normal; }

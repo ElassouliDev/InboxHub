@@ -51,10 +51,10 @@ const Settings = (() => {
   }
 
   // Every section, in the current language. One with a half-written text in it
-  // stays as it is; with keepAnswers so does one that shows how something went
-  // (a restored backup can bring another language along).
+  // stays as it is; with keepAnswers so does one that shows how something went, in
+  // an element with data-answer (a restored backup can bring another language).
   const inUse = (section, keepAnswers) => [...section.querySelectorAll('textarea, input[type="text"], input[type="password"]')].some((f) => f.value)
-    || (keepAnswers && [...section.querySelectorAll('[role="status"]')].some((s) => s.textContent));
+    || (keepAnswers && [...section.querySelectorAll('[data-answer]')].some((s) => s.textContent));
   function build({ keepAnswers = false } = {}) {
     [...sections].sort((a, b) => a.order - b.order).forEach((s) => {
       const old = built.get(s.id);
