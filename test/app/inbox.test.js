@@ -30,6 +30,12 @@ test('the Inbox lists, opens and answers messages of every account', { timeout: 
   assert.equal(r.badgeAfterReply, '2');
   assert.match(r.stuck, /^Not sent yet/);
   assert.equal(r.sentWhileStuck, 1);
+  assert.match(r.draft, /^Not sent\. There’s already a draft/);
+  assert.equal(r.draftKept, 'see you');
+  assert.equal(r.draftBox, 'are you there');
+  assert.match(r.desktopToast, /wasn’t sent: there’s already a draft.*Your reply is copied/);
+  assert.equal(r.copied, 'from the desktop');
+  assert.equal(r.draftBoxAfter, 'are you there');
 
   assert.equal(r.openedMail, 'Invoice');
   assert.equal(r.activeAccount, 'gm');

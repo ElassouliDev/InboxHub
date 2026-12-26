@@ -1,6 +1,6 @@
 // Run by inbox.test.js in Electron: the real app, with small stand-in pages
 // for the chat sites. Goes through the Inbox as a person would.
-const { app, BrowserWindow, session } = require('electron');
+const { app, BrowserWindow, clipboard, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
@@ -13,8 +13,7 @@ const DATA = process.env.CHAT_MANAGER_DATA;
 fs.mkdirSync(DATA, { recursive: true });
 fs.writeFileSync(path.join(DATA, 'accounts.json'), JSON.stringify(ACCOUNTS));
 
-const PAGE = `<!doctype html><title>Chat</title><h1>No chat open</h1>
-  <div id="main"><footer><div contenteditable="true" style="width:300px;height:30px"></div></footer></div>
+const PAGE = `<!doctype html><title>Chat</title><div id="main"><header><span dir="auto"></span></header><footer><div contenteditable="true" style="width:300px;height:30px"></div></footer></div>
   <button aria-label="Send">Send</button>
   <script>
     window.sent = []; window.opened = '';
@@ -22,7 +21,7 @@ const PAGE = `<!doctype html><title>Chat</title><h1>No chat open</h1>
     document.querySelector('button').onclick = () => { if (window.stuck) return; sent.push(opened + ': ' + box.innerText); box.textContent = ''; };
     window.say = (who, body, opts) => {
       const n = new Notification(who, { body, ...opts });
-      n.onclick = () => { opened = who; document.querySelector('h1').textContent = who; };
+      n.onclick = () => { opened = who; document.querySelector('header span').textContent = who; };
       return n;
     };
   </script>`;
@@ -111,6 +110,25 @@ async function run() {
   await until('the stuck reply', async () => !(await status()).includes('Sending\u2026'));
   r.stuck = (await status())[0]; // the newest chat's
   r.sentWhileStuck = await read('wa', 'sent.length');
+
+  // That text is still in the box, so it is a draft now: nothing is added to
+  // it, and the new reply stays in the Inbox.
+  await inPage('wa', `say('Eve', 'draft test')`);
+  await sleep(500);
+  await press('draft test', 'Reply');
+  await type('see you');
+  await sleep(150);
+  await until('the refused reply', async () => !(await status()).includes('Sending\u2026'));
+  r.draft = (await status())[0];
+  r.draftKept = await ui(`document.querySelector('.inbox-reply input').value`);
+  r.draftBox = await read('wa', 'box.innerText.trim()');
+  // The same from a desktop notification: the window says why and copies the text.
+  const eve = await ui(`(({ id, load }) => ({ id, load }))(inbox.all().find((e) => e.body === 'draft test'))`);
+  win.webContents.send('notify-reply', { accountId: 'wa', ...eve, text: 'from the desktop' });
+  r.desktopToast = await until('the note', async () => ((await toastText()).includes('copied') ? toastText() : ''));
+  r.copied = await clipboard.readText();
+  r.draftBoxAfter = await read('wa', 'box.innerText.trim()');
+  await openInbox();
 
   // Opening goes to the chat, for a mail site's real notification too.
   await press('from the bank', 'open');

@@ -7,7 +7,7 @@ const vm = require('vm');
 
 const FILE = path.join(__dirname, '..', '..', 'src', 'webview-preload.js');
 
-// { callDetector, callButtonMatch, pageScript }: the functions themselves, and the script the page gets.
+// { callDetector, callButtonMatch, chatNames, pageScript }: the functions themselves, and the script the page gets.
 function loadPreload() {
   let pageScript = '';
   const electron = {
@@ -16,7 +16,7 @@ function loadPreload() {
   };
   const context = vm.createContext({ window: { addEventListener() {} }, require: () => electron });
   vm.runInContext(fs.readFileSync(FILE, 'utf8'), context, { filename: FILE });
-  return { callDetector: context.callDetector, callButtonMatch: context.callButtonMatch, pageScript };
+  return { callDetector: context.callDetector, callButtonMatch: context.callButtonMatch, chatNames: context.chatNames, pageScript };
 }
 
 // A bare page with the script in it. types() lists what it told the app, apart

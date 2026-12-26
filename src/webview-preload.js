@@ -83,6 +83,67 @@ function callDetector(hostname) {
   };
 }
 
+// Tells whether the open chat is the one a notification came from, by the name
+// in the chat's header. A reply is only typed when it is, so anything unclear
+// counts as no. Copied into the page as source text, like callDetector.
+function chatNames(hostname) {
+  const host = String(hostname || '');
+  const on = (h) => host === h || host.endsWith('.' + h);
+  const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}/gu;
+
+  // Direction marks and other invisible characters, and kinds of spaces, don't matter.
+  const clean = (v) =>
+    String(v || '')
+      .normalize('NFKC')
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\u061c\ufeff\ufe0e\ufe0f\u20e3\u00ad]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const words = (v) => clean(clean(v).replace(EMOJI, ' '));
+  const emoji = (v) => (clean(v).match(EMOJI) || []).join('');
+  // Spacing around emoji may differ, but not the emoji: "Ann 🌸" and "Ann 💼" are two people.
+  const same = (a, b) => Boolean(clean(a)) && words(a) === words(b) && emoji(a) === emoji(b);
+
+  // What a notification's title says about its chat: { name, kind, place }.
+  // place: the workspace or server, where the name alone could be in another one.
+  const target = (rawTitle) => {
+    let title = clean(rawTitle).replace(/^\(\d+\+?\) |^[•●] ?/, ''); // unread marks in front
+    if (on('telegram.org')) title = title.replace(/ ?🔕$/u, ''); // Telegram's mark for a silent message
+    if (on('slack.com')) {
+      const [, place = '', rest] = title.match(/^(?:\[([^\]]+)\] )?(.*)$/);
+      const m = rest.match(/^(?:new message |رسالة جديدة )?(?:from .+ in (#.+)|(?:from|من) (.+)|(?:in|في) (.+))$/i);
+      if (!m) return { name: rest.replace(/^#/, ''), kind: rest.startsWith('#') ? 'channel' : '', place };
+      if (m[2]) return { name: m[2], kind: 'person', place };
+      const chat = m[1] || m[3];
+      return { name: chat.replace(/^#/, ''), kind: chat.startsWith('#') ? 'channel' : '', place };
+    }
+    if (on('discord.com')) {
+      // "Ann (#general, My Server)". Nearly every server has a #general, so
+      // without the server's name there is no telling which one it is.
+      const m = title.match(/^.+ \(#(.+?)(?:, (.+))?\)$/);
+      if (m) return m[2] ? { name: m[1], kind: 'channel', place: m[2] } : null;
+      return { name: title, kind: 'person', place: '' };
+    }
+    return { name: title, kind: '', place: '' };
+  };
+
+  // headers: the name in each chat header on screen. While one chat makes way
+  // for the next there can be two, and then it isn't settled yet.
+  const shows = (title, headers, pageTitle) => {
+    const t = target(title);
+    if (!t || !t.name || !headers.length) return false;
+    const parts = clean(pageTitle).split(on('discord.com') ? ' | ' : ' - ').map(clean);
+    if (t.place && !parts.some((p) => same(p, t.place))) return false;
+    if (on('discord.com') && t.kind === 'person' && parts.some((p) => p.startsWith('#'))) return false;
+    return headers.every((h) => {
+      const isChannel = (on('slack.com') || on('discord.com')) && clean(h).startsWith('#');
+      if (isChannel && t.kind === 'person') return false;
+      return same(isChannel ? clean(h).slice(1) : h, t.name);
+    });
+  };
+  const nameOf = (title) => (target(title) || { name: '' }).name;
+  return { shows, same, nameOf, words, clean };
+}
+
 webFrame.executeJavaScript(`
   (() => {
     if (window.__chatMgr) return;
@@ -215,35 +276,100 @@ webFrame.executeJavaScript(`
       return true;
     };
 
-    // Where each chat's message box and Send button are.
-    const COMPOSER = [
-      '#main footer [contenteditable="true"]', // WhatsApp
-      '#editable-message-text', '.input-message-input[contenteditable="true"]', // Telegram
-      '[data-qa="message_input"] [contenteditable="true"]', '.ql-editor[contenteditable="true"]', // Slack
-      '[data-tid="ckeditor"][contenteditable="true"]', // Teams
-      '[role="main"] [contenteditable="true"][role="textbox"]', // Messenger, Discord
-      '[contenteditable="true"][role="textbox"][data-slate-editor="true"]', // Discord
-      '[contenteditable="true"][role="textbox"]',
-    ];
-    const SEND = [
-      'button[aria-label="Send"]', '[data-icon="send"]', '[data-icon="wds-ic-send-filled"]', // WhatsApp
-      'button.btn-send', 'button.send', '.btn-send:not(.hide)', // Telegram
-      '[data-qa="texty_send_button"]', // Slack
-      '[data-tid="newMessageCommands-send"]', // Teams
-      '[aria-label="Press enter to send"]', '[aria-label="Press Enter to send"]', // Messenger
-    ];
+    // Where each service has its message box and Send button, the name of the
+    // open chat (the first one inside each header), and the names in the chat
+    // list. Only that service's own places are looked at. When a site changes
+    // and one no longer fits, replies are refused rather than sent on a guess.
+    const PLACES = {
+      'whatsapp.com': {
+        box: ['#main footer [contenteditable="true"]'],
+        send: ['button[aria-label="Send"]', '[data-icon="send"]', '[data-icon="wds-ic-send-filled"]'],
+        header: '#main header', name: 'span[dir="auto"]',
+        row: '#pane-side [role="listitem"], #pane-side [role="row"]', rowName: 'span[title]',
+      },
+      'telegram.org': {
+        box: ['#editable-message-text', '.input-message-input[contenteditable="true"]:not(.input-field-input-fake)'],
+        send: ['button.btn-send', 'button.send', '.btn-send:not(.hide)'],
+        header: '.MiddleHeader .ChatInfo, #column-center .chat-info', name: '.fullName, .peer-title',
+        row: '.chat-list .ListItem, .chatlist .chatlist-chat', rowName: '.fullName, .peer-title',
+      },
+      'slack.com': {
+        box: ['[data-qa="message_input"] [contenteditable="true"]', '.ql-editor[contenteditable="true"]'],
+        send: ['[data-qa="texty_send_button"]'],
+        header: '.p-view_header, [data-qa="channel_header"]', name: '[data-qa="channel_name"], .p-view_header__channel_title',
+        row: '[data-qa="channel-sidebar-channel"], .p-channel_sidebar__channel', rowName: '.p-channel_sidebar__name',
+      },
+      'messenger.com': {
+        box: ['[role="main"] [contenteditable="true"][role="textbox"]'],
+        send: ['[aria-label="Press enter to send"]', '[aria-label="Press Enter to send"]'],
+        header: '[role="main"]', name: 'h1, h2',
+        row: '[role="navigation"] [role="row"], [role="navigation"] [role="listitem"]', rowName: 'span[dir="auto"]',
+      },
+      'discord.com': {
+        box: ['[contenteditable="true"][role="textbox"][data-slate-editor="true"]'],
+        send: [],
+        header: 'section[aria-label="Channel header"]', name: 'h1, h2, h3',
+        row: '[class*="privateChannels"] li', rowName: '[class*="name"]',
+      },
+      teams: {
+        box: ['[data-tid="ckeditor"][contenteditable="true"]'],
+        send: ['[data-tid="newMessageCommands-send"]'],
+        header: '[data-tid="chat-header"], [data-tid="chat-pane-header"]', name: '[data-tid="chat-title"], h1, h2',
+        row: '[data-tid="chat-list-item"]', rowName: '[data-tid="chat-list-item-title"]',
+      },
+    };
+    const place = PLACES[Object.keys(PLACES).find((h) => location.hostname.endsWith(h)) || 'teams'];
+    const IN_CONVERSATION = '[role="log"], [role="grid"], [role="article"], [contenteditable="true"]';
+    const chat = (${chatNames})(location.hostname);
 
-    // The first kind on the list that is on screen; of several, the last one
-    // (the chat's own box comes after search boxes and side panels).
-    const firstShown = (selectors) => {
-      for (const sel of selectors) {
-        const shown = [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length > 0);
+    const onScreen = (el) => el.getClientRects().length > 0 && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    // Sites draw emoji as pictures, with the emoji as their alternative text.
+    const nameIn = (el) => {
+      const copy = el.cloneNode(true);
+      copy.querySelectorAll('img').forEach((img) => img.replaceWith(img.alt || ''));
+      return copy.textContent.trim();
+    };
+    const openChatNames = () =>
+      [...document.querySelectorAll(place.header)].filter(onScreen).map((header) =>
+        [...header.querySelectorAll(place.name)].filter((el) => onScreen(el) && !el.closest(IN_CONVERSATION)).map(nameIn).find(Boolean) || '');
+    const rightChat = (title) => chat.shows(title, openChatNames(), document.title);
+    // Several chats of this name in the list: the header can't tell which one is open.
+    const sharedName = (title) => {
+      const name = chat.nameOf(title);
+      const rows = [...document.querySelectorAll(place.row)].filter((row) =>
+        [...row.querySelectorAll(place.rowName)].some((el) => chat.same(nameIn(el), name)));
+      return rows.filter((row) => !rows.some((other) => other !== row && row.contains(other))).length > 1;
+    };
+
+    // The chat's message box. With two on screen (a thread beside the chat, a
+    // message being edited) there is no telling which is meant: none.
+    const findComposer = () => {
+      for (const sel of place.box) {
+        const shown = [...document.querySelectorAll(sel)].filter(onScreen);
+        if (shown.length) return shown.length === 1 ? shown[0] : null;
+      }
+      return null;
+    };
+    // The Send button nearest to the box.
+    const findSend = (box) => {
+      if (!place.send.length) return null;
+      for (let el = box.parentElement; el; el = el.parentElement) {
+        const shown = [...el.querySelectorAll(place.send.join(', '))].filter(onScreen);
         if (shown.length) return shown[shown.length - 1];
       }
       return null;
     };
-    const findComposer = () => firstShown(COMPOSER);
-    const textOf = (el) => (el ? (el.value !== undefined && el.tagName === 'TEXTAREA' ? el.value : el.innerText) : '').trim();
+    // What is in the box, without the hint sites show in an empty one.
+    const boxContent = (box) => {
+      const copy = box.cloneNode(true);
+      copy.querySelectorAll('[data-slate-placeholder]').forEach((el) => el.remove());
+      return { text: chat.words(copy.textContent).replaceAll(' ', ''), empty: !copy.querySelector('img, video, canvas') && !chat.clean(copy.textContent) };
+    };
+    // Exactly this text and nothing else. Emoji may have become pictures, so they aren't compared.
+    const holdsOnly = (box, text) => {
+      const c = boxContent(box);
+      return !c.empty && c.text === chat.words(text).replaceAll(' ', '');
+    };
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
     async function reply(id, text) {
@@ -262,22 +388,49 @@ webFrame.executeJavaScript(`
     }
 
     async function typeReply(id, text, touched) {
+      const title = pending.has(id) ? String(pending.get(id).n.title || '') : '';
       if (!clickNotification(id)) return { ok: false, reason: 'gone' };
-      // Wait for the chat to open and its message box to appear.
+      const refuse = (reason) => ({ ok: false, reason });
+
+      // Wait until the page shows the right chat, with the same message box,
+      // for a moment without a change. Time passing proves nothing by itself.
       let box = null;
+      let since = 0;
+      let named = false;
       const start = Date.now();
       while (Date.now() - start < 6000) {
-        await sleep(300);
-        box = findComposer();
-        if (box && Date.now() - start > 900) break; // give the chat a moment to switch
+        await sleep(150);
+        named = rightChat(title);
+        const now = named ? findComposer() : null;
+        if (now !== box) { box = now; since = Date.now(); }
+        if (box && Date.now() - since >= 600) break;
       }
-      if (touched()) return { ok: false, reason: 'busy' };
-      if (!box) return { ok: false, reason: 'no-box' };
+      if (touched()) return refuse('busy');
+      if (!named) return refuse('no-chat');
+      if (!box || Date.now() - since < 600) return refuse('no-box');
+      if (sharedName(title)) return refuse('same-name');
+      if (!boxContent(box).empty) return refuse('draft');
+
       box.focus();
-      if (!document.execCommand('insertText', false, text) || !textOf(box)) return { ok: false, reason: 'no-type' };
+      if (document.activeElement !== box) return refuse('no-type'); // it would be typed somewhere else
+      document.execCommand('insertText', false, text);
+      if (boxContent(box).empty) return refuse('no-type');
       await sleep(150);
-      if (touched()) return { ok: false, reason: 'not-sent' };
-      const sendBtn = firstShown(SEND);
+
+      // Once more, right before sending.
+      if (!rightChat(title) || findComposer() !== box) {
+        // Another chat took over: take the text out again if it's still all there is.
+        if (box.isConnected && holdsOnly(box, text)) {
+          box.focus();
+          document.getSelection().selectAllChildren(box);
+          if (document.activeElement === box) document.execCommand('delete');
+          if (boxContent(box).empty) return refuse('no-chat');
+        }
+        return refuse('left-typed');
+      }
+      if (!holdsOnly(box, text)) return refuse('mixed'); // a draft turned up after all
+      if (touched()) return refuse('not-sent');
+      const sendBtn = findSend(box);
       if (sendBtn) {
         (sendBtn.closest('button, [role="button"]') || sendBtn).click();
       } else {
@@ -287,9 +440,10 @@ webFrame.executeJavaScript(`
         box.dispatchEvent(new KeyboardEvent('keyup', key));
       }
       await sleep(700);
-      const box2 = findComposer();
-      if (!box2) return { ok: false, reason: 'unsure' }; // nothing left to tell by
-      return textOf(box2).includes(text.trim()) ? { ok: false, reason: 'not-sent' } : { ok: true };
+      const after = findComposer();
+      if (!after || !rightChat(title)) return refuse('unsure'); // nothing left to tell by
+      if (boxContent(after).empty) return { ok: true };
+      return refuse(holdsOnly(after, text) ? 'not-sent' : 'unsure');
     }
 
     // One at a time: a second reply or click would switch the chat while the

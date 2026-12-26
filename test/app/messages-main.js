@@ -8,7 +8,7 @@ app.setPath('userData', process.env.CHAT_MANAGER_DATA);
 const PRELOAD = pathToFileURL(path.join(__dirname, '..', '..', 'src', 'webview-preload.js')).href;
 
 const CHAT = `<!doctype html><title>Chat</title>
-  <div id="main"><footer><div contenteditable="true" style="width:300px;height:30px"></div></footer></div>
+  <div id="main"><header><span dir="auto"></span></header><footer><div contenteditable="true" style="width:300px;height:30px"></div></footer></div>
   <button aria-label="Send">Send</button>
   <script>
     window.sent = []; window.clicked = []; window.forgeries = [];
@@ -56,7 +56,7 @@ async function run() {
   const types = async (from = 0) => (await told()).slice(from).map(([channel]) => channel);
   const result = {};
 
-  await inChat(`const n = new Notification('Ann', { body: 'Where are you?' }); n.onclick = () => clicked.push(1); 0`);
+  await inChat(`const n = new Notification('Ann', { body: 'Where are you?' }); n.onclick = () => { clicked.push(1); document.querySelector('header span').textContent = 'Ann'; }; 0`);
   await sleep(500);
   await inChat(`document.body.appendChild(Object.assign(document.createElement('iframe'), { src: 'https://other.example/' })); 0`);
   await sleep(1000);
@@ -84,7 +84,7 @@ async function run() {
   // Two chats; the page's box belongs to the one opened last.
   await inChat(`sent.length = 0; window.open_ = '';
     document.querySelector('button').onclick = () => { sent.push(open_ + ': ' + box.innerText); box.textContent = ''; };
-    for (const who of ['Ann', 'Bob']) new Notification(who, { body: 'hi' }).onclick = () => { open_ = who; }; 0`);
+    for (const who of ['Ann', 'Bob']) new Notification(who, { body: 'hi' }).onclick = () => { open_ = who; document.querySelector('header span').textContent = who; }; 0`);
   await sleep(500);
   const notes = async () => (await told()).filter(([channel]) => channel === 'notify').map(([, n]) => n);
   const reply = (n, text) => inWindow(`document.querySelector('webview').send('chat-mgr:notify-reply', ${JSON.stringify({ id: n.id, load: n.load, text, ref: 8 })})`);
