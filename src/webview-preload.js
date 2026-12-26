@@ -8,6 +8,73 @@
 //    Reply box, and types and sends the replies in the chat
 const { ipcRenderer, webFrame } = require('electron');
 
+// Tells a ringing call from a message. A call opens the call popup and gets
+// through mute, and a message can say anything ("video call at 5?", "Missed
+// voice call"), so only wording that is the whole title or the whole text
+// counts, never words found inside it.
+// Copied into the page below as source text (this preload is sandboxed and
+// can't load another file), so it can't use anything from outside itself.
+function callDetector(hostname) {
+  // Invisible direction marks, vowel marks and stretched letters (common in
+  // Arabic), a phone emoji in front, and dots or "!" at the end don't matter.
+  // A "?" does: "Incoming call?" is somebody asking.
+  const clean = (v) =>
+    String(v || '')
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\u061c\ufeff\u0640\u064b-\u065f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^(?:📞|☎|📲|📹|🎥)\ufe0f? ?/u, '')
+      .replace(/[ .…!]+$/, '');
+
+  // "Incoming call", "Incoming group video call"; Arabic for incoming (voice / video) (group) call.
+  const INCOMING = /^incoming( group)?( voice| video| audio)? call$|^مكالمة( صوتية| فيديو| مرئية)?( جماعية)? واردة$/i;
+  const INCOMING_FROM = /^incoming(?: group)?(?: voice| video| audio)? call from ([^:]+)$|^مكالمة(?: صوتية| فيديو| مرئية)?(?: جماعية)? واردة من ([^:]+)$/i;
+  // "Ann is calling you", or just "is calling you" under a title with the name. Arabic: يتصل بك / تتصل بك.
+  const CALLING = /^(?:([^:]+) )?is (?:video )?calling( you)?$|^(?:([^:]+) )?[يت]تصل( بك)?(?: الآن)?$|^[يت]تصل( بك) ([^:]+)$/i;
+  // Slack's invitation, but not "I never invited you to a huddle".
+  const HUDDLE = /^((?!(i|he|she|they|we|you|who|nobody|someone)\b)[^:]+ )?(is inviting|has invited|invited) you to (a|join a|the) huddle( in [^:]+)?$|^huddle (invitation|invite)$/i;
+  const OVER = /^(missed|ended|declined|rejected|cancell?ed|unanswered)\b.*\bcall|\bcall (was )?(missed|ended|declined|rejected|cancell?ed)$|^مكالمة .*(فائتة|منتهية|مرفوضة|ملغاة|ملغية)|^انتهت المكالمة/i;
+  const APP = /^((facebook )?messenger|facebook|instagram|whatsapp|(microsoft )?teams|slack|discord|google chat)$/i;
+
+  const host = String(hostname || '');
+  const on = (h) => host === h || host.endsWith('.' + h);
+
+  // Who the text says is calling: a name, '' when it names nobody, null when it isn't about a call.
+  const callerIn = (text) => {
+    const from = text.match(INCOMING_FROM);
+    if (from) return { name: from[1] || from[2], you: true };
+    const m = text.match(CALLING);
+    return m && { name: m[1] || m[3] || m[6] || '', you: Boolean(m[2] || m[4] || m[5]) };
+  };
+  // The name in the text fits the chat in the title: "Ann" under "Ann Smith".
+  // Otherwise it is a message about somebody else's call ("Mum is calling you" from your sister).
+  const sameName = (a, b) => {
+    const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+    return x === y || x.startsWith(y + ' ') || y.startsWith(x + ' ');
+  };
+
+  return (rawTitle, opts) => {
+    const o = opts || {};
+    const title = clean(rawTitle);
+    const body = clean(o.body);
+    if (OVER.test(title)) return false;
+    if (/^call_/.test(String(o.tag || ''))) return true; // Telegram's own mark for a ringing call
+    if (INCOMING.test(title)) return on('telegram.org') || !OVER.test(body);
+    // On Telegram the title is otherwise the chat's name and the text its message.
+    if (on('telegram.org') || OVER.test(body)) return false;
+
+    if (INCOMING.test(body)) return true;
+    if (on('slack.com') && (HUDDLE.test(title) || HUDDLE.test(body))) return true;
+    const inTitle = callerIn(title);
+    // A group can be called "Jesus is calling"; its messages have a text of their own.
+    if (inTitle && inTitle.name && (inTitle.you || !body || APP.test(body))) return true;
+    const inBody = callerIn(body);
+    if (!inBody) return false;
+    if (!inBody.name) return inBody.you && Boolean(title);
+    return !title || APP.test(title) || sameName(inBody.name, title);
+  };
+}
+
 webFrame.executeJavaScript(`
   (() => {
     if (window.__chatMgr) return;
@@ -21,14 +88,7 @@ webFrame.executeJavaScript(`
       if (m && typeof m.muted === 'boolean') muted = m.muted;
     });
 
-    // "Incoming voice call", "Incoming video call", Telegram's "Incoming Call",
-    // "... is calling you" (Messenger, Teams), Slack huddle invites, and the
-    // Arabic wording WhatsApp uses.
-    const CALL_RE = /\\b(incoming|voice|video)\\s+call|\\bcalling\\b|\\bhuddle\\b|مكالمة|يتصل/i;
-    const isCall = (title, opts) => {
-      const o = opts || {};
-      return CALL_RE.test(String(title || '') + ' ' + String(o.body || '')) || /^call_/.test(String(o.tag || ''));
-    };
+    const isCall = (${callDetector})(location.hostname);
     let callSeq = 0;
     const reportCall = (title, opts) => {
       ringingUntil = Date.now() + 60000;
