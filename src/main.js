@@ -1,10 +1,11 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, Notification, clipboard, systemPreferences, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, desktopCapturer, screen, dialog, webContents, Notification, clipboard, systemPreferences, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { SERVICES, SIGN_IN_HOSTS, SHARE } = require('./services');
 const { findBrowser, signInWithBrowser, SIGNED_IN_COOKIES } = require('./browser-sign-in');
 const { findUpdate, downloadUpdate } = require('./updates');
+const { serializeMenu, runMenuItem, watchMenuBarKeys } = require('./app-menu');
 const { spawn, execFile } = require('child_process');
 
 const APP_NAME = 'InboxHub';
@@ -135,6 +136,18 @@ nativeTheme.themeSource = THEMES.some((t) => t.id === settings.theme) ? settings
 
 const windowBackground = () => (nativeTheme.shouldUseDarkColors ? '#111b21' : '#f0f2f5');
 
+// The window draws its own title bar (titlebar.js); the system adds only the
+// window buttons on top, in the title bar's colours (--side and --text in
+// styles.css). The title bar is one pixel higher, for the line below it.
+const TITLE_BAR_HEIGHT = 37;
+const windowButtons = () => (IS_MAC
+  ? { height: TITLE_BAR_HEIGHT }
+  : {
+      color: nativeTheme.shouldUseDarkColors ? '#202c33' : '#ffffff',
+      symbolColor: nativeTheme.shouldUseDarkColors ? '#e9edef' : '#111b21',
+      height: TITLE_BAR_HEIGHT,
+    });
+
 function setTheme(theme) {
   if (!THEMES.some((t) => t.id === theme)) return;
   nativeTheme.themeSource = theme;
@@ -146,7 +159,9 @@ function setTheme(theme) {
 }
 
 nativeTheme.on('updated', () => {
-  if (win && !win.isDestroyed()) win.setBackgroundColor(windowBackground());
+  if (!win || win.isDestroyed()) return;
+  win.setBackgroundColor(windowBackground());
+  if (!IS_MAC) win.setTitleBarOverlay(windowButtons());
 });
 
 // ---------- notifications for the whole app ----------
@@ -556,6 +571,8 @@ function createWindow() {
     minHeight: 600,
     show: false,
     title: APP_NAME,
+    titleBarStyle: IS_MAC ? 'hiddenInset' : 'hidden',
+    titleBarOverlay: windowButtons(),
     backgroundColor: windowBackground(),
     icon: IS_MAC ? undefined : path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: {
@@ -589,6 +606,10 @@ function createWindow() {
     }
   });
   win.on('focus', () => win.flashFrame(false));
+  // In full screen there are no window buttons to leave room for.
+  win.on('enter-full-screen', () => send('full-screen', true));
+  win.on('leave-full-screen', () => send('full-screen', false));
+  watchMenuBarKeys(win.webContents, focusMenuBar);
   // Windows is shutting down or signing out: save the sign-in cookies first.
   win.on('session-end', () => {
     shuttingDown = true;
@@ -937,7 +958,7 @@ function updateActionItem() {
 }
 
 const updateMenuItems = () => [
-  updateActionItem(),
+  { id: `update-${upd.phase}`, ...updateActionItem() },
   { label: 'Check for Updates Automatically', type: 'checkbox', checked: autoUpdateCheck(), click: (item) => setAutoUpdateCheck(item.checked) },
   ...(canSelfInstall()
     ? [{ label: 'Install Updates Automatically', type: 'checkbox', checked: autoInstallUpdates(), click: (item) => setAutoInstallUpdates(item.checked) }]
@@ -961,11 +982,13 @@ function accountMenuItems() {
       group = a.group || null;
     }
     items.push({
+      id: `account-${a.id}`,
       label: accountLabel(a),
       type: 'checkbox',
       checked: a.id === status.activeId,
       accelerator: i < 9 ? `CmdOrCtrl+${i + 1}` : undefined,
-      click: () => {
+      click: (item) => {
+        item.checked = a.id === status.activeId; // the click unticked the account you're already in
         showWindow();
         send('switch-to', a.id);
       },
@@ -981,6 +1004,28 @@ function refreshAccountMenu() {
   if (key === accountMenuKey) return;
   accountMenuKey = key;
   buildMenu();
+}
+
+// Zooms the account you're in, or the sign-in or call window in front. Electron's
+// own zoom items go to the page it believes has the keyboard, but every account's
+// page says so, which made the shortcuts zoom an account you couldn't see.
+function zoomTarget() {
+  const front = BrowserWindow.getFocusedWindow();
+  if (front && front !== win) return front.webContents;
+  const ses = status.activeId ? session.fromPartition(`persist:${status.activeId}`) : null;
+  return (ses && webContents.getAllWebContents().find((c) => c.getType() === 'webview' && c.session === ses)) || win.webContents;
+}
+
+function zoomMenuItems() {
+  const zoom = (level) => () => {
+    const page = zoomTarget();
+    page.setZoomLevel(level(page.getZoomLevel()));
+  };
+  return [
+    { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: zoom(() => 0) },
+    { label: 'Zoom In', accelerator: 'CmdOrCtrl+Plus', click: zoom((now) => now + 0.5) },
+    { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: zoom((now) => now - 0.5) },
+  ];
 }
 
 function buildMenu() {
@@ -1027,10 +1072,19 @@ function buildMenu() {
       submenu: [
         { label: 'Theme', submenu: themeMenuItems() },
         { type: 'separator' },
-        { role: 'toggleDevTools' }, { role: 'togglefullscreen' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
+        { role: 'toggleDevTools' }, { role: 'togglefullscreen' }, ...zoomMenuItems(),
       ],
     },
-    { role: 'windowMenu' },
+    IS_MAC
+      ? { role: 'windowMenu' }
+      : {
+          label: 'Window',
+          submenu: [
+            { role: 'minimize' },
+            { label: 'Maximize', click: () => win && (win.isMaximized() ? win.unmaximize() : win.maximize()) },
+            { role: 'close' },
+          ],
+        },
     {
       role: 'help',
       submenu: [
@@ -1048,6 +1102,12 @@ function buildMenu() {
     },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  if (!IS_MAC) send('app-menu', serializeMenu());
+}
+
+// Alt or F10 on Windows and Linux.
+function focusMenuBar() {
+  if (!IS_MAC) send('focus-menu-bar');
 }
 
 function isOpenAtLogin() {
@@ -1205,6 +1265,7 @@ app.on('web-contents-created', (_e, contents) => {
     return;
   }
   if (contents.getType() !== 'webview') return;
+  watchMenuBarKeys(contents, focusMenuBar);
   const svc = () => serviceBySession.get(contents.session);
 
   // Links that open a new window go to the default browser, except sign-in
@@ -1391,6 +1452,14 @@ ipcMain.on('notify:close', (_e, { accountId, id } = {}) => {
 ipcMain.handle('account:google-sign-in', (_e, id) =>
   runBrowserSignIn(session.fromPartition(`persist:${id}`), win, 'Sign in to Google in your browser'),
 );
+// The title bar's menus (Windows and Linux): what to draw, and what was clicked.
+ipcMain.handle('menu:get', () => (IS_MAC ? [] : serializeMenu()));
+ipcMain.on('menu:run', (e, id, pageId) => {
+  if (!win || e.sender !== win.webContents) return;
+  // Copy, Paste, Undo... act on this account's page, or on the window itself.
+  const page = Number.isInteger(pageId) ? webContents.fromId(pageId) : null;
+  runMenuItem(id, win, page && page.hostWebContents === win.webContents ? page : win.webContents);
+});
 ipcMain.on('theme:set', (_e, theme) => setTheme(theme));
 ipcMain.on('updates:check', () => checkForUpdates({ manual: true }));
 ipcMain.handle('update:state', () => updateView());

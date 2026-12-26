@@ -35,9 +35,11 @@
 }
 
 * { box-sizing: border-box; }
+button, input { font-family: inherit; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font-family: -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
-body { display: flex; }
+/* the title bar across the top, the sidebar and the pages below it (menus.css) */
+body { display: grid; grid-template: var(--title-bar) minmax(0, 1fr) / auto minmax(0, 1fr); }
 
 #sidebar { width: 72px; flex: none; background: var(--side); display: flex; flex-direction: column;
   align-items: center; padding: 12px 0; gap: 10px; border-right: 1px solid var(--line);
@@ -47,7 +49,7 @@ body { display: flex; }
 #tabs, .side-btn, .theme-btn { -webkit-app-region: no-drag; }
 
 /* account icons are divs so they can hold the × button */
-.tab { position: relative; width: 48px; height: 48px; border-radius: 50%; border: none; cursor: pointer;
+.tab { position: relative; flex: none; width: 48px; height: 48px; border-radius: 50%; border: none; cursor: pointer;
   display: grid; place-items: center; user-select: none; outline: none;
   color: #fff; font-weight: 600; font-size: 17px; opacity: .55; transition: opacity .15s, border-radius .15s; }
 .tab:hover { opacity: .85; }
@@ -89,24 +91,13 @@ body { display: flex; }
 .theme-btn:hover { background: var(--hover); color: var(--text); }
 .theme-btn svg { width: 22px; height: 22px; }
 
-#views { position: relative; flex: 1; }
+#views { position: relative; }
 #views webview { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; }
 #views webview.active { visibility: visible; }
 
-.menu { position: fixed; z-index: 10; background: var(--side); border: 1px solid var(--line); border-radius: 8px;
-  padding: 6px 0; min-width: 180px; box-shadow: 0 8px 24px var(--shadow); }
-.menu.hidden { display: none; }
-.menu button { display: block; width: 100%; text-align: left; background: none; border: none; color: var(--text);
-  padding: 8px 16px; font-size: 14px; cursor: pointer; }
-.menu button:hover { background: var(--hover); }
-.menu button.checked::after { content: "✓"; float: right; color: var(--accent); }
-.menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; }
-.menu-note { padding: 6px 16px 4px; font-size: 12px; color: var(--muted); }
-.danger { color: var(--danger) !important; }
-
 dialog { background: var(--side); color: var(--text); border: none; border-radius: 10px; padding: 22px; width: 400px; max-width: calc(100vw - 32px);
-  box-shadow: 0 12px 32px var(--shadow); }
-dialog::backdrop { background: var(--backdrop); }
+  box-shadow: 0 12px 32px var(--shadow); inset-block-start: var(--title-bar); -webkit-app-region: no-drag; }
+dialog::backdrop { background: var(--backdrop); inset-block-start: var(--title-bar); }
 dialog h3 { margin: 0 0 10px; font-weight: 600; }
 dialog p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
 dialog p:empty { display: none; }
@@ -235,7 +226,7 @@ body.all-muted .tab .badge, body.all-muted .group-folded .badge { background: va
 .group-folded .badge.dot { min-width: 14px; width: 14px; height: 14px; padding: 0; top: -5px; right: -5px; }
 
 /* ---------- share picker ---------- */
-dialog.share { width: 440px; max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+dialog.share { width: 440px; max-height: calc(100vh - var(--title-bar) - 32px); display: flex; flex-direction: column; }
 dialog.share:not([open]) { display: none; }
 .share-head { display: flex; align-items: center; gap: 10px; }
 .share-head h3 { flex: 1; margin: 0; }
@@ -263,7 +254,7 @@ dialog.share:not([open]) { display: none; }
 .toast[hidden] { display: none; }
 
 /* ---------- help window ---------- */
-dialog.help { width: 520px; max-height: calc(100vh - 48px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+dialog.help { width: 520px; max-height: calc(100vh - var(--title-bar) - 32px); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 dialog.help:not([open]) { display: none; }
 .help-head { display: flex; align-items: center; gap: 14px; padding: 20px 22px 14px; border-bottom: 1px solid var(--line); }
 .help-head img { border-radius: 12px; flex: none; }

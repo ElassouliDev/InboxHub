@@ -6,15 +6,14 @@ const BELL_OFF = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 18.7
 // "Muted until" values: 0 = not muted, -1 = until unmuted, otherwise a time.
 const MUTE_FOREVER = -1;
 const MUTE_OPTIONS = [
-  { label: 'Mute for 1 hour', ms: 60 * 60 * 1000 },
-  { label: 'Mute for 8 hours', ms: 8 * 60 * 60 * 1000 },
-  { label: 'Mute for 1 day', ms: 24 * 60 * 60 * 1000 },
-  { label: 'Mute until I unmute', ms: MUTE_FOREVER },
+  { label: 'For 1 hour', ms: 60 * 60 * 1000 },
+  { label: 'For 8 hours', ms: 8 * 60 * 60 * 1000 },
+  { label: 'For 1 day', ms: 24 * 60 * 60 * 1000 },
+  { label: 'Until I unmute', ms: MUTE_FOREVER },
 ];
 
 const tabsEl = document.getElementById('tabs');
 const viewsEl = document.getElementById('views');
-const menuEl = document.getElementById('menu');
 
 let accounts = [];
 let activeId = null;
@@ -358,6 +357,8 @@ function renderTabs() {
     makeDraggable(b, acc.id);
     (groupEl || tabsEl).appendChild(b);
   });
+
+  Titlebar.showAccount(isAddPageOpen() ? null : accounts.find((a) => a.id === activeId));
 
   // Muted accounts don't add to the Dock/taskbar/tray count. Unread dots
   // (no count) show a dot there only when nothing has a real count.
@@ -1017,8 +1018,8 @@ addOk.onclick = confirmAdd;
 document.getElementById('add-cancel').onclick = leaveAddPage;
 document.getElementById('add-close').onclick = leaveAddPage;
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && isAddPageOpen() && !dlg.open && !helpDlg.open && !menuFor) leaveAddPage();
-}, true); // before the menu's own Esc handler clears menuFor
+  if (e.key === 'Escape' && isAddPageOpen() && !dlg.open && !helpDlg.open) leaveAddPage();
+}, true); // an open menu keeps Esc for itself (menu-ui.js)
 
 async function removeAccount(id) {
   const acc = accounts.find((a) => a.id === id);
@@ -1061,116 +1062,146 @@ setInterval(() => {
   expired.forEach((a) => setMute(a, 0));
 }, 30 * 1000);
 
-// ---------- right-click menu ----------
-let menuFor = null;
+// ---------- right-click menus ----------
+// Drawn by menu-ui.js, like the title bar's menus.
+const SEPARATOR = { type: 'separator' };
 
-function menuButton(label, onClick, cls = '') {
-  const b = document.createElement('button');
-  b.textContent = label;
-  if (cls) b.className = cls;
-  b.onclick = () => {
-    closeMenu();
-    onClick();
-  };
-  return b;
+// The account at the top of its menu: its icon, name and service.
+function menuAccountHeader(acc) {
+  const svc = serviceOf(acc);
+  const avatar = document.createElement('span');
+  avatar.className = 'menu-avatar';
+  avatar.style.background = acc.color;
+  avatar.append(initials(acc.name));
+  const kind = document.createElement('span');
+  kind.className = 'kind';
+  kind.style.background = svc.color;
+  kind.innerHTML = svc.icon; // static SVG from services.js
+  avatar.appendChild(kind);
+  const detail = [serviceName(acc), isMuted(acc) ? mutedLabel(acc) : ''].filter(Boolean).join(' \u00b7 ');
+  return { type: 'header', title: acc.name, detail, avatar };
 }
+
+// Move > Up, To top, Down, To bottom. up and down say which way there is room.
+const moveMenuItem = (up, down, { toUp, toTop, toDown, toBottom }) => ({
+  label: 'Move',
+  icon: 'move',
+  enabled: up || down,
+  submenu: [
+    { label: 'Up', icon: 'up', enabled: up, run: toUp },
+    { label: 'Down', icon: 'down', enabled: down, run: toDown },
+    SEPARATOR,
+    { label: 'To top', icon: 'top', enabled: up, run: toTop },
+    { label: 'To bottom', icon: 'bottom', enabled: down, run: toBottom },
+  ],
+});
 
 function openMenu(e, id) {
   e.preventDefault();
-  const idx = accounts.findIndex((a) => a.id === id);
-  const acc = accounts[idx];
+  const acc = accounts.find((a) => a.id === id);
   if (!acc) return;
-  menuFor = id;
-  const items = [
-    menuButton('Rename', async () => {
-      const res = await ask({ title: 'Rename account', value: acc.name, okLabel: 'Save' });
-      if (res && res.value) { acc.name = res.value; await persist(); renderTabs(); }
-    }),
-    menuButton('Change colour', async () => {
-      const res = await ask({ title: 'Choose colour', colors: true, current: acc.color, okLabel: 'Save' });
-      if (res && res.color) { acc.color = res.color; await persist(); renderTabs(); }
-    }),
-    document.createElement('hr'),
-  ];
-  if (isMuted(acc)) {
-    const note = document.createElement('div');
-    note.className = 'menu-note';
-    note.textContent = mutedLabel(acc);
-    items.push(note, menuButton('Unmute notifications', () => setMute(acc, 0)));
-  } else {
-    MUTE_OPTIONS.forEach((o) => items.push(menuButton(o.label, () => setMute(acc, o.ms))));
-  }
-  items.push(document.createElement('hr'));
-  groupNames()
-    .filter((g) => g !== acc.group)
-    .slice(0, 6)
-    .forEach((g) => items.push(menuButton(`Move to group \u201c${g}\u201d`, () => setGroup(acc, g))));
-  items.push(menuButton(acc.group ? 'Move to a new group\u2026' : 'Add to a new group\u2026', () => askNewGroup(acc)));
-  if (acc.group) items.push(menuButton(`Remove from \u201c${acc.group}\u201d`, () => setGroup(acc, '')));
-  items.push(
-    document.createElement('hr'),
-    menuButton('Reload', () => views[acc.id]?.reload()),
-    // Google refuses sign-in inside apps; this does it in Chrome / Edge / Brave.
-    menuButton('Sign in to Google with browser\u2026', async () => {
-      const result = await window.api.googleSignIn(acc.id);
-      // Start the account over, now signed in to Google.
-      if (result === 'signed-in') views[acc.id]?.loadURL(serviceOf(acc).url);
-    }),
-  );
   // Moving happens within the account's group, or among the accounts outside groups.
   const block = accounts.filter((a) => (a.group || '') === (acc.group || ''));
   const at = block.indexOf(acc);
-  if (at > 0) {
-    items.push(menuButton('Move up', () => moveAccount(acc.id, block[at - 1].id, false)));
-    items.push(menuButton('Move to top', () => moveAccount(acc.id, block[0].id, false)));
-  }
-  if (at < block.length - 1) {
-    items.push(menuButton('Move down', () => moveAccount(acc.id, block[at + 1].id, true)));
-    items.push(menuButton('Move to bottom', () => moveAccount(acc.id, block[block.length - 1].id, true)));
-  }
-  items.push(document.createElement('hr'), menuButton('Remove & log out', () => removeAccount(acc.id), 'danger'));
-  showMenu(e, items);
+  const last = block.length - 1;
+  const groups = groupNames();
+  const items = [
+    menuAccountHeader(acc),
+    SEPARATOR,
+    {
+      label: 'Reload',
+      icon: 'reload',
+      accel: acc.id === activeId ? (platform === 'darwin' ? '⌘R' : 'Ctrl+R') : '',
+      run: () => views[acc.id]?.reload(),
+    },
+    {
+      label: 'Rename…',
+      icon: 'rename',
+      run: async () => {
+        const res = await ask({ title: 'Rename account', value: acc.name, okLabel: 'Save' });
+        if (res && res.value) { acc.name = res.value; await persist(); renderTabs(); }
+      },
+    },
+    {
+      label: 'Change colour…',
+      icon: 'colour',
+      run: async () => {
+        const res = await ask({ title: 'Choose colour', colors: true, current: acc.color, okLabel: 'Save' });
+        if (res && res.color) { acc.color = res.color; await persist(); renderTabs(); }
+      },
+    },
+    SEPARATOR,
+    isMuted(acc)
+      ? { label: 'Unmute', icon: 'unmute', run: () => setMute(acc, 0) }
+      : { label: 'Mute', icon: 'mute', submenu: MUTE_OPTIONS.map((o) => ({ label: o.label, run: () => setMute(acc, o.ms) })) },
+    {
+      label: 'Group',
+      icon: 'group',
+      submenu: [
+        ...groups.map((g) => ({ label: g, type: 'radio', checked: g === acc.group, run: () => setGroup(acc, g) })),
+        ...(groups.length ? [SEPARATOR] : []),
+        { label: 'New group…', icon: 'add', run: () => askNewGroup(acc) },
+        ...(acc.group ? [{ label: `Remove from \u201c${acc.group}\u201d`, icon: 'ungroup', run: () => setGroup(acc, '') }] : []),
+      ],
+    },
+    moveMenuItem(at > 0, at < last, {
+      toUp: () => moveAccount(acc.id, block[at - 1].id, false),
+      toTop: () => moveAccount(acc.id, block[0].id, false),
+      toDown: () => moveAccount(acc.id, block[at + 1].id, true),
+      toBottom: () => moveAccount(acc.id, block[last].id, true),
+    }),
+    SEPARATOR,
+    // Google refuses sign-in inside apps; this does it in Chrome / Edge / Brave.
+    {
+      label: 'Sign in to Google with browser…',
+      icon: 'signIn',
+      run: async () => {
+        const result = await window.api.googleSignIn(acc.id);
+        // Start the account over, now signed in to Google.
+        if (result === 'signed-in') views[acc.id]?.loadURL(serviceOf(acc).url);
+      },
+    },
+    SEPARATOR,
+    { label: 'Remove & log out…', icon: 'remove', danger: true, run: () => removeAccount(acc.id) },
+  ];
+  MenuUI.open(items, { x: e.clientX, y: e.clientY }, { label: `${acc.name}, ${serviceName(acc)}` });
 }
 
-function showMenu(e, items) {
-  menuEl.replaceChildren(...items);
-  menuEl.classList.remove('hidden');
-  menuEl.style.left = e.clientX + 'px';
-  menuEl.style.top = Math.max(8, Math.min(e.clientY, window.innerHeight - menuEl.offsetHeight - 8)) + 'px';
-}
-
-function groupMoveItems(name) {
-  const blocks = sidebarBlocks();
-  const i = blocks.findIndex((b) => b.key === 'g:' + name);
-  const items = [];
-  if (i > 0 || i < blocks.length - 1) items.push(document.createElement('hr'));
-  if (i > 0) {
-    items.push(menuButton('Move group up', () => moveGroupBy(name, -1)));
-    items.push(menuButton('Move group to top', () => moveGroup(name, blocks[0].key, false)));
-  }
-  if (i < blocks.length - 1) {
-    items.push(menuButton('Move group down', () => moveGroupBy(name, 1)));
-    items.push(menuButton('Move group to bottom', () => moveGroup(name, null, true)));
-  }
-  return items;
+// A group at the top of its menu: its accounts' colours, its name and size.
+function menuGroupHeader(name) {
+  const members = accounts.filter((a) => a.group === name);
+  const avatar = document.createElement('span');
+  avatar.className = 'menu-avatar menu-avatar-group';
+  members.slice(0, 4).forEach((a) => {
+    const dot = document.createElement('span');
+    dot.style.background = a.color;
+    avatar.appendChild(dot);
+  });
+  return { type: 'header', title: name, detail: `${members.length} account${members.length === 1 ? '' : 's'}`, avatar };
 }
 
 function openGroupMenu(e, name) {
   e.preventDefault();
   e.stopPropagation();
-  menuFor = 'group:' + name;
-  const note = document.createElement('div');
-  note.className = 'menu-note';
-  note.textContent = `Group \u201c${name}\u201d`;
-  showMenu(e, [
-    note,
-    menuButton('Add account to this group\u2026', () => openAddPage(name)),
-    menuButton(collapsedGroups.has(name) ? 'Show accounts' : 'Fold group', () => toggleGroup(name)),
-    menuButton('Rename group\u2026', () => renameGroup(name)),
-    ...groupMoveItems(name),
-    document.createElement('hr'),
-    menuButton('Ungroup (keep the accounts)', () => ungroup(name)),
-  ]);
+  const folded = collapsedGroups.has(name);
+  const blocks = sidebarBlocks();
+  const at = blocks.findIndex((b) => b.key === 'g:' + name);
+  const items = [
+    menuGroupHeader(name),
+    SEPARATOR,
+    { label: 'Add account to this group…', icon: 'add', run: () => openAddPage(name) },
+    { label: folded ? 'Show accounts' : 'Fold group', icon: folded ? 'unfold' : 'fold', run: () => toggleGroup(name) },
+    { label: 'Rename group…', icon: 'rename', run: () => renameGroup(name) },
+    moveMenuItem(at > 0, at < blocks.length - 1, {
+      toUp: () => moveGroupBy(name, -1),
+      toTop: () => moveGroup(name, blocks[0].key, false),
+      toDown: () => moveGroupBy(name, 1),
+      toBottom: () => moveGroup(name, null, true),
+    }),
+    SEPARATOR,
+    { label: 'Ungroup (keep the accounts)', icon: 'ungroup', run: () => ungroup(name) },
+  ];
+  MenuUI.open(items, { x: e.clientX, y: e.clientY }, { label: `Group ${name}` });
 }
 
 // ---------- share ----------
@@ -1234,7 +1265,7 @@ function shareRow(acc, share) {
 
 function openSharePicker(share) {
   pendingShare = share;
-  closeMenu();
+  MenuUI.close();
   const best = share.service ? SHARE.shareServices(share) : [];
   const copyText = shareCopyText(share);
   const bestAccounts = accounts.filter((a) => best.includes(a.service));
@@ -1376,14 +1407,14 @@ updateBtn.oncontextmenu = (e) => {
   e.preventDefault();
   const { phase, version } = updateState;
   if (phase === 'idle') return;
-  const items = [menuButton(`What’s new in ${version}`, () => window.api.updateNotes())];
-  if (phase === 'ready') items.push(menuButton('Restart to update', () => window.api.restartToUpdate()));
-  if (phase === 'downloading' && !updateState.preparing) items.push(menuButton('Pause download', () => window.api.pauseUpdate()));
-  if (phase === 'paused') items.push(menuButton('Resume download', () => window.api.startUpdate()));
+  const items = [{ label: `What’s new in ${version}`, icon: 'notes', run: () => window.api.updateNotes() }];
+  if (phase === 'ready') items.push({ label: 'Restart to update', icon: 'reload', run: () => window.api.restartToUpdate() });
+  if (phase === 'downloading' && !updateState.preparing) items.push({ label: 'Pause download', icon: 'pause', run: () => window.api.pauseUpdate() });
+  if (phase === 'paused') items.push({ label: 'Resume download', icon: 'resume', run: () => window.api.startUpdate() });
   if (phase === 'available' || phase === 'failed' || phase === 'paused' || phase === 'ready') {
-    items.push(document.createElement('hr'), menuButton('Skip this version', () => window.api.skipUpdate()));
+    items.push({ type: 'separator' }, { label: 'Skip this version', icon: 'skip', run: () => window.api.skipUpdate() });
   }
-  showMenu(e, items);
+  MenuUI.open(items, { x: e.clientX, y: e.clientY }, { label: 'Update' });
 };
 window.api.on('update-state', renderUpdate);
 window.api.on('update-note', (text) => toast(text));
@@ -1392,7 +1423,7 @@ window.api.updateState().then(renderUpdate);
 // ---------- help ----------
 const helpDlg = document.getElementById('help-dlg');
 function showHelp() {
-  closeMenu();
+  MenuUI.close();
   const dev = appInfo.developer;
   document.getElementById('help-version').textContent = appInfo.version ? `Version ${appInfo.version}` : '';
   if (dev) {
@@ -1422,14 +1453,6 @@ document.getElementById('help-updates').onclick = () => {
 // Clicking the dimmed area around the help window closes it.
 helpDlg.addEventListener('click', (e) => { if (e.target === helpDlg) helpDlg.close(); });
 window.api.on('show-help', showHelp);
-
-function closeMenu() {
-  menuEl.classList.add('hidden');
-  menuFor = null;
-}
-window.addEventListener('click', (e) => { if (menuFor && !menuEl.contains(e.target)) closeMenu(); });
-window.addEventListener('blur', closeMenu);
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 
 // ---------- mute all notifications ----------
 const muteAllBtn = document.getElementById('mute-all');
