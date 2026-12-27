@@ -3,8 +3,15 @@ name: Prepare release
 # Started by hand: Actions -> Prepare release -> Run workflow. It tests, builds
 # the installers and puts them in a DRAFT release with the notes from
 # release-notes/<version>.md. Nobody else sees it until you press Publish there.
+# Untick "Mac" for a Windows-only release; the Mac disk images can be added to
+# the release later.
 on:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Mac
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -44,6 +51,8 @@ jobs:
   build:
     needs: check
     uses: ./.github/workflows/ci.yml
+    with:
+      mac: ${{ inputs.mac }}
 
   draft:
     needs: [check, build]
@@ -60,14 +69,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
+          MAC: ${{ inputs.mac }}
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir installers
           # The names the app's updater looks for (src/updates.js).
-          files=(
-            "installers/InboxHub-windows/InboxHub-Setup-$VERSION.exe"
-            "installers/InboxHub-mac/InboxHub-$VERSION-arm64.dmg"
-            "installers/InboxHub-mac/InboxHub-$VERSION-x64.dmg"
-          )
+          files=("installers/InboxHub-windows/InboxHub-Setup-$VERSION.exe")
+          if [ "$MAC" = true ]; then
+            files+=(
+              "installers/InboxHub-mac/InboxHub-$VERSION-arm64.dmg"
+              "installers/InboxHub-mac/InboxHub-$VERSION-x64.dmg"
+            )
+          fi
           ls -l "${files[@]}"
           gh release create "v$VERSION" "${files[@]}" --repo "$GITHUB_REPOSITORY" --draft \
             --target "$GITHUB_SHA" --title "InboxHub v$VERSION" --notes-file "release-notes/$VERSION.md"
