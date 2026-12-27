@@ -14,6 +14,11 @@ Settings.addSection({
         hint: tr('InboxHub starts in the background when you sign in to your computer.'),
         show: (v) => v.canOpenAtLogin,
       }),
+      Settings.toggle({
+        key: 'pauseVideos',
+        label: tr('Pause videos when you leave an account'),
+        hint: tr('Videos such as reels stop when you open another account. Calls, voice messages and music go on. A speaker on the account\u2019s icon shows where sound is playing: click it to stop the sound.'),
+      }),
     );
   },
 });
@@ -109,7 +114,7 @@ Settings.addSection({
   build(body) {
     const { el } = Settings;
     const SETTING_NAMES = {
-      theme: tr('theme'), language: tr('language'), muteAll: tr('notifications'), shakeOnMessage: tr('notifications'),
+      theme: tr('theme'), language: tr('language'), muteAll: tr('notifications'), shakeOnMessage: tr('notifications'), pauseVideos: tr('videos'),
       autoUpdateCheck: tr('updates'), autoInstallUpdates: tr('updates'), workHours: tr('work hours'), savedReplies: tr('saved replies'),
     };
     const intro = el('p', 'set-intro', tr('Save your list of accounts (names, services, website addresses, colours, groups, order and mutes) and your settings, with your saved replies, to a file. Restore it here or on another computer.'));

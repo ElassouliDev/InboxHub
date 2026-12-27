@@ -277,6 +277,18 @@ function groupHeader(name, members) {
   return head;
 }
 
+// ---------- sound (media.js) ----------
+const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4.5v-15L8 9H4Z"/><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M16.5 8.8a4.5 4.5 0 0 1 0 6.4M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+let playing = new Set(); // ids of the accounts with sound
+window.api.on('playing', (ids) => {
+  playing = new Set(ids);
+  renderTabs();
+});
+// What can't be stopped from here, such as a call, is shown instead.
+async function stopSound(id) {
+  if (!(await window.api.stopSound(id))) activate(id);
+}
+
 // A folded group shows its accounts as small dots and adds up their unread counts.
 function foldedSummary(name, members) {
   const wrap = document.createElement('button');
@@ -296,6 +308,13 @@ function foldedSummary(name, members) {
   badge.textContent = total > 0 ? (total > 99 ? '99+' : String(total)) : '';
   badge.classList.toggle('dot', total === 0 && counted.some((a) => unread[a.id] < 0));
   wrap.append(dots, badge);
+  if (members.some((a) => playing.has(a.id))) {
+    const mark = document.createElement('span');
+    mark.className = 'sound-mark';
+    mark.innerHTML = SPEAKER; // static SVG
+    wrap.appendChild(mark);
+    wrap.title += `\n${tr('Playing sound')}`;
+  }
   wrap.onclick = () => toggleGroup(name);
   wrap.oncontextmenu = (e) => openGroupMenu(e, name);
   return wrap;
@@ -368,6 +387,22 @@ function renderTabs() {
       removeAccount(acc.id);
     };
     b.appendChild(close);
+
+    if (playing.has(acc.id)) {
+      // Takes the place of the ×: Remove is in the right-click menu too.
+      const mark = document.createElement('button');
+      mark.className = 'sound-mark';
+      mark.innerHTML = SPEAKER; // static SVG
+      mark.title = tr('Playing sound. Click to stop it');
+      mark.setAttribute('aria-label', mark.title);
+      mark.onkeydown = (e) => e.stopPropagation(); // Enter is for this button, not the account
+      mark.onclick = (e) => {
+        e.stopPropagation();
+        stopSound(acc.id);
+      };
+      b.classList.add('playing');
+      b.appendChild(mark);
+    }
 
     b.onclick = () => activate(acc.id);
     b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') activate(acc.id); };
@@ -1221,6 +1256,7 @@ function openMenu(e, id) {
     },
     ...siteMenuItems(acc),
     SEPARATOR,
+    ...(playing.has(acc.id) ? [{ label: tr('Stop the sound'), icon: 'silence', run: () => stopSound(acc.id) }] : []),
     ...workHoursMenu(acc),
     Quiet.mutedByHand(acc, Date.now())
       ? { label: tr('Unmute'), icon: 'unmute', run: () => setMute(acc, 0) }

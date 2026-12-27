@@ -68,7 +68,7 @@ const WHILE_LOCKED = new Set([
   'window:focus', // brings up the lock screen
 ]);
 // Messages to the main window that are sent while locked. None of them shows or opens anything.
-const TO_WINDOW_WHILE_LOCKED = new Set(['update-state', 'recheck-work-hours', 'full-screen', 'settings', 'theme', 'language', 'mute-all', 'call-action', 'site-notify']);
+const TO_WINDOW_WHILE_LOCKED = new Set(['update-state', 'recheck-work-hours', 'full-screen', 'settings', 'theme', 'language', 'mute-all', 'call-action', 'site-notify', 'playing']);
 
 // Makes every handler registered from now on follow WHILE_LOCKED.
 function guardMessages(ipcMain, isLocked) {

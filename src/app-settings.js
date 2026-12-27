@@ -18,6 +18,7 @@ const APP_SETTINGS = {
   theme: { clean: oneOf('system', 'light', 'dark'), backup: true },
   muteAll: { clean: onOff, backup: true },
   shakeOnMessage: { clean: onOff, backup: true },
+  pauseVideos: { clean: onOff, backup: true },
   autoUpdateCheck: { clean: onOff, backup: true },
   autoInstallUpdates: { clean: onOff, backup: true },
   workHours: { clean: (v) => cleanWorkHours(v) || undefined, backup: true },
