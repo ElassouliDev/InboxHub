@@ -1,0 +1,74 @@
+name: Prepare release
+
+# Started by hand: Actions -> Prepare release -> Run workflow. It tests, builds
+# the installers and puts them in a DRAFT release with the notes from
+# release-notes/<version>.md. Nobody else sees it until you press Publish there.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: prepare-release
+
+jobs:
+  # Before the long build: would the last step work?
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # drafts can't be seen without it
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Run this from the main branch."; exit 1
+          fi
+          version=$(node -p "require('./package.json').version")
+          if [ ! -s "release-notes/$version.md" ]; then
+            echo "::error::Write release-notes/$version.md first."; exit 1
+          fi
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "v$version" <<< "$tags"; then
+            echo "::error::There already is a release or a draft for v$version. Delete the draft, or raise the version in package.json."; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --dir installers
+          # The names the app's updater looks for (src/updates.js).
+          files=(
+            "installers/InboxHub-windows/InboxHub-Setup-$VERSION.exe"
+            "installers/InboxHub-mac/InboxHub-$VERSION-arm64.dmg"
+            "installers/InboxHub-mac/InboxHub-$VERSION-x64.dmg"
+          )
+          ls -l "${files[@]}"
+          gh release create "v$VERSION" "${files[@]}" --repo "$GITHUB_REPOSITORY" --draft \
+            --target "$GITHUB_SHA" --title "InboxHub v$VERSION" --notes-file "release-notes/$VERSION.md"
+          echo "The draft is ready: look it over and press Publish on https://github.com/$GITHUB_REPOSITORY/releases" >> "$GITHUB_STEP_SUMMARY"

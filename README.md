@@ -112,6 +112,8 @@ npm run dist:win   # dist/InboxHub-Setup-<version>.exe
 npm run icon       # re-render build/icon.png and build/icon-win.png
 ```
 
+To prepare a release, set the version in `package.json`, write `release-notes/<version>.md`, merge to `main` and run **Prepare release** under the repository's **Actions**. It builds the installers and puts them in a draft release, which nobody else sees until you publish it.
+
 Builds are unsigned. On Mac, right-click the app and choose **Open** the first time.
 On Windows, choose **More info → Run anyway** in SmartScreen.
 
