@@ -35,7 +35,10 @@ jobs:
   mac:
     needs: test
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    # An Intel Mac: GitHub often has no Apple silicon (macos-latest) machine
+    # free, and cancels the job after a long wait. An Intel Mac builds both
+    # disk images just as well.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     env:
       # There is no Apple certificate here, so don't look for one.
