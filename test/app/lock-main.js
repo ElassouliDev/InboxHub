@@ -325,6 +325,27 @@ const STEPS = {
     await hangUp('bob', mail);
     r.calls.push(await popup());
 
+    // Answered or declined on the page itself. The service never closes this notification.
+    const workerRings = () => inPage(`ServiceWorkerRegistration.prototype.showNotification.call({}, 'Ann', { body: 'Incoming video call' }); 0`);
+    const clickOn = async (selector) => {
+      const { x, y } = await inPage(`(() => { const b = document.querySelector('${selector}').getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })()`);
+      for (const kind of ['mouseDown', 'mouseUp']) work.sendInputEvent({ type: kind, x, y, button: 'left', clickCount: 1 });
+      await sleep(300);
+    };
+    r.onPage = [];
+    await workerRings();
+    r.onPage.push(await popup());
+    await clickOn('#box'); // anything else leaves it
+    r.onPage.push(await popup());
+    await clickOn('[aria-label="Decline"]');
+    r.onPage.push(await popup());
+    await workerRings();
+    r.onPage.push(await popup());
+    await clickOn('[aria-label="Answer"]');
+    r.onPage.push(await popup());
+    await workerRings(); // the same call, shown again
+    r.onPage.push(await popup());
+
     // A service worker's notification, asked for by the page.
     let from = notes.length;
     await inPage(`ServiceWorkerRegistration.prototype.showNotification.call({}, 'Ann', { body: 'from the worker' }); 0`);
@@ -368,6 +389,133 @@ const STEPS = {
     await inWindow(`document.getElementById('dlg-ok').click()`);
     await until('it to go', () => saved('accounts.json').length === 1);
     r.removed = { popup: await popup(), note: last.options.body, closed: last.closed };
+    return r;
+  },
+
+  // One account locked by itself, while the others stay open.
+  async account() {
+    const r = {};
+    const win = await until('the window', mainWindow);
+    const inWindow = (code) => win.webContents.executeJavaScript(code, true);
+    const work = await until('the first account', () => page('acc-1'));
+    const mail = await until('the second account', () => page('acc-2'));
+    const inPage = (code, c = work) => c.executeJavaScript(code, true);
+    await until('the sidebar', () => inWindow(`Boolean(document.querySelector('#tabs .tab.active'))`));
+    await sleep(500);
+    const state = () => inWindow(`({ form: !accountLock.hidden, page: document.querySelector('webview.active') !== null, marks: document.querySelectorAll('.lock-mark').length, active: activeId })`);
+    const menu = async (id, ...path) => {
+      await inWindow(`document.querySelector('.tab[data-id="${id}"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 90 }))`);
+      for (const label of path) {
+        await sleep(250);
+        await inWindow(`[...document.querySelectorAll('.menu-item')].find((i) => i.querySelector('.menu-label').textContent.startsWith(${JSON.stringify(label)})).click()`);
+      }
+      await sleep(500);
+    };
+    const pin = async (value) => {
+      await inWindow(`accountLockPin.value = '${value}'; accountLock.requestSubmit()`);
+      await sleep(900);
+    };
+
+    // Without a PIN there is nothing to lock with.
+    await menu('acc-1', 'Lock', 'This account');
+    r.noPin = { settings: await inWindow('Settings.isOpen()'), stored: 'lockedAccounts' in saved('settings.json') };
+    await inWindow(`Settings.leave(); api.setPin('', '2468')`);
+    await sleep(500);
+
+    await inPage(`note('Ann', 'Before'); 0`);
+    await inPage(`window.open('https://web.whatsapp.com/pop', '', 'width=300,height=300'); 0`);
+    const popup = await until('the popup', () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/pop')));
+    await sleep(500);
+    await menu('acc-1', 'Lock', 'This account');
+    r.locked = { ...(await state()), popup: popup.isVisible(), noteClosed: notes[0].closed, app: showing(win), stored: saved('settings.json').lockedAccounts };
+    if (process.env.LOCK_SHOT) {
+      // The form, the menu and Arabic, for a person to look at.
+      const shot = async (name) => { await sleep(400); fs.writeFileSync(path.join(process.env.LOCK_SHOT, name), (await win.webContents.capturePage()).toPNG()); };
+      await shot('locked.png');
+      await inWindow(`api.setSetting('language', 'ar')`);
+      await sleep(400);
+      await menu('acc-2', 'قفل');
+      await shot('menu-ar.png');
+      await inWindow(`MenuUI.close(); api.setSetting('language', 'en')`);
+      await sleep(400);
+    }
+
+    // Keys, the find bar, the menus and the developer tools don't reach the page.
+    work.focus();
+    await sleep(200);
+    work.sendInputEvent({ type: 'keyDown', keyCode: 'x' });
+    work.sendInputEvent({ type: 'char', keyCode: 'x' });
+    items(Menu.getApplicationMenu()).find((i) => /^Find in Page/.test(i.label)).click();
+    win.webContents.openDevTools({ mode: 'detach' });
+    work.openDevTools({ mode: 'detach' });
+    await sleep(1000);
+    r.kept = { typed: await inPage(`document.getElementById('box').value`), find: await inWindow(`!document.querySelector('.find-bar').hidden`),
+      devtools: win.webContents.isDevToolsOpened() || work.isDevToolsOpened() };
+
+    // Its messages say only which account, the other's are as always.
+    await inPage(`note('Ann', 'Secret'); 0`);
+    await sleep(500);
+    r.note = notes.at(-1).options;
+    notes.at(-1).emit('reply', { reply: 'sent while locked' });
+    r.inboxHides = await inWindow(`inbox.all().some((e) => e.body === 'Secret') && !inboxShown().some((e) => e.accountId === 'acc-1')`);
+    r.inboxCount = await inWindow('inboxBadge.textContent');
+    await inWindow(`activate('acc-2')`);
+    r.other = await state();
+    await inWindow(`activate('acc-1')`);
+    r.back = await state();
+
+    // A call, answered once the account is unlocked.
+    await inPage(`window.ring = new Notification('Ann', { body: 'Incoming video call' }); 0`);
+    const callWin = await until('the call popup', () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/call.html') && w.isVisible()));
+    await sleep(500);
+    r.call = await callWin.webContents.executeJavaScript(`document.body.innerText + '|' + document.title`);
+    await callWin.webContents.executeJavaScript(`document.getElementById('answer').click()`).catch(() => {});
+    await sleep(600);
+    r.answeredWhileLocked = await inPage('pressed');
+
+    await pin('1234');
+    r.wrong = { ...(await state()), message: await inWindow('accountLockMessage.textContent'), tries: saved('settings.json').lockTries.count };
+    await inWindow(`api.lockNow()`);
+    await until('the lock screen', lockScreen);
+    r.whileAppLocked = await inWindow(`api.unlockAccount('acc-1', '2468').then(() => 'opened', () => 'refused')`);
+    await type('2468');
+    r.afterApp = { ...(await state()), popup: popup.isVisible() };
+    await pin('2468');
+    r.unlocked = { ...(await state()), popup: popup.isVisible(), pressed: await inPage('pressed'), stored: 'lockedAccounts' in saved('settings.json') };
+
+    // Every account, and removing the PIN opens them.
+    await inWindow(`lockAccounts(accounts)`);
+    await sleep(400);
+    r.both = await state();
+    await inWindow(`api.removePin('2468')`);
+    await sleep(600);
+    r.pinRemoved = await state();
+    await inWindow(`api.setPin('', '2468')`);
+    await sleep(400);
+    r.pinAgain = await state();
+    // For the next start.
+    await inWindow(`api.setSetting('lockAtStart', false); lockAccounts([accounts[0]])`);
+    await sleep(400);
+    mail.focus();
+    return r;
+  },
+
+  async accountAgain() {
+    const win = await until('the window', mainWindow);
+    const inWindow = (code) => win.webContents.executeJavaScript(code, true);
+    await until('the sidebar', () => inWindow(`Boolean(document.querySelector('#tabs .tab.active'))`));
+    await until('the page', () => page('acc-1'));
+    await sleep(500);
+    const r = await inWindow(`({ form: !accountLock.hidden, page: document.querySelector('webview.active') !== null })`);
+    await page('acc-1').executeJavaScript(`note('Ann', 'Secret'); 0`);
+    await sleep(500);
+    r.note = notes.at(-1).options.body;
+    inWindow(`removeAccount('acc-1')`).catch(() => {});
+    await sleep(200);
+    await inWindow(`document.getElementById('dlg-ok').click()`);
+    await until('it to go', () => saved('accounts.json').length === 1);
+    await sleep(300);
+    r.removed = { stored: 'lockedAccounts' in saved('settings.json'), form: await inWindow('!accountLock.hidden') };
     return r;
   },
 

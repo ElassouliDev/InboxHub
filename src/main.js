@@ -157,14 +157,17 @@ const appLock = createAppLock({
   getWindow: () => win,
   isCallPopup: (w) => w === callWin,
   background: () => windowBackground(),
-  accountPage: (contents) => accountBySession.has(contents.session),
+  accountOf: (contents) => accountBySession.get(contents.session),
+  isAccount: (id) => accountIds.includes(id),
   frameUsesMedia: (contents) => sleepCheck.frameUsesMedia(contents),
   removeAllAccounts,
   reopen: () => win.loadFile(path.join(__dirname, 'index.html')),
   changed: lockChanged,
+  accountsChanged: accountLocksChanged,
 });
 
 let afterUnlock = null; // the notification or call that was clicked while locked
+let afterAccountUnlock = null; // { id, answer }: a call to answer once its account is unlocked
 
 function lockChanged() {
   if (appLock.isLocked()) {
@@ -184,6 +187,24 @@ function lockChanged() {
   afterUnlock = null;
   send('unlocked');
   if (open) open();
+}
+
+// Single accounts were locked or unlocked.
+function accountLocksChanged() {
+  closeChatMenu();
+  for (const [key, note] of [...shownNotes]) {
+    if (!appLock.isAccountLocked(key.split(':')[0])) continue;
+    shownNotes.delete(key);
+    note.close();
+  }
+  refreshCallPopup();
+  media.update();
+  if (win && win.isFocused() && !appLock.isLocked()) win.webContents.focus(); // the PIN is typed there, not in the page
+  settingsChanged();
+  if (!afterAccountUnlock || appLock.isAccountLocked(afterAccountUnlock.id)) return;
+  const { answer } = afterAccountUnlock;
+  afterAccountUnlock = null;
+  answer();
 }
 
 // Forgot the PIN: signs every account out, deletes its data and empties the
@@ -240,6 +261,7 @@ const settingsView = () => ({
   canOpenAtLogin: IS_MAC || IS_WIN,
   canInstallUpdates: canSelfInstall(),
   hasPin: appLock.hasPin(),
+  lockedAccounts: appLock.lockedAccounts(),
   canTouchId: appLock.canTouchId(),
   lockOnSleep: settings.lockOnSleep !== false,
   lockAfter: settings.lockAfter || 'off',
@@ -420,7 +442,7 @@ const media = createMedia({
   pages: () => webContents.getAllWebContents()
     .filter((c) => !c.isDestroyed() && c.getType() === 'webview' && accountBySession.has(c.session))
     .map((contents) => ({ id: accountBySession.get(contents.session), contents })),
-  shown: () => (inTray || appLock.isLocked() ? null : status.activeId),
+  shown: () => (inTray || appLock.isLocked() || appLock.isAccountLocked(status.activeId) ? null : status.activeId),
   enabled: pauseVideos,
   changed: (ids) => send('playing', ids),
 });
@@ -813,7 +835,7 @@ const sitePermissions = createSitePermissions({
     send('site-notify', sitesMayNotify());
   },
   canAsk: (contents, id) => {
-    if (appLock.isLocked()) return false;
+    if (appLock.isLocked() || appLock.isAccountLocked(id)) return false;
     const host = BrowserWindow.fromWebContents(contents);
     if (!host || !host.isVisible() || host.isMinimized()) return false;
     return contents.getType() !== 'webview' || status.activeId === id;
@@ -876,7 +898,8 @@ function configurePartition(partition, acc) {
     if (!ALLOWED_PERMISSIONS.has(permission)) return cb(false);
     // Electron asks this for every notification a page shows by itself, with its
     // text. While locked the page hands them to us instead (webview-preload.js).
-    if (appLock.isLocked() && /^(notifications|display-capture)$/.test(permission)) return cb(false);
+    const locked = () => appLock.isLocked() || appLock.isAccountLocked(id);
+    if (locked() && /^(notifications|display-capture)$/.test(permission)) return cb(false);
     // Settled before any question to the person: the guard only listens for a moment.
     const sharing = permission === 'display-capture' ? captureGuard.isDisplayMedia(wc) : null;
     if (!svc.custom) return allow(wc, permission, cb, details, sharing);
@@ -888,7 +911,7 @@ function configurePartition(partition, acc) {
   const allow = (wc, permission, cb, details, sharing) => {
     if (/^(media|display-capture)$/.test(permission) && wc && details && details.isMainFrame === false) sleepCheck.frameAsksForMedia(wc);
     if (permission === 'display-capture') {
-      sharing.then((yes) => yes && !appLock.isLocked() && screenShare.allow(wc, details)).then(cb, () => cb(false));
+      sharing.then((yes) => yes && !appLock.isLocked() && !appLock.isAccountLocked(id) && screenShare.allow(wc, details)).then(cb, () => cb(false));
       return;
     }
     // Microphone and camera also need macOS's own permission for InboxHub.
@@ -1467,7 +1490,7 @@ async function openReplies() {
   const focused = BrowserWindow.getFocusedWindow();
   // A chat in a window of its own.
   const popup = focused && focused !== win && accountBySession.has(focused.webContents.session) ? focused : null;
-  const account = status.activeId;
+  const account = appLock.isAccountLocked(status.activeId) ? null : status.activeId;
   const page = popup ? popup.webContents : accountPage(account);
   const frame = page && (page.focusedFrame || page.mainFrame);
   const place = ++replyPlaceSeq;
@@ -1497,7 +1520,7 @@ ipcMain.handle('replies:insert', (e, index, place) => {
     return insertReplyIn(frame, reply);
   }
   // Another account came on screen meanwhile: only copied, so that it can't end up in a chat you don't see.
-  return insertReplyIn(account === status.activeId ? frame : null, reply);
+  return insertReplyIn(account === status.activeId && !appLock.isAccountLocked(account) ? frame : null, reply);
 });
 
 // Ctrl/Cmd+W closes the window you are in: a chat's own window for good, the
@@ -1919,6 +1942,7 @@ ipcMain.handle('accounts:wipe', async (_e, id) => {
     shownNotes.delete(key);
     note.close();
   }
+  appLock.forgetAccount(id);
   // Log the removed account out for good by deleting its stored session.
   await session.fromPartition(`persist:${id}`).clearStorageData();
   if (Array.isArray(settings.recentAccounts) && settings.recentAccounts.includes(id)) {
@@ -2041,10 +2065,11 @@ async function showMessageNotification(info) {
   if (!accountIds.includes(info.accountId)) return; // removed while the picture loaded
   const where = [info.account, info.service].filter(Boolean).join(' \u00b7 ');
   const locked = appLock.isLocked(); // asked only now: it may have changed while the picture loaded
-  const note = new Notification(locked ? {
-    // Not even which account, and no Reply.
+  const accountLocked = appLock.isAccountLocked(info.accountId);
+  const note = new Notification(locked || accountLocked ? {
+    // No text and no Reply; with all of InboxHub locked, not even which account.
     id: info.tag ? `${info.accountId}:${String(info.tag).slice(0, 120)}` : undefined,
-    title: APP_NAME,
+    title: (!locked && where) || APP_NAME,
     body: tr('New message'),
     icon: path.join(__dirname, 'assets', 'icon.png'),
     silent: Boolean(info.silent),
@@ -2072,7 +2097,7 @@ async function showMessageNotification(info) {
   });
   note.on('reply', (details, legacy) => {
     const text = String((details && details.reply) || legacy || '').trim();
-    if (text && !appLock.isLocked()) send('notify-reply', { accountId: info.accountId, id: info.id | 0, load, text });
+    if (text && !appLock.isLocked() && !appLock.isAccountLocked(info.accountId)) send('notify-reply', { accountId: info.accountId, id: info.id | 0, load, text });
     forget();
   });
   // Timed out means moved to the notification center, where Reply still works.
@@ -2119,7 +2144,8 @@ ipcMain.on('menu:run', (e, id, pageId) => {
   if (!win || e.sender !== win.webContents) return;
   // Copy, Paste, Undo... act on this account's page, or on the window itself.
   const page = Number.isInteger(pageId) ? webContents.fromId(pageId) : null;
-  runMenuItem(id, win, page && page.hostWebContents === win.webContents ? page : win.webContents);
+  const usable = page && page.hostWebContents === win.webContents && !appLock.isAccountLocked(accountBySession.get(page.session));
+  runMenuItem(id, win, usable ? page : win.webContents);
 });
 ipcMain.on('theme:set', (_e, theme) => setTheme(theme));
 ipcMain.on('updates:check', () => checkForUpdates({ manual: true }));
@@ -2195,8 +2221,12 @@ function showCallPopup(info) {
   callTimer = setTimeout(() => endCalls((c) => c === info || c.until <= Date.now()), info.until - Date.now());
 }
 
-// What the popup shows: while locked, only that somebody is calling.
-const callView = () => (appLock.isLocked() || !currentCall ? { locked: true } : currentCall);
+// What the popup shows: while locked, only that somebody is calling. When only
+// the account is locked, also which one to unlock: the sidebar shows that too.
+function callView() {
+  if (appLock.isLocked() || !currentCall) return { locked: true };
+  return appLock.isAccountLocked(currentCall.accountId) ? { locked: true, name: currentCall.name } : currentCall;
+}
 
 // Locked or unlocked while it rings. Hidden, it still holds the last caller's name.
 function refreshCallPopup() {
@@ -2236,6 +2266,18 @@ ipcMain.on('call:ended', (_e, accountId, call) => {
   if (callToAnswer && over(callToAnswer)) callToAnswer = null;
 });
 
+// Shows the call's account, and answers if asked to: when the account is locked,
+// once it is unlocked, unless the call stopped ringing meanwhile.
+function takeCall(call, action, until) {
+  const { accountId } = call;
+  if (action === 'answer' && appLock.isAccountLocked(accountId)) {
+    callToAnswer = call;
+    afterAccountUnlock = { id: accountId, answer: () => { if (callToAnswer === call && Date.now() < until) send('call-action', { accountId, action: 'answer' }); } };
+    action = 'open';
+  }
+  send('call-action', { accountId, action });
+}
+
 // Buttons in the popup.
 ipcMain.on('call:action', (_e, action) => {
   const call = currentCall;
@@ -2243,14 +2285,14 @@ ipcMain.on('call:action', (_e, action) => {
   endCalls((c) => c.accountId === call.accountId); // the button is pressed in its page, for whichever call that shows
   if (action === 'answer' || action === 'open') {
     showWindow({ steal: true });
+    const until = Date.now() + CALL_POPUP.timeoutMs;
     if (appLock.isLocked()) {
       // Answered after unlocking, unless it stopped ringing meanwhile.
-      const until = Date.now() + CALL_POPUP.timeoutMs;
       callToAnswer = action === 'answer' ? call : null;
-      afterUnlock = () => send('call-action', { accountId: call.accountId, action: callToAnswer === call && Date.now() < until ? 'answer' : 'open' });
+      afterUnlock = () => takeCall(call, callToAnswer === call && Date.now() < until ? 'answer' : 'open', until);
       return;
     }
-    send('call-action', { accountId: call.accountId, action });
+    takeCall(call, action, until);
   } else if (action === 'decline') {
     send('call-action', { accountId: call.accountId, action });
   }

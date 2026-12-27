@@ -7,6 +7,10 @@
 // window. main.js asks isLocked() before it shows a name or a message anywhere
 // else: the menus, the tray, notifications and the call popup.
 //
+// One account can be locked by itself as well, with the same PIN. The window then
+// shows account-lock.js in place of its page, and the rest here covers what the
+// window can't: the keyboard, the account's own windows and the developer tools.
+//
 // The files on the disk are not encrypted. The lock screen says so in Settings.
 const { app, BrowserWindow, WebContentsView, dialog, ipcMain, powerMonitor, systemPreferences, webContents } = require('electron');
 const path = require('path');
@@ -18,11 +22,13 @@ const ANSWER_MS = 1000;
 
 // settings, save(): settings.json; save throws when it can't be written.
 // getWindow(): the main window. isCallPopup(window). background(): its colour.
-// accountPage(contents): whether a page belongs to an account (also its windows).
+// accountOf(contents): the id of the account a page belongs to (also its windows), if any.
+// isAccount(id): whether there is such an account.
 // frameUsesMedia(contents): whether a frame in it asked for the microphone.
 // removeAllAccounts(): for a forgotten PIN. changed(): locked or unlocked just now.
+// accountsChanged(): the same, for single accounts.
 function createAppLock({
-  settings, save, getWindow, isCallPopup, background, accountPage, frameUsesMedia, removeAllAccounts, reopen, changed,
+  settings, save, getWindow, isCallPopup, background, accountOf, isAccount, frameUsesMedia, removeAllAccounts, reopen, changed, accountsChanged,
   isMac = process.platform === 'darwin',
 }) {
   let locked = false;
@@ -35,6 +41,11 @@ function createAppLock({
 
   const hasPin = () => Object.hasOwn(settings, 'appLock');
   const isLocked = () => locked;
+  const accountPage = (contents) => accountOf(contents) !== undefined;
+  // Accounts locked by themselves. Kept in settings.json, so they stay locked after a restart.
+  const lockedAccounts = () => (hasPin() && Array.isArray(settings.lockedAccounts) ? settings.lockedAccounts.filter(isAccount) : []);
+  const isAccountLocked = (id) => lockedAccounts().includes(id);
+  const pageLocked = (contents) => locked || isAccountLocked(accountOf(contents));
   guardMessages(ipcMain, isLocked);
 
   // Message boxes, also those of a page: Electron shows a page's alert() and
@@ -119,18 +130,22 @@ function createAppLock({
     others.filter((w) => !w.isDestroyed()).forEach(hideWindow);
   }
   function showOthers() {
-    const windows = hidden;
-    hidden = [];
-    windows.filter(({ window: w }) => !w.isDestroyed()).forEach(({ window: w, minimized }) => (minimized ? w.minimize() : w.showInactive()));
+    const windows = hidden.filter(({ window: w }) => !w.isDestroyed());
+    hidden = windows.filter(({ window: w }) => pageLocked(w.webContents));
+    windows.filter((h) => !hidden.includes(h)).forEach(({ window: w, minimized }) => (minimized ? w.minimize() : w.showInactive()));
   }
 
   const eachAccountPage = (fn) => webContents.getAllWebContents().filter((c) => !c.isDestroyed() && accountPage(c)).forEach(fn);
   const tellPage = (contents) => {
-    if (!contents.isDestroyed()) contents.send('chat-mgr:locked', locked);
+    if (!contents.isDestroyed()) contents.send('chat-mgr:locked', pageLocked(contents));
   };
   // A video in its own small window stays on top of everything.
   const CLOSE_VIDEO = 'if (document.pictureInPictureElement) document.exitPictureInPicture(); 0';
   const closeVideos = (contents) => contents.mainFrame.framesInSubtree.forEach((f) => f.executeJavaScript(CLOSE_VIDEO).catch(() => {}));
+
+  // The window's own tools could show a locked account's page.
+  const noDevTools = (contents) => pageLocked(contents) || (lockedAccounts().length > 0 && contents === getWindow()?.webContents);
+  const closeDevTools = () => webContents.getAllWebContents().forEach((c) => { if (c.isDevToolsOpened() && noDevTools(c)) c.closeDevTools(); });
 
   // A page out of the window must not get the keyboard, whatever takes the focus.
   const isOurs = (contents) => {
@@ -139,17 +154,18 @@ function createAppLock({
   };
   app.on('web-contents-created', (_e, contents) => {
     contents.on('before-input-event', (e) => {
-      if (!locked || isOurs(contents)) return;
+      if (!pageLocked(contents) || isOurs(contents)) return;
       e.preventDefault();
       focusScreen();
     });
     contents.on('focus', () => { if (locked && !isOurs(contents)) setImmediate(focusScreen); });
-    contents.on('devtools-opened', () => { if (locked) contents.closeDevTools(); });
+    contents.on('devtools-opened', () => { if (noDevTools(contents)) contents.closeDevTools(); });
     contents.on('dom-ready', () => { if (accountPage(contents)) tellPage(contents); });
   });
   app.on('browser-window-created', (_e, w) => {
-    w.on('show', () => { if (locked && w !== getWindow() && !isCallPopup(w)) hideWindow(w); });
-    w.on('restore', () => { if (locked && w !== getWindow() && !isCallPopup(w)) hideWindow(w); });
+    const keepHidden = () => { if (w !== getWindow() && !isCallPopup(w) && pageLocked(w.webContents)) hideWindow(w); };
+    w.on('show', keepHidden);
+    w.on('restore', keepHidden);
   });
 
   // ---------- locking ----------
@@ -160,7 +176,7 @@ function createAppLock({
     settings.locked = true;
     saveQuietly();
     dialogs.abort();
-    webContents.getAllWebContents().forEach((c) => { if (c.isDevToolsOpened()) c.closeDevTools(); });
+    closeDevTools();
     swap();
     hideOthers();
     eachAccountPage(tellPage);
@@ -183,6 +199,24 @@ function createAppLock({
     const after = waiting;
     waiting = [];
     after.forEach((fn) => fn(true));
+  }
+
+  // ---------- locking single accounts ----------
+  function setLockedAccounts(ids) {
+    const before = lockedAccounts();
+    if (ids.length) settings.lockedAccounts = ids;
+    else delete settings.lockedAccounts;
+    saveQuietly();
+    closeDevTools();
+    BrowserWindow.getAllWindows().filter((w) => w !== getWindow() && isAccountLocked(accountOf(w.webContents))).forEach(hideWindow);
+    if (!locked) showOthers();
+    eachAccountPage((c) => {
+      const id = accountOf(c);
+      if (before.includes(id) === ids.includes(id)) return;
+      tellPage(c);
+      if (ids.includes(id)) closeVideos(c);
+    });
+    accountsChanged();
   }
 
   // ---------- the PIN ----------
@@ -234,6 +268,7 @@ function createAppLock({
       await removeAllAccounts();
       delete settings.appLock;
       delete settings.lockTries;
+      delete settings.lockedAccounts;
       saveQuietly();
       await reopen();
       unlock();
@@ -286,11 +321,24 @@ function createAppLock({
       settings.appLock = before;
       return { ok: false, error: 'save' };
     }
+    setLockedAccounts([]); // nothing could open them any more
     changed();
     return { ok: true };
   });
 
   ipcMain.on('lock:now', (e) => { if (fromWindow(e)) lock(); });
+
+  // ---------- from the sidebar ----------
+  ipcMain.on('lock:accounts', (e, ids) => {
+    if (!fromWindow(e) || !hasPin() || !Array.isArray(ids)) return;
+    setLockedAccounts([...new Set([...lockedAccounts(), ...ids.filter(isAccount)])]);
+  });
+  ipcMain.handle('lock:open-account', async (e, id, pin) => {
+    if (!fromWindow(e) || !isAccountLocked(id)) return { ok: false, waitMs: 0 };
+    const answer = await check(pin);
+    if (answer.ok) setLockedAccounts(lockedAccounts().filter((other) => other !== id));
+    return answer;
+  });
 
   // ---------- locking by itself ----------
   const lockIfSet = (key, standard) => () => { if ((settings[key] ?? standard) === true) lock(); };
@@ -325,6 +373,10 @@ function createAppLock({
 
   return {
     isLocked,
+    lockedAccounts,
+    isAccountLocked,
+    // Its data is gone, and so is what the lock was for.
+    forgetAccount(id) { if (isAccountLocked(id)) setLockedAccounts(lockedAccounts().filter((other) => other !== id)); },
     hasPin,
     canTouchId,
     lock,

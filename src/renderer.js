@@ -349,7 +349,7 @@ function renderTabs() {
     b.tabIndex = 0;
     b.style.background = acc.color;
     const keys = i < 9 ? `  (${isolate(`${mod}${i + 1}`)})` : '';
-    b.title = `${isolate(acc.name)} · ${isolate(serviceName(acc))}${acc.group ? ' · ' + isolate(acc.group) : ''}${keys}${quietLabel(acc) && '\n' + quietLabel(acc)}${asleep.has(acc.id) ? `\n${tr('Asleep: no messages or calls until you open it')}` : ''}\n${tr('Drag to reorder or into a group')}`;
+    b.title = `${isolate(acc.name)} · ${isolate(serviceName(acc))}${acc.group ? ' · ' + isolate(acc.group) : ''}${keys}${quietLabel(acc) && '\n' + quietLabel(acc)}${asleep.has(acc.id) ? `\n${tr('Asleep: no messages or calls until you open it')}` : ''}${isAccountLocked(acc.id) ? `\n${tr('Locked: opens with your PIN')}` : ''}\n${tr('Drag to reorder or into a group')}`;
     b.append(initials(acc.name));
 
     const kind = document.createElement('span');
@@ -369,6 +369,13 @@ function renderTabs() {
       z.className = 'sleep-mark';
       z.innerHTML = MOON; // static SVG from sleep.js
       b.appendChild(z);
+    }
+
+    if (isAccountLocked(acc.id)) {
+      const lock = document.createElement('span');
+      lock.className = 'lock-mark';
+      lock.innerHTML = PADLOCK; // static SVG from account-lock.js
+      b.appendChild(lock);
     }
 
     const badge = document.createElement('span');
@@ -412,6 +419,7 @@ function renderTabs() {
   });
 
   tabsEl.scrollTop = scrolled;
+  renderAccountLock();
   Sidebar.update();
   Titlebar.showAccount(isPageOpen() ? null : accounts.find((a) => a.id === activeId));
 
@@ -873,6 +881,8 @@ function createView(acc, url = serviceOf(acc).url) {
       window.api.focusWindow();
     }
   });
+  // A page can take the keyboard by itself.
+  wv.addEventListener('focus', () => { if (isAccountLocked(acc.id)) focusAccount(); });
   viewsEl.appendChild(wv);
   views[acc.id] = wv;
 }
@@ -892,11 +902,11 @@ function activate(id, { delayWake = false } = {}) {
   // Showing an account unfolds its group.
   const acc = accounts.find((a) => a.id === id);
   if (acc && acc.group && collapsedGroups.delete(acc.group)) saveCollapsed();
-  Object.entries(views).forEach(([vid, wv]) => wv.classList.toggle('active', vid === id));
+  Object.entries(views).forEach(([vid, wv]) => wv.classList.toggle('active', vid === id && !isAccountLocked(id)));
   Object.entries(loadProblem).forEach(([pid, p]) => p.el?.classList.toggle('active', pid === id));
   renderTabs();
   Sidebar.show(id);
-  try { views[id].focus(); } catch {}
+  focusAccount();
 }
 
 // ---------- account actions ----------
@@ -1229,6 +1239,7 @@ function openMenu(e, id) {
   const at = block.indexOf(acc);
   const last = block.length - 1;
   const groups = groupNames();
+  const locked = isAccountLocked(acc.id);
   const items = [
     menuAccountHeader(acc),
     SEPARATOR,
@@ -1254,7 +1265,8 @@ function openMenu(e, id) {
         if (res && res.color) { acc.color = res.color; await persist(); renderTabs(); }
       },
     },
-    ...siteMenuItems(acc),
+    ...(locked ? [] : siteMenuItems(acc)),
+    ...lockMenuItems(acc),
     SEPARATOR,
     ...(playing.has(acc.id) ? [{ label: tr('Stop the sound'), icon: 'silence', run: () => stopSound(acc.id) }] : []),
     ...workHoursMenu(acc),
@@ -1280,7 +1292,7 @@ function openMenu(e, id) {
     }),
     SEPARATOR,
     // Google refuses sign-in inside apps; this does it in Chrome / Edge / Brave.
-    {
+    ...(locked ? [] : [{
       label: tr('Sign in to Google with browser…'),
       icon: 'signIn',
       run: async () => {
@@ -1290,8 +1302,7 @@ function openMenu(e, id) {
         if (views[acc.id]) views[acc.id].loadURL(serviceOf(acc).url);
         else wakeView(acc.id);
       },
-    },
-    SEPARATOR,
+    }, SEPARATOR]),
     { label: tr('Remove & log out…'), icon: 'remove', danger: true, run: () => removeAccount(acc.id) },
   ];
   MenuUI.open(items, { x: e.clientX, y: e.clientY }, { label: [acc.name, serviceName(acc)].join(tr(', ')) });
@@ -1328,6 +1339,7 @@ function openGroupMenu(e, name) {
       toDown: () => moveGroupBy(name, 1),
       toBottom: () => moveGroup(name, null, true),
     }),
+    { label: tr('Lock its accounts'), icon: 'lock', run: () => lockAccounts(accounts.filter((a) => a.group === name)) },
     SEPARATOR,
     { label: tr('Ungroup (keep the accounts)'), icon: 'ungroup', run: () => ungroup(name) },
   ];
@@ -1690,7 +1702,7 @@ window.api.on('notify-reply', ({ accountId, id, load, text }) => {
 });
 // Unlocked (app-lock.js): carry on typing in the account that is open.
 window.api.on('unlocked', () => {
-  if (!isPageOpen() && !document.querySelector('dialog[open]')) views[activeId]?.focus();
+  if (!isPageOpen() && !document.querySelector('dialog[open]')) focusAccount();
 });
 window.api.on('reload-current', () => activeId && views[activeId]?.reload());
 
@@ -1708,6 +1720,7 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
   shakeOn = data.shakeOnMessage !== false;
   workHours = data.settings.workHours;
   Settings.update(data.settings);
+  updateLocks(data.settings);
   savedReplies = data.settings.savedReplies;
   siteNotify = data.siteNotify;
   recentIds = data.recent;

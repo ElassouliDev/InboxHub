@@ -138,7 +138,7 @@
       all: () => entries.slice(),
       ofAccount: (accountId) => entries.filter((e) => e.accountId === accountId),
       // Messages of muted accounts are listed but never counted.
-      unseenCount: () => entries.filter((e) => !e.seen && !e.muted).length,
+      unseenCount: (counts = () => true) => entries.filter((e) => !e.seen && !e.muted && counts(e)).length,
     };
   }
 

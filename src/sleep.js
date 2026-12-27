@@ -107,7 +107,7 @@ function wakeView(id, url) {
     if (wakingEls[id]) {
       removeWaking(id);
       // The page couldn't take the keyboard until now.
-      if (id === activeId && !isPageOpen() && !document.querySelector('dialog[open]')) wv.focus();
+      if (id === activeId && !isPageOpen() && !document.querySelector('dialog[open]')) focusAccount();
     }
     // The count from before the sleep makes way for the page's own. A page
     // that reports none by the time it has settled has nothing unread.
