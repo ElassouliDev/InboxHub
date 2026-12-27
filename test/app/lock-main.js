@@ -418,7 +418,7 @@ const STEPS = {
 
     // Without a PIN there is nothing to lock with.
     await menu('acc-1', 'Lock', 'This account');
-    r.noPin = { settings: await inWindow('Settings.isOpen()'), stored: 'lockedAccounts' in saved('settings.json') };
+    r.noPin = { settings: await inWindow('Settings.isOpen()'), locked: await inWindow('lockedAccounts.size') };
     await inWindow(`Settings.leave(); api.setPin('', '2468')`);
     await sleep(500);
 

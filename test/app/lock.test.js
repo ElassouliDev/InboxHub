@@ -150,7 +150,7 @@ test('locking one account', { timeout: 120000, skip: process.platform === 'darwi
   const r = await start(t, dir, 'account');
   const closed = { form: true, page: false, marks: 1, active: 'acc-1' };
 
-  assert.deepEqual(r.noPin, { settings: true, stored: false });
+  assert.deepEqual(r.noPin, { settings: true, locked: 0 });
   assert.deepEqual(r.locked, { ...closed, popup: false, noteClosed: true, app: 'app', stored: ['acc-1'] });
   assert.deepEqual(r.kept, { typed: '', find: false, devtools: false });
   assert.match(r.note.title, /Workplace/);
