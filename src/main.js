@@ -26,6 +26,7 @@ const { TO_WINDOW_WHILE_LOCKED, onlyAutomaticChanges } = require('./lock-rules')
 const I18N = require('./i18n');
 const { named, withRoleWords } = require('./menu-words');
 const { createCaptureGuard } = require('./capture-guard');
+const { createMedia } = require('./media');
 const { isSafePicture, readAtMost } = require('./picture-check');
 const { spawn, execFile } = require('child_process');
 
@@ -176,6 +177,7 @@ function lockChanged() {
   refreshCallPopup();
   matchWindowButtons();
   showCounts();
+  media.update();
   settingsChanged();
   if (appLock.isLocked()) return;
   const open = afterUnlock;
@@ -230,6 +232,7 @@ const settingsView = () => ({
   openAtLogin: isOpenAtLogin(),
   muteAll: allMuted(),
   shakeOnMessage: shakeOnMessage(),
+  pauseVideos: pauseVideos(),
   autoUpdateCheck: autoUpdateCheck(),
   autoInstallUpdates: autoInstallUpdates(),
   workHours: workHours(),
@@ -257,6 +260,12 @@ const SETTING_SETTERS = {
   openAtLogin: (v) => setOpenAtLogin(v),
   muteAll: (v) => setMuteAll(v),
   shakeOnMessage: (v) => setShakeOnMessage(v),
+  pauseVideos: (v) => {
+    settings.pauseVideos = v;
+    saveSettings();
+    settingsChanged();
+    media.update();
+  },
   autoUpdateCheck: (v) => setAutoUpdateCheck(v),
   autoInstallUpdates: (v) => setAutoInstallUpdates(v),
   workHours: (v) => setWorkHours(v),
@@ -403,6 +412,19 @@ function setShakeOnMessage(enabled) {
   settingsChanged();
   send('shake-on-message', settings.shakeOnMessage);
 }
+
+// ---------- videos and sound (media.js) ----------
+const pauseVideos = () => settings.pauseVideos !== false;
+let inTray = false; // the window was closed; the app goes on
+const media = createMedia({
+  pages: () => webContents.getAllWebContents()
+    .filter((c) => !c.isDestroyed() && c.getType() === 'webview' && accountBySession.has(c.session))
+    .map((contents) => ({ id: accountBySession.get(contents.session), contents })),
+  shown: () => (inTray || appLock.isLocked() ? null : status.activeId),
+  enabled: pauseVideos,
+  changed: (ids) => send('playing', ids),
+});
+ipcMain.handle('sound:stop', (_e, id) => media.stop(id));
 
 const notificationMenuItems = () => [
   { ...named('Mute All Notifications'), type: 'checkbox', accelerator: 'CmdOrCtrl+Shift+M', checked: allMuted(), click: (item) => setMuteAll(item.checked) },
@@ -940,6 +962,10 @@ function createWindow() {
     }
   });
   win.on('focus', () => win.flashFrame(false));
+  win.on('show', () => {
+    inTray = false;
+    media.update();
+  });
   for (const seen of ['show', 'restore']) win.on(seen, () => sitePermissions.recheck());
   // In full screen there are no window buttons to leave room for.
   win.on('enter-full-screen', () => send('full-screen', true));
@@ -955,6 +981,8 @@ function createWindow() {
 
 function hideWindow() {
   win.hide();
+  inTray = true;
+  media.update();
   appLock.windowHidden();
 }
 
@@ -1746,6 +1774,7 @@ app.on('web-contents-created', (_e, contents) => {
     insert: (frame, reply) => insertReplyIn(frame, reply),
     manage: () => { showWindow(); send('saved-replies', 'manage'); },
   } });
+  if (contents.getType() === 'webview') media.watch(contents);
   if (contents.getType() === 'window') {
     // Keep background accounts fully awake so their messages and calls arrive on time.
     contents.on('will-attach-webview', (_ev, webPreferences, params) => {
@@ -1908,6 +1937,7 @@ ipcMain.handle('account:busy-with', (_e, id) => (accountIds.includes(id) ? sleep
 ipcMain.on('badge:set', (_e, next) => {
   const before = status.total;
   status = next;
+  media.update(); // another account may be on screen now
   showCounts(before);
 });
 

@@ -12,7 +12,7 @@ const ACCOUNTS = [
   { id: 'acc-secret-3', name: 'Old', service: 'whatsapp', color: 'red', mutedUntil: 5 },
 ];
 const SETTINGS = {
-  theme: 'dark', muteAll: true, shakeOnMessage: false, autoUpdateCheck: true, autoInstallUpdates: false,
+  theme: 'dark', muteAll: true, shakeOnMessage: false, pauseVideos: false, autoUpdateCheck: true, autoInstallUpdates: false,
   workHours: { all: OFFICE, groups: [{ group: 'Job', ...OFFICE }], onSince: 99 },
   language: 'ar',
   savedReplies: [{ title: 'Hi', text: 'Hello,\nthanks for writing.' }],

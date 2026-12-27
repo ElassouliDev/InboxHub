@@ -628,9 +628,12 @@ webFrame.executeJavaScript(`
     // (message beeps), but never call audio, a ringing call, or anything the
     // user started with a click, such as a voice message.
     const play = HTMLMediaElement.prototype.play;
+    let players = []; // the last ones used, for media.js: a voice message often plays outside the page's own elements
+    window.__chatMgrPlayed = () => players.map((ref) => ref.deref()).filter(Boolean);
     HTMLMediaElement.prototype.play = function (...args) {
       const userStarted = navigator.userActivation && navigator.userActivation.isActive;
       if (muted && !this.srcObject && !userStarted && Date.now() > ringingUntil) return Promise.resolve();
+      if (!this.isConnected) players = [...players.filter((ref) => ref.deref() && ref.deref() !== this), new WeakRef(this)].slice(-20);
       return play.apply(this, args);
     };
 

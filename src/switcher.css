@@ -35,6 +35,15 @@ dialog.switcher[open] { display: flex; }
   display: grid; place-items: center; background: var(--chip); color: var(--text); border: 2px solid var(--side); }
 .tab .sleep-mark svg { width: 11px; height: 11px; }
 .tab:hover .sleep-mark, .tab:focus-within .sleep-mark { opacity: 0; }
+.tab.playing .sleep-mark, .tab.playing .close { display: none; }
+/* sound is playing: click to stop it (media.js) */
+.sound-mark { position: absolute; top: -5px; inset-inline-start: -6px; width: 22px; height: 22px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; background: var(--text); color: var(--side); border: 2px solid var(--side); }
+button.sound-mark { cursor: pointer; }
+button.sound-mark:hover { background: var(--danger); color: #fff; }
+button.sound-mark:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.sound-mark svg { width: 13px; height: 13px; }
+.tab.playing { opacity: 1; }
 .waking { position: absolute; inset: 0; z-index: 1; display: none; place-content: center; justify-items: center; gap: 14px;
   background: var(--bg); color: var(--muted); }
 .waking.active { display: grid; }

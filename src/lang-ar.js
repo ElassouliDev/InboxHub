@@ -162,6 +162,9 @@
     'Search Google for “{text}”': 'البحث في Google عن «{text}»',
 
     // ---------- sidebar and account menu ----------
+    'Playing sound': 'يشغّل صوتًا',
+    'Playing sound. Click to stop it': 'يشغّل صوتًا. انقر لإيقافه',
+    'Stop the sound': 'إيقاف الصوت',
     'More accounts above': 'حسابات أخرى في الأعلى',
     'More accounts below': 'حسابات أخرى في الأسفل',
     'Unread messages in accounts above': 'رسائل غير مقروءة في حسابات في الأعلى',
@@ -522,6 +525,9 @@
     'InboxHub couldn’t type it in this box, so it’s copied. If it isn’t there, paste it.': 'لم يتمكن InboxHub من كتابته في هذا المربع، لذا تم نسخه. إذا لم تجده هناك، فالصقه.',
 
     // ---------- sleeping accounts ----------
+    'Videos and sound': 'الفيديو والصوت',
+    'A video pauses when you open another account. Calls, voice messages and music go on. To keep videos playing, turn this off in <b>Settings → General</b>.': 'يتوقف الفيديو مؤقتًا عندما تفتح حسابًا آخر. تستمر المكالمات والرسائل الصوتية والموسيقى. لإبقاء الفيديو يعمل، أوقف هذا الخيار من <b>الإعدادات ← عام</b>.',
+    'A speaker on an account\'s icon shows where sound is playing. Click the speaker to stop it.': 'تظهر سماعة على أيقونة الحساب الذي يشغّل صوتًا. انقر على السماعة لإيقافه.',
     'Sleeping accounts': 'الحسابات في وضع السكون',
     'Sleep when not used': 'السكون عند عدم الاستخدام',
     'Put to sleep now': 'الوضع في السكون الآن',
@@ -714,6 +720,9 @@
     'theme': 'المظهر',
     'language': 'اللغة',
     'notifications': 'الإشعارات',
+    'videos': 'الفيديو',
+    'Pause videos when you leave an account': 'إيقاف الفيديو عند مغادرة الحساب',
+    'Videos such as reels stop when you open another account. Calls, voice messages and music go on. A speaker on the account\u2019s icon shows where sound is playing: click it to stop the sound.': 'تتوقف مقاطع الفيديو، مثل الريلز، عندما تفتح حسابًا آخر. تستمر المكالمات والرسائل الصوتية والموسيقى. تظهر سماعة على أيقونة الحساب الذي يشغّل صوتًا: انقر عليها لإيقاف الصوت.',
     'updates': 'التحديثات',
     'work hours': 'ساعات العمل',
     'saved replies': 'الردود المحفوظة',
