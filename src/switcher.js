@@ -58,6 +58,7 @@ function switcherRow(acc, i) {
     row.append(open);
   }
   if (asleep.has(acc.id)) row.append(switcherMark('asleep', MOON));
+  if (isAccountLocked(acc.id)) row.append(switcherMark('locked', PADLOCK));
   if (muted) row.append(switcherMark('mute', BELL_OFF));
   const badge = document.createElement('span');
   badge.className = 'badge';
@@ -68,7 +69,7 @@ function switcherRow(acc, i) {
   row.setAttribute('aria-label', [
     acc.name, serviceName(acc), acc.group,
     n > 0 ? tr('{n} unread', { n }) : n < 0 ? tr('unread') : '',
-    muted ? tr('muted') : '', asleep.has(acc.id) ? tr('asleep') : '', acc.id === activeId ? tr('open now') : '',
+    muted ? tr('muted') : '', asleep.has(acc.id) ? tr('asleep') : '', isAccountLocked(acc.id) ? tr('locked') : '', acc.id === activeId ? tr('open now') : '',
   ].filter(Boolean).join(tr(', ')));
   row.onclick = () => pickAccount(acc.id);
   row.onmousemove = () => highlight(i, { scroll: false });
@@ -128,7 +129,7 @@ switcherList.addEventListener('mousedown', (e) => e.preventDefault()); // the se
 switcherDlg.addEventListener('click', (e) => { if (e.target === switcherDlg) switcherDlg.close(); });
 // Closed without choosing: carry on typing in the account that is open.
 switcherDlg.addEventListener('close', () => {
-  if (document.activeElement === document.body && !isPageOpen()) views[activeId]?.focus();
+  if (document.activeElement === document.body && !isPageOpen()) focusAccount();
 });
 window.api.on('switcher', openSwitcher);
 

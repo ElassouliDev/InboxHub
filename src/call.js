@@ -16,10 +16,10 @@ function splitCaller(title, body) {
   return { caller: body || title || tr('Incoming call'), kind: body ? title : '' };
 }
 
-// InboxHub is locked: only that somebody is calling, not who or where.
-function showLocked() {
+// InboxHub or the account is locked: only that somebody is calling, not who.
+function showLocked(account) {
   document.getElementById('caller').textContent = tr('Incoming call');
-  document.getElementById('what').textContent = tr('Unlock InboxHub to answer');
+  document.getElementById('what').textContent = account ? tr('Unlock \u201c{name}\u201d to answer', { name: account }) : tr('Unlock InboxHub to answer');
   document.getElementById('avatar').style.background = 'var(--answer)';
   document.getElementById('initials').textContent = '\u260e\ufe0e';
   document.getElementById('kind').hidden = true;
@@ -29,7 +29,7 @@ function showLocked() {
 }
 
 window.call.onShow((info) => {
-  if (info.locked) return showLocked();
+  if (info.locked) return showLocked(info.name);
   const svc = SITES.serviceFor(info); // from custom-sites.js
   const { caller, kind } = splitCaller(info.title, info.body);
   document.getElementById('caller').textContent = isolate(caller);

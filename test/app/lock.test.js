@@ -132,6 +132,7 @@ test('calls, notifications and message boxes of the pages', { timeout: 60000, sk
   const r = await start(t, dir, 'pages');
   // Bob rings too, stops; Ann's notification is replaced; Bob rings, Ann stops; Bob stops.
   assert.deepEqual(r.calls, ['Bob', 'Ann', 'Ann', 'Bob', null]);
+  assert.deepEqual(r.onPage, ['Ann', 'Ann', null, 'Ann', null, null]);
   assert.deepEqual(r.worker, [['from the worker', false]]);
   assert.deepEqual(r.boxesClosed, [false, false]);
   assert.deepEqual(r.boxesLocked, [false, false, false]);
@@ -140,4 +141,36 @@ test('calls, notifications and message boxes of the pages', { timeout: 60000, sk
   assert.deepEqual(r.buttons.seen, [mine[0], other, mine[1]]); // the lock screen's, also in the other theme, then the title bar's
   assert.equal(r.beforeRemoval, 'Ann');
   assert.deepEqual(r.removed, { popup: null, note: 'About to go', closed: true });
+});
+
+test('locking one account', { timeout: 120000, skip: process.platform === 'darwin' && 'uses the menus of Windows and Linux' }, async (t) => {
+  const dir = tempFolder(t);
+  fs.mkdirSync(path.join(dir, 'data'));
+  fs.writeFileSync(path.join(dir, 'data', 'accounts.json'), JSON.stringify(ACCOUNTS));
+  const r = await start(t, dir, 'account');
+  const closed = { form: true, page: false, marks: 1, active: 'acc-1' };
+
+  assert.deepEqual(r.noPin, { settings: true, locked: 0 });
+  assert.deepEqual(r.locked, { ...closed, popup: false, noteClosed: true, app: 'app', stored: ['acc-1'] });
+  assert.deepEqual(r.kept, { typed: '', find: false, devtools: false });
+  assert.match(r.note.title, /Workplace/);
+  assert.equal(r.note.body, 'New message');
+  assert.ok(!r.note.hasReply);
+  assert.equal(r.inboxHides, true);
+  assert.equal(r.inboxCount, '');
+  assert.deepEqual(r.other, { form: false, page: true, marks: 1, active: 'acc-2' });
+  assert.deepEqual(r.back, closed);
+  assert.match(r.call, /Unlock “.*Workplace.*” to answer/);
+  assert.doesNotMatch(r.call, /Ann/);
+  assert.deepEqual(r.answeredWhileLocked, []);
+  assert.deepEqual(r.wrong, { ...closed, message: 'That isn’t the right PIN.', tries: 1 });
+  assert.equal(r.whileAppLocked, 'refused');
+  assert.deepEqual(r.afterApp, { ...closed, popup: false });
+  assert.deepEqual(r.unlocked, { form: false, page: true, marks: 0, active: 'acc-1', popup: true, pressed: ['answer'], stored: false });
+  assert.deepEqual(r.both, { ...closed, marks: 2 });
+  assert.deepEqual(r.pinRemoved, { form: false, page: true, marks: 0, active: 'acc-1' });
+  assert.deepEqual(r.pinAgain, r.pinRemoved);
+
+  const again = await start(t, dir, 'accountAgain');
+  assert.deepEqual(again, { form: true, page: false, note: 'New message', removed: { stored: false, form: false }, errors: [] });
 });

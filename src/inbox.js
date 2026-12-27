@@ -274,7 +274,7 @@ function inboxShown() {
     return acc ? `${acc.name} ${serviceName(acc)}` : '';
   };
   const keep = inboxReplyTo ? new Set([...inboxKept, inboxReplyTo]) : inboxKept;
-  return inbox.select({ unseen: inboxUnseenOnly, accounts: picked, query: inboxSearch.value, keep, nameOf });
+  return inbox.select({ unseen: inboxUnseenOnly, accounts: picked, query: inboxSearch.value, keep, nameOf }).filter((e) => !isAccountLocked(e.accountId));
 }
 const inboxFiltered = () => inboxUnseenOnly || Boolean(inboxFrom.value || inboxSearch.value.trim());
 
@@ -472,7 +472,7 @@ function inboxChat(chat, acc, now) {
 
 function inboxEmpty() {
   const box = make('div', 'inbox-empty');
-  if (inbox.all().length) {
+  if (inbox.all().some((e) => !isAccountLocked(e.accountId))) {
     box.append(
       make('h2', '', inboxUnseenOnly && !inboxFrom.value && !inboxSearch.value.trim() ? tr('You\u2019ve seen everything') : tr('Nothing matches')),
       make('p', '', tr('Change the search or the filters to see other messages.')),
@@ -495,7 +495,7 @@ function inboxEmpty() {
 }
 
 function renderInboxBadge() {
-  const n = inbox.unseenCount();
+  const n = inbox.unseenCount((e) => !isAccountLocked(e.accountId));
   inboxBadge.textContent = n > 99 ? '99+' : n ? String(n) : '';
   const label = n ? tr('Inbox, {n} unseen', { n }) : tr('Inbox');
   inboxBtn.setAttribute('aria-label', label);

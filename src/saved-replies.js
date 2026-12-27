@@ -257,7 +257,7 @@ function pickReply(index) {
     toast(tr('Copied. Click in a message box and paste it.'));
     return;
   }
-  views[activeId]?.focus(); // editors put the cursor back when they get the keyboard
+  focusAccount(); // editors put the cursor back when they get the keyboard
   window.api.insertReply(index, replyPlace);
 }
 
@@ -286,7 +286,7 @@ repliesDlg.addEventListener('keydown', (e) => { if (e.key === 'Escape') e.stopPr
 repliesList.addEventListener('mousedown', (e) => e.preventDefault()); // the search box keeps the keyboard
 repliesDlg.addEventListener('click', (e) => { if (e.target === repliesDlg) repliesDlg.close(); });
 repliesDlg.addEventListener('close', () => {
-  if (document.activeElement === document.body && !isPageOpen()) views[activeId]?.focus();
+  if (document.activeElement === document.body && !isPageOpen()) focusAccount();
 });
 document.getElementById('replies-edit').onclick = () => { repliesDlg.close(); manageReplies(); };
 window.api.on('saved-replies', (what, place) => (what === 'manage' ? manageReplies() : openReplies('', place)));

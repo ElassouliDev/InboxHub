@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld('api', {
   setSitePermission: (id, origin, kind, value) => ipcRenderer.invoke('site:permission-set', id, origin, kind, value),
   insertReply: (index, place) => ipcRenderer.invoke('replies:insert', index, place),
   lockNow: () => ipcRenderer.send('lock:now'),
+  lockAccounts: (ids) => ipcRenderer.send('lock:accounts', ids),
+  unlockAccount: (id, pin) => ipcRenderer.invoke('lock:open-account', id, pin),
   setPin: (current, next) => ipcRenderer.invoke('lock:set', current, next),
   removePin: (current) => ipcRenderer.invoke('lock:remove', current),
   stopSound: (id) => ipcRenderer.invoke('sound:stop', id),

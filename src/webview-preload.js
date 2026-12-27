@@ -713,11 +713,15 @@ webFrame.executeJavaScript(`
     for (const method of ['getUserMedia', 'getDisplayMedia']) {
       const open = md && md[method] && md[method].bind(md);
       if (!open) continue;
-      md[method] = (...args) =>
-        open(...args).then((stream) => {
+      md[method] = (...args) => {
+        // Opened by a click while a call rings: that is the call being answered here.
+        const answering = method === 'getUserMedia' && Date.now() < ringingUntil && Boolean(navigator.userActivation && navigator.userActivation.isActive);
+        return open(...args).then((stream) => {
+          if (answering) post({ type: 'call-answered' });
           stream.getTracks().forEach((track) => keepWeakly(liveTracks, track));
           return stream;
         });
+      };
     }
     const Track = window.MediaStreamTrack;
     if (Track) {
@@ -825,6 +829,28 @@ webFrame.executeJavaScript(`
   })();
 `);
 
+// The calls that ring in this page. A service doesn't always close its call
+// notification when you answer or decline on the page itself, so that is watched
+// for here (below), and the call popup goes at once.
+const RING_MS = 60 * 1000;
+const SAME_CALL_MS = 4 * 1000; // a service may show the notification again just after you answered
+let ringingCalls = [];
+let answeredCall = null;
+function callRings({ id, title, body }) {
+  const now = Date.now();
+  if (answeredCall && now < answeredCall.until && answeredCall.title === title && answeredCall.body === body) return;
+  ringingCalls = [...ringingCalls.filter((c) => c.until > now), { id: id | 0, title, body, until: now + RING_MS }];
+  ipcRenderer.sendToHost('call', { id: id | 0, load: PAGE_LOAD, title, body });
+}
+function callHandled(action) {
+  const now = Date.now();
+  const calls = ringingCalls.filter((c) => c.until > now);
+  ringingCalls = [];
+  if (!calls.length) return;
+  if (action === 'answer') answeredCall = { ...calls.at(-1), until: now + SAME_CALL_MS };
+  calls.forEach(({ id }) => ipcRenderer.sendToHost('call-ended', { id, load: PAGE_LOAD }));
+}
+
 // A page may notify in bursts, but not flood the Inbox: 60 at once, then 2 a second.
 let inboxAllowance = 60;
 let inboxCheckedAt = Date.now();
@@ -844,7 +870,8 @@ window.addEventListener('message', (e) => {
   if (msg.type === 'notification-click') ipcRenderer.sendToHost('notification-click', { id: msg.id | 0, load: PAGE_LOAD });
   if (msg.type === 'message') ipcRenderer.sendToHost('message');
   if (msg.type === 'badge') ipcRenderer.sendToHost('badge', Math.max(0, msg.count | 0));
-  if (msg.type === 'call') ipcRenderer.sendToHost('call', { id: msg.id | 0, load: PAGE_LOAD, title: msg.title, body: msg.body });
+  if (msg.type === 'call') callRings(msg);
+  if (msg.type === 'call-answered') callHandled('answer');
   if (msg.type === 'call-ended') ipcRenderer.sendToHost('call-ended', { id: msg.id | 0, load: PAGE_LOAD });
   const s = (v, n) => String(v || '').slice(0, n);
   if (msg.type === 'notify') {
@@ -928,17 +955,31 @@ function callButtonMatch(action, label) {
   return Boolean(WORDS) && new RegExp(`^(?:${WORDS})\\p{M}*(?![\\p{L}\\p{M}\\p{N}_])`, 'iu').test(String(label || '').trim());
 }
 
+const buttonLabel = (el) => el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent;
+const BARE_REPLY = /^\s*ردّ?\s*$/;
+
 function findCallButton(action) {
   let reply = null;
   for (const el of document.querySelectorAll('button, [role="button"]')) {
-    const label = el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent;
+    const label = buttonLabel(el);
     if (!callButtonMatch(action, label) || !el.getClientRects().length) continue;
     // A bare "رد" may be a message's Reply button: only if nothing else fits.
-    if (!/^\s*ردّ?\s*$/.test(label)) return el;
+    if (!BARE_REPLY.test(label)) return el;
     reply ||= el;
   }
   return reply;
 }
+
+// You pressed the service's own button.
+window.addEventListener('click', (e) => {
+  if (!e.isTrusted || !ringingCalls.length || !(e.target instanceof Element)) return;
+  const el = e.target.closest('button, [role="button"]');
+  if (!el) return;
+  const label = buttonLabel(el);
+  const action = ['answer', 'decline'].find((a) => callButtonMatch(a, label));
+  // A bare "رد" is the call's only when no other button is.
+  if (action && (!BARE_REPLY.test(label) || findCallButton(action) === el)) callHandled(action);
+}, true);
 
 ipcRenderer.on('chat-mgr:call-action', (_e, action) => {
   if (action !== 'answer' && action !== 'decline') return;
@@ -947,6 +988,7 @@ ipcRenderer.on('chat-mgr:call-action', (_e, action) => {
     const el = findCallButton(action);
     if (el) {
       el.click();
+      callHandled(action);
       ipcRenderer.sendToHost('call-action-result', { action, pressed: true });
     } else if (Date.now() - started < 4000) {
       setTimeout(tryPress, 250);
