@@ -1,8 +1,8 @@
 {
   "name": "chat-manager",
   "productName": "InboxHub",
-  "version": "1.16.2",
-  "description": "InboxHub: chat, mail, social and freelance accounts side by side in one desktop app for Mac and Windows: WhatsApp, Telegram, Teams, Slack, Messenger, Facebook, Instagram, LinkedIn, X, Discord, Gmail, Google Chat, Outlook, Pinterest, Upwork, Fiverr, Freelancer.com, Mostaql, GitHub, GitLab and Behance",
+  "version": "1.16.3",
+  "description": "InboxHub: chat, mail, social and freelance accounts side by side in one desktop app for Mac and Windows",
   "license": "MIT",
   "author": {
     "name": "Yehia Elassouli",
