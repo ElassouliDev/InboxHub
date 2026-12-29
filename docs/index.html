@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InboxHub — كل حساباتك في تطبيق واحد</title>
+<meta name="description" content="InboxHub تطبيق مجاني ومفتوح المصدر لويندوز وماك يشغّل عدة حسابات واتساب وتيليجرام وSlack وGmail وغيرها جنباً إلى جنب.">
+<meta name="theme-color" content="#0b141a">
+<meta property="og:title" content="InboxHub">
+<meta property="og:description" content="كل حساباتك في تطبيق واحد. مجاني ومفتوح المصدر لويندوز وماك.">
+<meta property="og:image" content="https://elassoulidev.github.io/InboxHub/icon.png">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="topbar">
+  <header class="wrap">
+    <a class="brand" href="#"><img src="icon.png" alt="">InboxHub</a>
+    <nav>
+      <a href="#features"><span class="ar">المميزات</span><span class="en">Features</span></a>
+      <a href="#services-section"><span class="ar">الخدمات</span><span class="en">Services</span></a>
+      <a href="#install"><span class="ar">التثبيت</span><span class="en">Install</span></a>
+      <a href="https://github.com/ElassouliDev/InboxHub">GitHub</a>
+    </nav>
+    <button id="lang" type="button"><span class="ar" lang="en">English</span><span class="en" lang="ar">العربية</span></button>
+  </header>
+</div>
+<div class="night hero-band">
+  <div class="wrap">
+    <div class="hero">
+      <h1><span class="ar">كل حساباتك في تطبيق واحد</span><span class="en">All your accounts in one app</span></h1>
+      <p><span class="ar">شغّل أكثر من واتساب وتيليجرام وSlack وGmail جنباً إلى جنب، لكل حساب جلسته المستقلة، وإشعاراتها كلها أمامك في مكان واحد.</span><span class="en">Run several WhatsApp, Telegram, Slack and Gmail accounts side by side, each in its own session, with every notification in one place.</span></p>
+      <div class="buttons downloads">
+  <a class="btn main" data-file="win" href="https://github.com/ElassouliDev/InboxHub/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3v-6Zm8.5-1.25L21 3v8.5h-9.5V4.25ZM3 12.5h7.5v7.1L3 18.5v-6Zm8.5 0H21V21l-9.5-1.3v-7.2Z"/></svg><span><span class="ar">تحميل لويندوز</span><span class="en">Download for Windows</span><small></small></span></a>
+  <a class="btn " data-file="arm" href="https://github.com/ElassouliDev/InboxHub/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 5h14v10H5zM2.5 19h19"/></svg><span><span class="ar">ماك Apple Silicon</span><span class="en">Mac, Apple silicon</span><small></small></span></a>
+  <a class="btn " data-file="x64" href="https://github.com/ElassouliDev/InboxHub/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 5h14v10H5zM2.5 19h19"/></svg><span><span class="ar">ماك Intel</span><span class="en">Mac, Intel</span><small></small></span></a>
+</div>
+      <div class="facts"><span class="ar">مجاني ومفتوح المصدر لويندوز وماك</span><span class="en">Free and open source, for Windows and Mac</span></div>
+    </div>
+
+    <div class="window" id="demo">
+      <div class="titlebar">
+        <img src="icon.png" alt="">
+        <div class="where"><strong id="where-name"></strong><span id="where-svc"></span></div>
+        <div class="winbtns" aria-hidden="true"><span>—</span><span>▢</span><span>✕</span></div>
+      </div>
+      <div class="body">
+        <div class="rail">
+          <button type="button" class="ic" id="inbox-btn" aria-label="Inbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 13.5 6.4 5.6A1.5 1.5 0 0 1 7.8 4.5h8.4a1.5 1.5 0 0 1 1.4 1.1L20 13.5M4 13.5V18a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 18v-4.5M4 13.5h4.2l1.3 2.5h5l1.3-2.5H20"/></svg><span class="badge" id="inbox-badge"></span></button>
+          <div id="tabs" style="display:contents"></div>
+          <button type="button" class="add" tabindex="-1" aria-hidden="true">+</button>
+          <button type="button" class="ic bottom" id="lock-btn" aria-label="Lock"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg></button>
+        </div>
+        <div class="screen">
+          <div class="chats" id="chats">
+            <div class="list" id="list"></div>
+            <div class="talk">
+              <div class="talk-head" id="talk-head"></div>
+              <div class="msgs" id="msgs" aria-live="polite"></div>
+              <form class="compose" id="compose"><input id="reply" autocomplete="off" aria-label="Message"><button class="send"><span class="ar">إرسال</span><span class="en">Send</span></button></form>
+            </div>
+          </div>
+          <div class="inbox" id="inbox" hidden>
+            <h3><span class="ar">صندوق الوارد</span><span class="en">Inbox</span></h3>
+            <p><span class="ar">رسائل كل حساباتك الأخيرة. تبقى حتى تغلق التطبيق ولا تُحفظ على القرص.</span><span class="en">Recent messages from all your accounts, kept only until you quit.</span></p>
+            <div id="inbox-list"></div>
+          </div>
+        </div>
+        <div class="toast-note" id="note" hidden>
+          <button type="button" class="x" id="note-close" aria-label="Close">×</button>
+          <strong><span class="ar">ليلى، حساب العملاء</span><span class="en">Layla, Clients account</span></strong>
+          <p><span class="ar">متى يمكننا البدء بالمشروع؟</span><span class="en">When can we start the project?</span></p>
+          <form id="note-form"><input id="note-reply" autocomplete="off" aria-label="Reply"><button class="send"><span class="ar">رد</span><span class="en">Reply</span></button></form>
+        </div>
+        <div class="locked" id="locked" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>
+          <h3><span class="ar">InboxHub مقفل</span><span class="en">InboxHub is locked</span></h3>
+          <p><span class="ar">الإشعارات تقول «رسالة جديدة» فقط.</span><span class="en">Notifications only say “New message”.</span></p>
+          <button type="button" class="send" id="unlock" style="padding-block:8px"><span class="ar">فتح القفل</span><span class="en">Unlock</span></button>
+        </div>
+      </div>
+    </div>
+    <p class="caption"><span class="ar">جرّبه: بدّل الحسابات، افتح صندوق الوارد، أرسل رداً، أو اقفل التطبيق. الأسماء والرسائل مثال.</span><span class="en">Try it: switch accounts, open the Inbox, send a reply or lock the app. Names and messages are made up.</span></p>
+  </div>
+</div>
+
+<main>
+  <section id="features">
+    <div class="wrap">
+      <div class="story">
+        <div>
+          <h2><span class="ar">لا تفتّش بين النوافذ</span><span class="en">Stop hunting through windows</span></h2>
+          <p class="lead"><span class="ar">صندوق الوارد يجمع إشعارات الرسائل من كل الحسابات في قائمة واحدة. ابحث فيها، وافتح المحادثة أو رد من مكانك. اختصاره <kbd>Ctrl Shift J</kbd>.</span><span class="en">The Inbox gathers message notifications from every account. Search it, open the chat or reply right there with <kbd>Ctrl Shift J</kbd>.</span></p>
+        </div>
+        <div class="art" aria-hidden="true">
+          <div class="row"><span class="avatar" style="--c:#0f766e">س</span><div><strong><span class="ar">سارة</span><span class="en">Sara</span></strong><span class="ar">وصلك ملف التصميم؟</span><span class="en">Did you get the design file?</span></div><em><span class="ar">العمل</span><span class="en">Work</span></em></div>
+          <div class="row"><span class="avatar" style="--c:#b4632f">م</span><div><strong><span class="ar">مطوّرون</span><span class="en">Developers</span></strong><span class="ar">نزل الإصدار الجديد</span><span class="en">The new release is out</span></div><em><span class="ar">المجتمع التقني</span><span class="en">Dev community</span></em></div>
+          <div class="row"><span class="avatar" style="--c:#a33d6d">ل</span><div><strong><span class="ar">ليلى</span><span class="en">Layla</span></strong><span class="ar">متى يمكننا البدء؟</span><span class="en">When can we start?</span></div><em><span class="ar">العملاء</span><span class="en">Clients</span></em></div>
+        </div>
+      </div>
+      <div class="story">
+        <div>
+          <h2><span class="ar">أي حساب بضغطتين</span><span class="en">Any account in a moment</span></h2>
+          <p class="lead"><span class="ar"><kbd>Ctrl 1</kbd> إلى <kbd>9</kbd> للتنقل المباشر، و<kbd>Ctrl P</kbd> لتبحث باسم الحساب. وعلى ماك استخدم <kbd>Cmd</kbd>.</span><span class="en"><kbd>Ctrl 1</kbd> to <kbd>9</kbd> jumps straight to an account, and <kbd>Ctrl P</kbd> finds it by name. Use <kbd>Cmd</kbd> on a Mac.</span></p>
+        </div>
+        <div class="art" aria-hidden="true">
+          <div class="palette">
+            <div class="find"><span class="ar">اذهب إلى حساب…</span><span class="en">Go to account…</span></div>
+            <div class="row sel"><span class="avatar" style="--c:#0f766e"><span class="ar">ع</span><span class="en">W</span></span><strong><span class="ar">العمل</span><span class="en">Work</span></strong><kbd>Ctrl 1</kbd></div>
+            <div class="row"><span class="avatar" style="--c:#7c5cbf"><span class="ar">ع</span><span class="en">F</span></span><strong><span class="ar">العائلة</span><span class="en">Family</span></strong><kbd>Ctrl 2</kbd></div>
+            <div class="row"><span class="avatar" style="--c:#a33d6d"><span class="ar">ع</span><span class="en">C</span></span><strong><span class="ar">العملاء</span><span class="en">Clients</span></strong><kbd>Ctrl 5</kbd></div>
+          </div>
+        </div>
+      </div>
+      <div class="story">
+        <div>
+          <h2><span class="ar">خصوصيتك على الجهاز المشترك</span><span class="en">Privacy on a shared computer</span></h2>
+          <p class="lead"><span class="ar">اقفل التطبيق كله أو حسابات بعينها برمز PIN أو عبارة سرية، وعلى ماك ببصمة Touch ID. القفل يخفي المحادثات عن غيرك، لكنه لا يشفّر الملفات على القرص.</span><span class="en">Lock the whole app or chosen accounts with a PIN or passphrase, or Touch ID on a Mac. The lock hides your chats; it does not encrypt the files on disk.</span></p>
+        </div>
+        <div class="art pin" aria-hidden="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>
+          <h3><span class="ar">أدخل رمز PIN</span><span class="en">Enter your PIN</span></h3>
+          <div class="dots"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <p><kbd>Ctrl L</kbd></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="night" id="services-section">
+    <div class="wrap">
+      <h2><span class="ar">21 خدمة جاهزة، وأي موقع تضيفه</span><span class="en">21 services built in, plus any site you add</span></h2>
+      <p class="lead"><span class="ar">محادثة وبريد وتواصل اجتماعي ومنصات عمل حر وأدوات مطوّرين.</span><span class="en">Chat, mail, social networks, freelance platforms and developer tools.</span></p>
+      <ul class="services" id="services">
+        <li class="other"><span class="svc">+</span><span class="ar">موقع آخر</span><span class="en">Other website</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <h2><span class="ar">وكل ما تحتاجه يومياً</span><span class="en">And the everyday things</span></h2>
+      <div class="more"><div><h3><span class="ar">مجموعات للحسابات</span><span class="en">Account groups</span></h3><p><span class="ar">اجمع حسابات العمل أو العائلة أو العملاء، واطوِ المجموعة لترى مجموع غير المقروء.</span><span class="en">Group work, family or client accounts. A folded group shows its total unread count.</span></p></div>
+<div><h3><span class="ar">كتم وساعات عمل</span><span class="en">Mute and work hours</span></h3><p><span class="ar">اكتم حساباً أو كل الإشعارات، وحدّد أيام وساعات ظهورها. المكالمات تصلك دائماً.</span><span class="en">Mute one account or all, and choose when notifications may appear. Calls still come through.</span></p></div>
+<div><h3><span class="ar">المكالمات</span><span class="en">Calls</span></h3><p><span class="ar">نافذة للمكالمة الواردة ترد منها أو ترفض حتى والتطبيق مخفي، مع مشاركة الشاشة.</span><span class="en">A popup to answer or decline even while the app is hidden, plus screen sharing.</span></p></div>
+<div><h3><span class="ar">ردود محفوظة</span><span class="en">Saved replies</span></h3><p><span class="ar">أدرج ردودك المتكررة بـ <kbd>Ctrl ;</kbd> ولا يُرسل شيء حتى ترسله بنفسك.</span><span class="en">Insert frequent answers with <kbd>Ctrl ;</kbd>. Nothing is sent until you send it.</span></p></div>
+<div><h3><span class="ar">المشاركة إلى أي حساب</span><span class="en">Share to any account</span></h3><p><span class="ar">أزرار المشاركة وروابط <bdi>wa.me</bdi> والبريد تسألك: من أي حساب تريد الإرسال؟</span><span class="en">Share buttons, <bdi>wa.me</bdi> and mail links ask which of your accounts should send.</span></p></div>
+<div><h3><span class="ar">حسابات نائمة</span><span class="en">Sleeping accounts</span></h3><p><span class="ar">أنم الحسابات قليلة الاستخدام لتوفير الذاكرة. النائم لا تصله رسائل ولا مكالمات حتى توقظه.</span><span class="en">Let rarely used accounts sleep to save memory. A sleeping account gets no messages or calls.</span></p></div>
+<div><h3><span class="ar">نسخ احتياطي</span><span class="en">Backup</span></h3><p><span class="ar">احفظ قائمة حساباتك وإعداداتك وردودك في ملف وانقلها لجهاز آخر، دون رسائل أو كلمات مرور.</span><span class="en">Save your accounts, settings and replies to a file and move them. No messages or passwords are in it.</span></p></div>
+<div><h3><span class="ar">عربي وإنجليزي</span><span class="en">Arabic and English</span></h3><p><span class="ar">واجهة عربية كاملة من اليمين لليسار، مع مظهر فاتح وداكن.</span><span class="en">A full right-to-left Arabic interface, with light and dark themes.</span></p></div>
+<div><h3><span class="ar">تحديث من داخل التطبيق</span><span class="en">In-app updates</span></h3><p><span class="ar">يظهر زر <bdi>Update</bdi> عند توفر إصدار جديد، وتبقى حساباتك مسجلة.</span><span class="en">An Update button appears when there is a new version, and you stay signed in.</span></p></div></div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2><span class="ar">التثبيت في ثلاث خطوات</span><span class="en">Installed in three steps</span></h2>
+      <p class="lead"><span class="ar">سيحذّرك جهازك في أول مرة فقط لأن التطبيق غير موقّع بشهادة مدفوعة بعد.</span><span class="en">Your computer warns you once, because the app is not signed with a paid certificate yet.</span></p>
+      <div class="install">
+        <div>
+          <h3><span class="ar">ويندوز</span><span class="en">Windows</span></h3>
+          <ol class="ar"><li>حمّل ملف <code>.exe</code>. إذا اعترض المتصفح اختر <b>Keep</b>.</li><li>شغّله، وعند ظهور <bdi>Windows protected your PC</bdi> اضغط <b>More info</b> ثم <b>Run anyway</b>.</li><li>أكمل خطوات التثبيت.</li></ol>
+          <ol class="en"><li>Download the <code>.exe</code>. If the browser objects, choose <b>Keep</b>.</li><li>Run it. At <b>Windows protected your PC</b>, click <b>More info</b>, then <b>Run anyway</b>.</li><li>Follow the setup steps.</li></ol>
+        </div>
+        <div>
+          <h3><span class="ar">ماك</span><span class="en">Mac</span></h3>
+          <ol class="ar"><li>افتح ملف <code>.dmg</code> واسحب <b>InboxHub</b> إلى <b>Applications</b>.</li><li>افتح التطبيق، وإذا ظهر التحذير اضغط <b>Done</b>.</li><li>من <bdi>System Settings → Privacy &amp; Security</bdi> اضغط <b>Open Anyway</b>.</li></ol>
+          <ol class="en"><li>Open the <code>.dmg</code> and drag <b>InboxHub</b> into <b>Applications</b>.</li><li>Open the app. If a warning appears, click <b>Done</b>.</li><li>In <b>System Settings → Privacy &amp; Security</b>, click <b>Open Anyway</b>.</li></ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section style="padding-top:0">
+    <div class="wrap">
+      <h2><span class="ar">أسئلة شائعة</span><span class="en">Questions</span></h2>
+      <details><summary><span class="ar">هل التطبيق مجاني؟</span><span class="en">Is it free?</span></summary><p><span class="ar">نعم. مجاني ومفتوح المصدر برخصة MIT.</span><span class="en">Yes. Free and open source under the MIT license.</span></p></details>
+<details><summary><span class="ar">هل تُحفظ رسائلي في InboxHub؟</span><span class="en">Does InboxHub store my messages?</span></summary><p><span class="ar">صندوق الوارد يبقى في الذاكرة فقط ويُمسح عند الخروج. أما تسجيل دخول كل خدمة فيُحفظ في جلسته على جهازك، كما في المتصفح.</span><span class="en">The Inbox is kept in memory only and is gone when you quit. Each service’s sign-in stays in its own session on your computer, as in a browser.</span></p></details>
+<details><summary><span class="ar">كيف أضيف حسابين من نفس الخدمة؟</span><span class="en">Can I add two accounts of one service?</span></summary><p><span class="ar">اضغط <bdi>+</bdi> واختر الخدمة مرة أخرى. لكل حساب جلسته المستقلة.</span><span class="en">Press + and choose the service again. Each account has its own session.</span></p></details>
+<details><summary><span class="ar">خدمتي ليست في القائمة، ماذا أفعل؟</span><span class="en">My service is not listed.</span></summary><p><span class="ar">اختر <b>موقع آخر</b> واكتب عنوانه (https). يستأذنك الموقع قبل الإشعارات أو الميكروفون أو الكاميرا.</span><span class="en">Choose <b>Other website</b> and type its https address. It asks before using notifications, microphone or camera.</span></p></details>
+<details><summary><span class="ar">لماذا يظهر تحذير عند التثبيت؟</span><span class="en">Why does my computer warn me?</span></summary><p><span class="ar">لأن ملفات التثبيت غير موقّعة بشهادة مدفوعة من Apple أو Microsoft بعد.</span><span class="en">The installers are not signed with a paid Apple or Microsoft certificate yet.</span></p></details>
+<details><summary><span class="ar">هل يوجد تطبيق أندرويد؟</span><span class="en">Is there an Android app?</span></summary><p><span class="ar">في المستودع مركز أندرويد يفتح تطبيقات المحادثة المثبتة على هاتفك من قائمة واحدة. يُبنى من المصدر ولا يوجد له ملف في الإصدارات حالياً.</span><span class="en">The repository has an Android hub that opens the chat apps on your phone from one list. It is built from source; releases have no file for it yet.</span></p></details>
+    </div>
+  </section>
+</main>
+
+<div class="night">
+  <section class="closing">
+    <div class="wrap">
+      <h2><span class="ar">اجمع حساباتك الآن</span><span class="en">Bring your accounts together</span></h2>
+      <div class="buttons downloads">
+  <a class="btn main" data-file="win" href="https://github.com/ElassouliDev/InboxHub/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3v-6Zm8.5-1.25L21 3v8.5h-9.5V4.25ZM3 12.5h7.5v7.1L3 18.5v-6Zm8.5 0H21V21l-9.5-1.3v-7.2Z"/></svg><span><span class="ar">تحميل لويندوز</span><span class="en">Download for Windows</span><small></small></span></a>
+  <a class="btn " data-file="arm" href="https://github.com/ElassouliDev/InboxHub/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 5h14v10H5zM2.5 19h19"/></svg><span><span class="ar">ماك Apple Silicon</span><span class="en">Mac, Apple silicon</span><small></small></span></a>
+  <a class="btn " data-file="x64" href="https://github.com/ElassouliDev/InboxHub/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 5h14v10H5zM2.5 19h19"/></svg><span><span class="ar">ماك Intel</span><span class="en">Mac, Intel</span><small></small></span></a>
+</div>
+    </div>
+  </section>
+  <footer>
+    <div class="wrap">
+      <div><span class="ar">من تطوير <b>Yehia Elassouli</b></span><span class="en">Made by <b>Yehia Elassouli</b></span></div>
+      <div class="links">
+        <a href="https://github.com/ElassouliDev">GitHub: <bdi>@ElassouliDev</bdi></a>
+        <a href="https://github.com/ElassouliDev/InboxHub"><span class="ar">الكود المصدري</span><span class="en">Source code</span></a>
+        <a href="https://github.com/ElassouliDev/InboxHub/issues"><span class="ar">أبلغ عن مشكلة</span><span class="en">Report a problem</span></a>
+        <a href="https://www.linkedin.com/in/yehia-elassouli-a47177159/">LinkedIn</a>
+        <a href="mailto:elassoulidev@gmail.com">elassoulidev@gmail.com</a>
+      </div>
+      <div><span class="ar">مشروع مستقل برخصة MIT، وغير تابع لأي من الخدمات المذكورة أو معتمد منها.</span><span class="en">An independent MIT-licensed project, not affiliated with or endorsed by any of the services named.</span></div>
+    </div>
+  </footer>
+</div>
+<script src="services.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
