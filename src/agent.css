@@ -1,0 +1,64 @@
+/* The AI agent: in the Inbox, in Settings, and the client report. */
+.agent-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-block: 2px 8px; }
+.agent-note > .inbox-act:first-child { margin-inline-start: -10px; }
+.agent-says { font-size: 12px; color: var(--muted); }
+.agent-draft { flex: 1 0 100%; margin: 0; padding: 9px 12px; border: 1px dashed var(--chip); border-radius: 8px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.agent-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.agent-send { background: var(--accent); color: var(--on-accent); }
+.agent-send:hover { background: var(--accent); color: var(--on-accent); filter: brightness(1.08); }
+
+/* Settings */
+.agent-part { padding: 16px 0 8px; border-block-start: 1px solid var(--line); }
+.agent-part > h3 { margin-block-end: 4px; }
+.agent-part > .reply-field:first-of-type, .agent-part > p + .reply-field, .agent-talk { margin-block-start: 12px; }
+.agent-part select { padding: 8px 9px; border: 1px solid var(--chip); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.agent-part textarea { min-height: 0; }
+#settings-page .agent-part :is(textarea, summary):focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.agent-status { align-self: center; margin: 0 0 8px; }
+.set-actions .agent-status { margin: 0; }
+.agent-account { padding-block-end: 10px; }
+.agent-account + .agent-account { border-block-start: 1px solid var(--line); }
+.agent-kinds { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-block-end: 8px; }
+.agent-kinds label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.agent-kinds input, .report input[type="checkbox"] { flex: none; margin: 0; accent-color: var(--accent); }
+.agent-part details { margin-block: 8px; }
+.agent-part summary { color: var(--muted); cursor: pointer; }
+.agent-part details > .reply-field { margin-block-start: 10px; }
+.agent-list { margin: 0; padding: 0; list-style: none; }
+.agent-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 0; border-block-end: 1px solid var(--line); overflow-wrap: anywhere; }
+.agent-who:not(:empty) { margin-block-end: 12px; }
+.agent-talk { display: flex; flex-direction: column; gap: 8px; max-height: 360px; margin-block-end: 10px; overflow-y: auto; }
+.agent-talk:empty { display: none; }
+.agent-bubble { max-width: 82%; padding: 9px 12px; border-radius: 10px; background: var(--bg); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-bubble.client { align-self: flex-start; }
+.agent-bubble.agent { align-self: flex-end; background: var(--hover); }
+.agent-bubble.note { align-self: center; background: none; font-size: 13px; color: var(--muted); }
+.agent-bubble textarea { display: block; width: 100%; min-width: min(420px, 50vw); margin-block-end: 8px; padding: 8px; border: 1px solid var(--chip); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.agent-bubble > .set-btn:only-of-type { display: block; }
+.agent-bubble .set-btn { margin: 6px 0 0; margin-inline-end: 6px; padding: 5px 10px; font-size: 12px; background: var(--chip); }
+.agent-bubble .set-btn.primary { background: var(--accent); }
+
+/* the client report */
+dialog.report { width: 620px; max-height: calc(100vh - var(--title-bar) - 32px); display: flex; flex-direction: column; }
+dialog.report:not([open]) { display: none; }
+.report [hidden] { display: none !important; }
+.report-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 14px 4px; }
+.report-bar label { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+.report-bar button:disabled { opacity: .45; cursor: default; }
+#report-status { margin: 8px 0; font-size: 13px; color: var(--muted); }
+#report-status:empty { display: none; }
+#report-body { min-height: 0; overflow-y: auto; outline: none; }
+.report-chat { padding: 12px 0; border-block-start: 1px solid var(--line); overflow-wrap: anywhere; }
+.report-chat h4 { margin: 0; font-size: 14px; text-transform: none; letter-spacing: normal; }
+.report-chat p { margin: 4px 0; font-size: 14px; line-height: 1.45; }
+.report-chat .set-hint { font-size: 12px; }
+.report-tasks { margin: 8px 0 0; padding: 0; list-style: none; }
+.report-tasks label { display: flex; align-items: baseline; gap: 9px; padding: 4px 0; font-size: 14px; line-height: 1.4; cursor: pointer; }
+.report-tasks label.done { color: var(--muted); text-decoration: line-through; }
+
+/* Ask AI */
+#ask-talk { flex: 1 1 auto; min-height: 0; max-height: 50vh; margin-block: 12px 0; }
+#ask-talk > * { flex: none; }
+#ask-talk .client { align-self: flex-end; background: var(--hover); }
+#ask-talk .agent { align-self: flex-start; background: var(--bg); user-select: text; }
+#ask-text { box-sizing: border-box; flex: none; width: 100%; margin-block-start: 12px; padding: 9px 12px; border: 1px solid var(--chip); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; resize: vertical; }

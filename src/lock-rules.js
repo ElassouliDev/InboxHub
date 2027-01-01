@@ -66,6 +66,7 @@ const WHILE_LOCKED = new Set([
   'call:incoming', 'call:ended', 'call:action', 'notify:show', 'notify:close', 'attention',
   'language:get', // every window asks, as it loads
   'window:focus', // brings up the lock screen
+  'agent:get', 'agent:answer', // the AI agent goes on answering clients, out of sight
 ]);
 // Messages to the main window that are sent while locked. None of them shows or opens anything.
 const TO_WINDOW_WHILE_LOCKED = new Set(['update-state', 'recheck-work-hours', 'full-screen', 'settings', 'theme', 'language', 'mute-all', 'call-action', 'site-notify', 'playing']);

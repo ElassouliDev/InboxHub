@@ -52,6 +52,7 @@ function inboxAdd(acc, raw) {
   } else if (INBOX.isSmallPng(icon)) {
     entry.icon = icon;
   }
+  agentMessage(entry); // agent.js
   renderInboxSoon();
 }
 
@@ -180,11 +181,10 @@ function inboxReplyText({ state, reason }) {
   return tr('InboxHub can\u2019t tell whether this was sent. Look in the chat before sending it again.');
 }
 
-function inboxSend(entry) {
-  const text = (inboxDrafts.get(entry.key) || '').trim();
+function inboxSend(entry, text = (inboxDrafts.get(entry.key) || '').trim()) {
   if (!text || (entry.reply && entry.reply.state === 'sending')) return;
   inboxDrafts.delete(entry.key);
-  inboxReplyTo = null;
+  if (inboxReplyTo === entry.key) inboxReplyTo = null; // the agent may send while you write to somebody else
   inboxKept.add(entry.key);
   const ref = ++inboxReplySeq;
   inboxSetReply(entry, { state: 'sending', reason: '', text, ref });
@@ -419,6 +419,7 @@ function inboxMessage(entry, chat, acc, now) {
     }
     li.append(box);
   }
+  li.append(...agentNote(entry, canReply)); // agent.js
   if (canReply && inboxReplyTo === entry.key) li.append(inboxReplyForm(entry, chat));
   return li;
 }

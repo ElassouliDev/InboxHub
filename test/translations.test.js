@@ -29,6 +29,7 @@ const SAME = [
   /^main\.js: (?:Chat Manager|Multi WhatsApp|Yehia Elassouli|Macintosh; .*|Windows NT .*|Privacy_\w+)$/,
   /^lock-rules\.js: InboxHub is locked$/, /^main\.js: \{\} is locked$/, /^capture-guard-preload\.js: Permission denied$/,
   /^backup\.js: Accounts and settings only\./, // in the backup file
+  /^agent-(?:prompt|report|ask)\.js: /, /^agent-ai\.js: Bearer \{\}$/, /^agent-main\.js: (?:Arabic|English)$/, // for the AI service
   /^storage\.js: Refusing to save invalid data to \{\}$/, /^updates\.js: GitHub answered \{\}$/,
 ];
 const FOR_THE_LOG = /console\.(?:error|warn|log)\($/;

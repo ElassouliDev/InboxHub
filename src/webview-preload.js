@@ -187,7 +187,16 @@ function chatNames(hostname) {
     });
   };
   const nameOf = (title) => (target(title) || { name: '' }).name;
-  return { shows, same, nameOf, words, clean };
+  // For the AI agent: the chat's name, and its kind when the service says so:
+  // 'direct', 'group', 'channel', or '' when there is no telling. WhatsApp marks
+  // its notifications with the chat's id, which ends differently for groups.
+  const about = (title, tag) => {
+    const { name, kind } = target(title) || { name: '', kind: '' };
+    const id = String(tag || '');
+    if (on('whatsapp.com')) return { name, kind: id.includes('@g.us') ? 'group' : id.includes('@c.us') || id.includes('@lid') ? 'direct' : '' };
+    return { name, kind: { person: 'direct', channel: 'channel' }[kind] || '' };
+  };
+  return { shows, same, nameOf, about, words, clean };
 }
 
 webFrame.executeJavaScript(`
@@ -299,7 +308,7 @@ webFrame.executeJavaScript(`
       const o = opts || {};
       const msg = {
         type: 'inbox', title: String(title || ''), body: String(o.body || ''), tag: String(o.tag || ''),
-        at: Date.now(), muted, canReply: canReply && id > 0,
+        at: Date.now(), muted, canReply: canReply && id > 0, chat: chat.about(title, o.tag),
       };
       (iconReady || iconFor(o.icon || o.image)).then((icon) => post({ ...msg, icon, id: pending.has(id) ? id : 0 }));
     };
@@ -883,6 +892,7 @@ window.addEventListener('message', (e) => {
     ipcRenderer.sendToHost('inbox', {
       id: msg.id | 0, load: PAGE_LOAD, title: s(msg.title, 300), body: s(msg.body, 2000), tag: s(msg.tag, 200), icon,
       at: Number(msg.at) || 0, muted: Boolean(msg.muted), canReply: Boolean(msg.canReply),
+      chat: s(msg.chat && msg.chat.name, 300), kind: s(msg.chat && msg.chat.kind, 10),
     });
   }
   if (msg.type === 'notify-gone') ipcRenderer.sendToHost('notify-gone', { id: msg.id | 0, load: PAGE_LOAD });

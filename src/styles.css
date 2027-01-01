@@ -200,10 +200,10 @@ dialog p:empty { display: none; }
 .tab.drop-before::after { top: -7px; }
 .tab.drop-after::after { bottom: -7px; }
 
-/* help button sits above the theme switch, both at the bottom of the sidebar */
+/* the buttons at the bottom of the sidebar stay together */
 .theme-btn + .theme-btn { margin-top: 0; }
 
-/* "Mute All Notifications" bell above Help */
+/* "Mute All Notifications" bell above the theme switch */
 .mute-all-btn.on { color: var(--danger); background: var(--hover); }
 body.all-muted .tab .badge, body.all-muted .group-folded .badge { background: var(--muted); color: #fff; }
 

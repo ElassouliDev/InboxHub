@@ -76,7 +76,9 @@
         return same;
       }
 
-      const entry = { key: ++lastKey, accountId, title, body, tag, icon: '', at, seen: false, muted: Boolean(muted), ...handle, reply: null };
+      const entry = { key: ++lastKey, accountId, title, body, tag, icon: '', at, seen: false, muted: Boolean(muted), ...handle, reply: null,
+        // For the AI agent: the chat's own name and kind (webview-preload.js), and what the agent did.
+        chat: cleanText(r.chat, MAX_TITLE) || title, kind: ['direct', 'group', 'channel'].includes(r.kind) ? r.kind : '', agent: null };
       entries.push(entry);
       // Full: the account with the most entries gives up its oldest, so a noisy
       // one can't push out everybody else's messages.

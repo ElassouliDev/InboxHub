@@ -1,0 +1,287 @@
+// The AI agent's side in the main process: keeps its settings and what it
+// learned in agent.json, and asks the AI service. The window decides which
+// messages it answers (agent.js) and sends the answers.
+//
+// The key is encrypted with the system's own key store and never goes to the
+// window. None of this is in a backup.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { tr } = require('./i18n');
+const { createStore, isObject } = require('./storage');
+const { createAi, cleanAddress, HAND_OVER, CLAUDE_MODEL } = require('./agent-ai');
+const { systemText, nowText } = require('./agent-prompt');
+const { readChat, namesIn, exchangesOf, recentOf, MAX_FILE } = require('./agent-learn');
+const REPORT = require('./agent-report');
+const { askSystem, askMaterial } = require('./agent-ask');
+const { MAX_INFO, MAX_LESSONS, cleanText, cleanRules, cleanTurns, cleanAnswer, cleanLesson } = require('./agent-rules');
+
+const SERVICES = ['claude', 'openai', 'other'];
+const MAX_EXAMPLES = 20;
+const HOUR = 60 * 60 * 1000;
+const MAX_PER_HOUR = 120; // requests: a flood of messages can't run up a bill
+
+const newId = () => crypto.randomUUID();
+const list = (v, clean, max) => (Array.isArray(v) ? v.map(clean).filter(Boolean).slice(0, max) : []);
+
+function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAccount, savedReplies, ai = createAi(), now = Date.now }) {
+  const store = createStore(file, isObject);
+  let data = clean(store.load(() => ({})));
+  let sessionKey = ''; // when the system can't encrypt it, the key is kept until InboxHub quits
+  let chosen = null; // a chat file that was read, until the person says who they are in it
+  let asked = []; // when requests were made
+
+  function clean(v) {
+    const withId = (x, id) => ({ ...x, id: typeof id === 'string' ? id : newId() });
+    const isPair = (p) => isObject(p) && typeof p.client === 'string' && typeof p.me === 'string';
+    const isLine = (l) => isObject(l) && typeof l.text === 'string';
+    return {
+      service: SERVICES.includes(v.service) ? v.service : '',
+      address: v.service === 'other' ? cleanAddress(v.address) : '',
+      key: typeof v.key === 'string' ? v.key : '',
+      model: cleanText(v.model, 200),
+      models: list(v.models, (m) => cleanText(m, 200), 500),
+      info: cleanText(v.info, MAX_INFO),
+      accounts: Object.fromEntries(Object.entries(isObject(v.accounts) ? v.accounts : {}).map(([id, rules]) => [id, cleanRules(rules)])),
+      lessons: list(v.lessons, (l) => cleanLesson(l) && withId(cleanLesson(l), l.id), MAX_LESSONS),
+      examples: list(v.examples, (e) => isObject(e) && Array.isArray(e.pairs)
+        && withId({ name: cleanText(e.name, 200), pairs: e.pairs.filter(isPair), recent: list(e.recent, (l) => isLine(l) && l, 100) }, e.id), MAX_EXAMPLES),
+      tasks: list(v.tasks, REPORT.cleanTask, Infinity),
+    };
+  }
+
+  const view = () => ({
+    service: data.service,
+    address: data.address,
+    hasKey: Boolean(data.key || sessionKey),
+    keyForNow: Boolean(sessionKey && !data.key),
+    model: data.model,
+    models: data.models,
+    ready: Boolean(data.service && data.model),
+    info: data.info,
+    accounts: data.accounts,
+    lessons: data.lessons,
+    examples: data.examples.map(({ id, name, pairs }) => ({ id, name, count: pairs.length })),
+    tasks: data.tasks,
+  });
+
+  // Saved first: what couldn't be saved isn't shown as if it were.
+  function change(next) {
+    const wanted = clean({ ...data, ...next });
+    store.save(wanted);
+    data = wanted;
+    send('agent', view());
+    return view();
+  }
+
+  async function readKey() {
+    if (sessionKey || !data.key) return sessionKey;
+    try {
+      return (await safeStorage.decryptStringAsync(Buffer.from(data.key, 'base64'))).result;
+    } catch {
+      return ''; // another computer's file, or the system forgot its key
+    }
+  }
+
+  async function connect({ service, address, key }) {
+    if (!SERVICES.includes(service)) return { error: 'service' };
+    const where = service === 'other' ? cleanAddress(address) : '';
+    if (service === 'other' && !where) return { error: 'address' };
+    // A saved key only ever goes to the service it was entered for.
+    const typed = typeof key === 'string' ? key.trim() : '';
+    const same = service === data.service && where === data.address;
+    const use = typed || (same ? await readKey() : '');
+    if (!use && service !== 'other') return { error: 'no-key' };
+    if (/[^\x21-\x7e]/.test(use)) return { error: 'key' };
+    let models;
+    try {
+      models = await ai.models({ service, address: where, key: use });
+    } catch (err) {
+      return { error: err.code || 'service' };
+    }
+    if (!models.length) return { error: 'no-models' };
+    let kept = '';
+    try {
+      if (use && await safeStorage.isAsyncEncryptionAvailable()) kept = (await safeStorage.encryptStringAsync(use)).toString('base64');
+    } catch (err) {
+      console.error('The key could not be encrypted:', err.name);
+    }
+    sessionKey = kept ? '' : use;
+    const model = same && models.includes(data.model) ? data.model : service === 'claude' && models.includes(CLAUDE_MODEL) ? CLAUDE_MODEL : models.length === 1 ? models[0] : '';
+    return change({ service, address: where, key: kept, models, model });
+  }
+
+  // { text } or { error }.
+  async function askService({ system, now: today, turns }) {
+    if (!data.service || !data.model) return { error: 'not-set-up' };
+    asked = asked.filter((at) => now() - at < HOUR);
+    if (asked.length >= MAX_PER_HOUR) return { error: 'limit' };
+    const key = await readKey();
+    if (!key && data.service !== 'other') return { error: 'no-key' };
+    asked.push(now());
+    try {
+      return { text: await ai.write({ service: data.service, address: data.address, key }, { model: data.model, system, now: today, turns }) };
+    } catch (err) {
+      if (!err.code) console.error('The AI agent failed:', err.name); // never the text of a message
+      return { error: err.code || 'service' };
+    }
+  }
+
+  async function write({ kind, turns }) {
+    const conversation = cleanTurns(turns);
+    if (!conversation.length) return { error: 'nothing' };
+    const { text, error } = await askService({
+      system: systemText({ ...data, savedReplies: savedReplies() }, { room: onThisComputer() ? 6000 : 24000 }),
+      now: nowText({ kind, now: new Date(now()) }),
+      turns: conversation,
+    });
+    if (error) return { error };
+    if (text.includes(HAND_OVER)) return { handOver: true };
+    const answer = cleanAnswer(text);
+    return answer ? { text: answer } : { error: 'cut' };
+  }
+  const onThisComputer = () => data.service === 'other'; // often a small model, with little room
+
+  // ---------- the client report ----------
+  const chatsToRead = (chats) => (Array.isArray(chats) ? chats : [])
+    .filter((c) => isObject(c) && isAccount(c.accountId) && Array.isArray(c.lines) && ['draft', 'auto'].includes((data.accounts[c.accountId] || {}).mode))
+    .map((c) => ({ accountId: c.accountId, account: c.account, chat: cleanText(c.chat, 200), lines: c.lines.filter((l) => isObject(l)) }));
+
+  async function report({ chats, imported, language }) {
+    const tasksOf = (accountId, chat) => data.tasks.filter((t) => t.accountId === accountId && t.chat === chat);
+    const wanted = [
+      ...chatsToRead(chats),
+      ...(imported === true ? data.examples.map((e) => ({ accountId: '', chat: e.name, lines: e.recent })) : []),
+    ].map((c) => ({
+      ...c,
+      open: tasksOf(c.accountId, c.chat).filter((t) => !t.done),
+      done: tasksOf(c.accountId, c.chat).filter((t) => t.done).slice(-15).map((t) => t.text),
+    }));
+    const { text: input, used } = REPORT.reportInput(wanted, onThisComputer() ? 12000 : 200000);
+    if (!used.length) return { error: 'nothing' };
+    const { text, error } = await askService({
+      system: REPORT.RULES,
+      now: `${nowText({ now: new Date(now()) })} Write the summaries and tasks in ${language === 'ar' ? 'Arabic' : 'English'}.`,
+      turns: [{ role: 'client', text: input }],
+    });
+    if (error) return { error };
+    const found = REPORT.readReport(text, used);
+    if (!found) return { error: 'report' };
+    // The list may have changed while the service was writing: go by what is there now.
+    const finished = new Set(found.flatMap((c) => c.finished));
+    const added = found.flatMap((c) => c.tasks.filter((t) => !tasksOf(c.accountId, c.chat).some((old) => old.text === t))
+      .map((t) => ({ id: newId(), accountId: c.accountId, chat: c.chat, text: t, at: now(), done: false })))
+      .filter((t) => !t.accountId || isAccount(t.accountId)); // removed meanwhile
+    change({ tasks: REPORT.keepTasks([...data.tasks.map((t) => (finished.has(t.id) ? { ...t, done: true } : t)), ...added]) });
+    return { at: now(), chats: found.map(({ accountId, chat, summary }) => ({ accountId, chat, summary })), left: wanted.length - used.length };
+  }
+
+  // ---------- the owner's own chat with the AI ----------
+  // tasks: ids of those the window may show now.
+  async function askAi({ chats, tasks, turns }) {
+    const conversation = cleanTurns(turns);
+    if (!conversation.length) return { error: 'nothing' };
+    const ids = new Set(Array.isArray(tasks) ? tasks : []);
+    const material = askMaterial(chatsToRead(chats), data.tasks.filter((t) => ids.has(t.id)), onThisComputer() ? 12000 : 200000);
+    const [first, ...rest] = conversation;
+    const { text, error } = await askService({
+      system: askSystem(data),
+      now: nowText({ now: new Date(now()) }),
+      turns: [{ ...first, text: material + first.text }, ...rest],
+    });
+    if (error) return { error };
+    if (text.includes(HAND_OVER)) return { error: 'refused' };
+    const answer = cleanText(text, 20000);
+    return answer ? { text: answer } : { error: 'cut' };
+  }
+
+  async function chooseChat() {
+    const { canceled, filePaths } = await dialog.showOpenDialog(getWindow(), {
+      properties: ['openFile'],
+      filters: [{ name: tr('Exported chats'), extensions: ['txt', 'json'] }],
+    });
+    if (canceled || !filePaths.length) return { canceled: true };
+    return readFile(filePaths[0]);
+  }
+  function readFile(from) {
+    chosen = null;
+    let messages = [];
+    try {
+      if (fs.statSync(from).size > MAX_FILE) return { error: 'big' };
+      messages = readChat(fs.readFileSync(from, 'utf8'));
+    } catch {
+      return { error: 'unreadable' };
+    }
+    const names = namesIn(messages);
+    if (names.length < 2) return { error: 'no-chat' };
+    chosen = { name: path.basename(from).replace(/\.(txt|json)$/i, ''), messages, names };
+    return { name: chosen.name, names, count: messages.length };
+  }
+
+  const CHANGES = {
+    model: (v) => (data.models.includes(v) ? change({ model: v }) : view()),
+    info: (v) => change({ info: v }),
+    account: ({ id, rules }) => (isAccount(id) ? change({ accounts: { ...data.accounts, [id]: rules } }) : view()),
+    'add-lesson': (v) => {
+      const lesson = cleanLesson(v);
+      if (!lesson) return view();
+      if (data.lessons.length >= MAX_LESSONS) return { error: 'full' };
+      // A corrected answer to the same question takes the old one's place.
+      return change({ lessons: [...data.lessons.filter((l) => !lesson.ask || l.ask !== lesson.ask), { id: newId(), ...lesson }] });
+    },
+    'remove-lesson': (id) => change({ lessons: data.lessons.filter((l) => l.id !== id) }),
+    'add-chat': (me) => {
+      if (!chosen || !chosen.names.includes(me)) return { error: 'unreadable' };
+      if (data.examples.length >= MAX_EXAMPLES) return { error: 'full' };
+      const pairs = exchangesOf(chosen.messages, me);
+      if (!pairs.length) return { error: 'no-answers' };
+      const { name } = chosen;
+      const recent = recentOf(chosen.messages, me);
+      chosen = null;
+      return change({ examples: [...data.examples, { id: newId(), name, pairs, recent }] });
+    },
+    'remove-chat': (id) => change({ examples: data.examples.filter((e) => e.id !== id) }),
+    'task-done': ({ id, done }) => change({ tasks: data.tasks.map((t) => (t.id === id ? { ...t, done: done === true } : t)) }),
+    'clear-done': () => change({ tasks: data.tasks.filter((t) => !t.done) }),
+    disconnect: () => {
+      sessionKey = '';
+      return change({ service: '', address: '', key: '', model: '', models: [] });
+    },
+  };
+
+  // Only the app's own window; the chat sites have no business here.
+  const handle = (channel, fn) => ipcMain.handle(channel, (e, ...args) => {
+    const win = getWindow();
+    if (!win || e.sender !== win.webContents) throw new Error(`${channel} refused`);
+    return fn(...args);
+  });
+  handle('agent:get', view);
+  handle('agent:connect', (v) => connect(v || {}));
+  handle('agent:change', (what, value) => (Object.hasOwn(CHANGES, what) ? CHANGES[what](value) : view()));
+  handle('agent:choose-chat', chooseChat);
+  handle('agent:report', (v) => report(v || {}));
+  handle('agent:ask', (v) => askAi(v || {}));
+  handle('agent:try', (v) => write(v || {}));
+  // For a client. The account's rules are looked at here too.
+  handle('agent:answer', (v) => {
+    const { accountId } = v || {};
+    return isAccount(accountId) && Object.hasOwn(data.accounts, accountId) && data.accounts[accountId].mode !== 'off' ? write(v) : { error: 'off' };
+  });
+
+  return {
+    forgetAccount: (id) => {
+      const { [id]: gone, ...accounts } = data.accounts;
+      const tasks = data.tasks.filter((t) => t.accountId !== id);
+      if (gone || tasks.length < data.tasks.length) change({ accounts, tasks });
+    },
+    // With "Forgot the PIN": everything goes, also the key.
+    forgetAll: () => {
+      sessionKey = '';
+      store.save({});
+      data = clean({});
+    },
+    readFile, // for the tests: without the window to choose a file
+  };
+}
+
+module.exports = { setUpAgent };

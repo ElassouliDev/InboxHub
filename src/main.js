@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, screen, dialog, webContents, Notification, clipboard, systemPreferences, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, screen, dialog, webContents, Notification, clipboard, systemPreferences, powerMonitor, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -27,6 +27,7 @@ const I18N = require('./i18n');
 const { named, withRoleWords } = require('./menu-words');
 const { createCaptureGuard } = require('./capture-guard');
 const { createMedia } = require('./media');
+const { setUpAgent } = require('./agent-main');
 const { isSafePicture, readAtMost } = require('./picture-check');
 const { spawn, execFile } = require('child_process');
 
@@ -226,6 +227,7 @@ async function removeAllAccounts() {
   settings.workHours = noWorkHours(); // names the groups
   settings.savedReplies = [];
   settings.customSites = {};
+  agent.forgetAll();
 }
 
 // A message box that waits until InboxHub is unlocked, and closes (as if
@@ -1943,6 +1945,7 @@ ipcMain.handle('accounts:wipe', async (_e, id) => {
     note.close();
   }
   appLock.forgetAccount(id);
+  agent.forgetAccount(id);
   // Log the removed account out for good by deleting its stored session.
   await session.fromPartition(`persist:${id}`).clearStorageData();
   if (Array.isArray(settings.recentAccounts) && settings.recentAccounts.includes(id)) {
@@ -2008,6 +2011,18 @@ setUpBackup({
   accounts: () => savedAccounts,
   settings: settingsView,
   applySetting,
+});
+
+// The AI agent: its settings, what it learned and the AI service it asks.
+const agent = setUpAgent({
+  file: path.join(DATA, 'agent.json'),
+  ipcMain,
+  dialog,
+  safeStorage,
+  getWindow: () => win,
+  send,
+  isAccount: (id) => accountIds.includes(id),
+  savedReplies,
 });
 
 ipcMain.on('mute-all:set', (_e, muted) => setMuteAll(muted));

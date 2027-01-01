@@ -1,0 +1,283 @@
+// The AI agent without the app: where it may answer, what it learns from a
+// chat, how it talks to the AI services, and what it keeps.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { decide, turnsOf, cleanAnswer, cleanRules } = require('../src/agent-rules');
+const { readChat, namesIn, exchangesOf, withoutDetails } = require('../src/agent-learn');
+const { createAi, cleanAddress, HAND_OVER } = require('../src/agent-ai');
+const { systemText } = require('../src/agent-prompt');
+const { reportInput, readReport } = require('../src/agent-report');
+const { setUpAgent } = require('../src/agent-main');
+const { loadPreload } = require('./helpers/preload');
+
+test('the agent answers only in the chats that were chosen', () => {
+  const rules = { mode: 'draft', kinds: ['direct'], always: ['Big  Client'], never: ['Mum'] };
+  const mode = (chat, kind, r = rules) => decide(r, { chat, kind }).mode;
+  assert.equal(mode('Ann', 'direct'), 'draft');
+  assert.equal(mode('Family', 'group'), 'off');
+  assert.deepEqual(decide(rules, { chat: 'Who', kind: '' }), { mode: 'off', why: 'unknown' });
+  assert.equal(mode('\u2068big client\u2069', 'group'), 'draft');
+  assert.equal(mode('mum', 'direct'), 'off');
+  assert.equal(mode('Mum', 'direct', { ...rules, always: ['Mum'] }), 'off'); // never wins
+  assert.equal(mode('', '', { ...rules, always: [''] }), 'off');
+  for (const r of [undefined, null, {}, { mode: 'AUTO' }, { mode: 1, kinds: 'direct' }]) assert.equal(decide(r, { chat: 'Ann', kind: 'direct' }).mode, 'off');
+  assert.deepEqual(cleanRules({ mode: 'auto', kinds: ['x', 'group'], always: ['A', ' a ', 5, ''] }), { mode: 'auto', kinds: ['group'], always: ['A'], never: [] });
+});
+
+test('the kind of a chat is only said when the service makes it clear', () => {
+  const { chatNames } = loadPreload();
+  const about = (host, title, tag) => chatNames(host).about(title, tag);
+  assert.deepEqual(about('web.whatsapp.com', 'Ann', 'false_4917000@c.us_3EB0'), { name: 'Ann', kind: 'direct' });
+  assert.deepEqual(about('web.whatsapp.com', 'Family', 'false_120363@g.us_3EB0_4917000@c.us'), { name: 'Family', kind: 'group' });
+  assert.deepEqual(about('web.whatsapp.com', 'Ann', 'x'), { name: 'Ann', kind: '' });
+  assert.deepEqual(about('app.slack.com', 'New message from Ann in #general'), { name: 'general', kind: 'channel' });
+  assert.deepEqual(about('app.slack.com', 'New message from Ann'), { name: 'Ann', kind: 'direct' });
+  assert.deepEqual(about('web.telegram.org', 'Ann'), { name: 'Ann', kind: '' });
+  assert.deepEqual(about('discord.com', 'Ann (#general)'), { name: '', kind: '' });
+});
+
+test('a conversation has the client\u2019s messages and only the answers that went out', () => {
+  const entries = [
+    { key: 1, at: 1, body: 'Hi', reply: null }, { key: 2, at: 2, body: 'Price?', reply: { state: 'sent', text: '5' } },
+    { key: 3, at: 3, body: 'And two?', reply: { state: 'failed', text: 'never sent' } }, { key: 4, at: 4, body: 'Hello?', reply: null }, { key: 5, at: 5, body: 'later' },
+  ];
+  assert.deepEqual(turnsOf(entries, entries[3]), [{ role: 'client', text: 'Hi\nPrice?' }, { role: 'me', text: '5' }, { role: 'client', text: 'And two?\nHello?' }]);
+  assert.equal(cleanAnswer('"Yes,\n\n we do."\n'), 'Yes, we do.');
+});
+
+test('exported chats are read, in English and in Arabic', () => {
+  const android = readChat('31/12/2025, 21:05 - Messages are end-to-end encrypted.\n31/12/2025, 21:05 - Ann: Hi: how much?\nfor two\n31/12/2025, 9:06\u202fPM - Me: 50\n31/12/2025, 21:07 - Ann: <Media omitted>\n');
+  assert.deepEqual(android, [{ from: 'Ann', text: 'Hi: how much?\nfor two' }, { from: 'Me', text: '50' }]);
+  assert.deepEqual(readChat('\u200e[12/31/25, 9:05:12 PM] Ann: Hi\r\n[12/31/25, 9:05:20 PM] Me: Hello\r\n'), [{ from: 'Ann', text: 'Hi' }, { from: 'Me', text: 'Hello' }]);
+  assert.deepEqual(readChat('\u0663\u0661/\u0661\u0662/\u0662\u0660\u0662\u0665\u060c \u0669:\u0660\u0665 \u0645 - \u0633\u0627\u0631\u0629: \u0645\u0631\u062d\u0628\u0627'), [{ from: '\u0633\u0627\u0631\u0629', text: '\u0645\u0631\u062d\u0628\u0627' }]);
+  const telegram = JSON.stringify({ messages: [{ type: 'service', from: 'x' }, { type: 'message', from: 'Ann', text: ['see ', { type: 'link', text: 'a.com' }] }] });
+  assert.deepEqual(readChat(telegram), [{ from: 'Ann', text: 'see a.com' }]);
+  for (const junk of ['', 'just some text: here', '{broken', '{"messages":5}']) assert.deepEqual(readChat(junk), []);
+});
+
+test('examples hold answers, without names and numbers', () => {
+  const messages = [['Me', 'old'], ['Ann', 'Hi'], ['Ann', 'call +49 170 1234567 or a@b.com'], ['Me', 'ok'], ['Me', 'it is 50'], ['Ann', 'unanswered']].map(([from, text]) => ({ from, text }));
+  assert.deepEqual(namesIn(messages), ['Me', 'Ann']);
+  assert.deepEqual(exchangesOf(messages, 'Me'), [{ client: 'Hi\ncall [number] or [email]', me: 'ok\nit is 50' }]);
+  assert.equal(withoutDetails('Costs 1200 on 31/12'), 'Costs 1200 on 31/12');
+});
+
+test('what it was taught is in its instructions', () => {
+  const text = systemText({ info: 'Open 9 to 5', lessons: [{ rule: 'No discounts' }, { ask: 'Where?', answer: 'Gaza' }], examples: [{ pairs: [{ client: 'old', me: 'o' }, { client: 'new', me: 'n' }] }], savedReplies: [{ title: 'Thanks', text: 'Thank\nyou' }] });
+  for (const part of ['Open 9 to 5', '- No discounts', 'Client: Where?\nOwner: Gaza', '- Thanks: Thank you', HAND_OVER]) assert.ok(text.includes(part), part);
+  assert.ok(text.indexOf('Client: new') < text.indexOf('Client: old'));
+  const small = systemText({ examples: [{ pairs: Array.from({ length: 500 }, () => ({ client: 'x'.repeat(100), me: 'y' })) }] }, { room: 1000 });
+  assert.ok(small.length < 4500);
+});
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const asked = { system: 'S', now: 'N', turns: [{ role: 'client', text: 'Hi' }, { role: 'me', text: 'Hello' }, { role: 'client', text: 'Price?' }] };
+
+test('Claude is asked with the person\u2019s own key, at its own address', async (t) => {
+  for (const [name, value] of [['ANTHROPIC_BASE_URL', 'https://elsewhere.example'], ['ANTHROPIC_AUTH_TOKEN', 'other']]) {
+    const before = process.env[name];
+    process.env[name] = value;
+    t.after(() => { if (before === undefined) delete process.env[name]; else process.env[name] = before; });
+  }
+  let sent;
+  let stop = 'end_turn';
+  const ai = createAi({ fetch: async (url, init) => {
+    sent = { url: String(url), headers: new Headers(init.headers), body: JSON.parse(init.body) };
+    return json({ type: 'message', role: 'assistant', model: 'm', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: 'It is 50.' }], stop_reason: stop, usage: {} });
+  } });
+  const connection = { service: 'claude', key: 'my-key' };
+  assert.equal(await ai.write(connection, { model: 'claude-opus-5-6', ...asked }), 'It is 50.');
+  assert.equal(new URL(sent.url).origin, 'https://api.anthropic.com');
+  assert.ok([sent.headers.get('x-api-key'), sent.headers.get('authorization')].includes('Bearer my-key'));
+  assert.ok(![...sent.headers.values()].some((v) => v.includes('other')));
+  assert.equal(sent.body.fallbacks, 'default');
+  assert.deepEqual(sent.body.messages.map((m) => m.role), ['user', 'assistant', 'user']);
+  await ai.write(connection, { model: 'claude-haiku-4-5', ...asked });
+  assert.equal(sent.body.fallbacks, undefined);
+  assert.equal(sent.body.output_config, undefined);
+  stop = 'refusal';
+  assert.equal(await ai.write(connection, { model: 'claude-opus-5-6', ...asked }), HAND_OVER);
+  stop = 'max_tokens';
+  await assert.rejects(ai.write(connection, { model: 'claude-opus-5-6', ...asked }), { code: 'cut' });
+  const refused = createAi({ fetch: async () => json({ type: 'error', error: { type: 'authentication_error', message: 'no' } }, 401) });
+  await assert.rejects(refused.models(connection), { code: 'key' });
+});
+
+test('OpenAI and services like it', async () => {
+  let sent;
+  let answer = { choices: [{ message: { content: '<think>hm</think>50' }, finish_reason: 'stop' }] };
+  const ai = createAi({ fetch: async (url, init) => { sent = { url, ...init }; return init.method === 'GET' ? json({ data: [{ id: 'chat-b' }, { id: 'text-embed' }, { id: 'chat-a' }] }) : json(answer); } });
+  const local = { service: 'other', address: 'http://localhost:11434/v1', key: '' };
+  assert.deepEqual(await ai.models(local), ['chat-a', 'chat-b']);
+  assert.equal(await ai.write(local, { model: 'chat-a', ...asked }), '50');
+  assert.equal(sent.url, 'http://localhost:11434/v1/chat/completions');
+  assert.equal(sent.headers.authorization, undefined);
+  assert.equal(sent.redirect, 'error');
+  await ai.write({ service: 'openai', key: 'k' }, { model: 'chat-a', ...asked });
+  assert.equal(sent.url, 'https://api.openai.com/v1/chat/completions');
+  assert.equal(sent.headers.authorization, 'Bearer k');
+  answer = { choices: [{ message: { content: 'half' }, finish_reason: 'length' }] };
+  await assert.rejects(ai.write(local, { model: 'chat-a', ...asked }), { code: 'cut' });
+  answer = {};
+  await assert.rejects(ai.write(local, { model: 'chat-a', ...asked }), { code: 'service' });
+  const away = createAi({ fetch: async () => { throw new TypeError('no network'); } });
+  await assert.rejects(away.write(local, { model: 'chat-a', ...asked }), { code: 'offline' });
+});
+
+test('a key is never sent in the clear, except on this computer', () => {
+  assert.equal(cleanAddress(' http://localhost:11434/v1/ '), 'http://localhost:11434/v1');
+  assert.equal(cleanAddress('https://ai.example/v1/chat/completions'), 'https://ai.example/v1');
+  assert.equal(cleanAddress('http://127.0.0.1:1234'), 'http://127.0.0.1:1234');
+  for (const bad of ['http://ai.example/v1', 'http://localhost.example', 'https://me:pw@ai.example', 'file:///x', 'nonsense', '', null]) assert.equal(cleanAddress(bad), '', String(bad));
+});
+
+test('only what was asked for comes out of a report', () => {
+  const chats = [
+    { accountId: 'a', chat: 'Ann', lines: [{ role: 'client', text: 'Hi' }], open: [{ id: 't1', text: 'Call' }, { id: 't2', text: 'Mail' }], done: [] },
+    { accountId: 'a', chat: 'Empty', lines: [], open: [], done: [] },
+    { accountId: 'b', chat: 'Bob', lines: [{ role: 'client', text: 'Yo' }], open: [], done: [] },
+  ];
+  const { text, used } = reportInput(chats, 10000);
+  assert.deepEqual(JSON.parse(text).map((c) => c.name), ['Ann', 'Bob']);
+  const report = readReport('Here: {"chats":[{"chat":1,"summary":"S","finished":[2,9,"1"],"tasks":["Pay",5,""]},{"chat":1,"summary":"again"},{"chat":7},{"chat":2,"summary":"B"}]} ok', used);
+  assert.deepEqual(report, [{ accountId: 'a', chat: 'Ann', summary: 'S', finished: ['t2'], tasks: ['Pay'] }, { accountId: 'b', chat: 'Bob', summary: 'B', finished: [], tasks: [] }]);
+  for (const bad of ['', 'no', '{}', '{"chats":{}}']) assert.equal(readReport(bad, used), null);
+  assert.equal(reportInput(chats, JSON.stringify(JSON.parse(text)[0]).length + 10).used.length, 1);
+});
+
+// The main process's side, with stand-ins for Electron and the AI service.
+function agentIn(t, { encrypts = true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inboxhub-agent-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const win = { webContents: {} };
+  const world = { dir, file: path.join(dir, 'agent.json'), asked: [], answer: 'Fine', at: 1e12, accounts: ['a', 'b'] };
+  const start = () => {
+    const handlers = {};
+    world.agent = setUpAgent({
+      file: world.file,
+      ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } },
+      dialog: {},
+      safeStorage: { isAsyncEncryptionAvailable: async () => encrypts, encryptStringAsync: async (s) => Buffer.from([...s].reverse().join('')), decryptStringAsync: async (b) => ({ result: [...b.toString()].reverse().join('') }) },
+      getWindow: () => win,
+      send: () => {},
+      isAccount: (id) => world.accounts.includes(id),
+      savedReplies: () => [],
+      now: () => world.at,
+      ai: {
+        models: async (c) => { world.asked.push(c); return ['claude-opus-5-6', 'm2']; },
+        write: async (c, r) => { world.asked.push({ ...c, ...r }); return world.answer; },
+      },
+    });
+    world.call = async (channel, ...args) => handlers[`agent:${channel}`]({ sender: win.webContents }, ...args);
+    world.handlers = handlers;
+  };
+  start();
+  return Object.assign(world, { start });
+}
+
+test('the key is kept encrypted, and goes only where it was entered for', async (t) => {
+  const w = agentIn(t);
+  assert.deepEqual(await w.call('connect', { service: 'claude', key: '' }), { error: 'no-key' });
+  const view = await w.call('connect', { service: 'claude', key: ' secret-key ' });
+  assert.equal(view.model, 'claude-opus-5-6');
+  assert.equal(view.ready, true);
+  assert.ok(!JSON.stringify(view).includes('secret'));
+  for (const name of fs.readdirSync(w.dir)) assert.ok(!fs.readFileSync(path.join(w.dir, name), 'utf8').includes('secret-key'));
+  w.start(); // as after a restart
+  await w.call('try', { turns: [{ role: 'client', text: 'Hi' }] });
+  assert.equal(w.asked.at(-1).key, 'secret-key');
+  await w.call('connect', { service: 'other', address: 'https://else.example/v1', key: '' });
+  assert.equal(w.asked.at(-1).key, '');
+  assert.deepEqual(await w.call('connect', { service: 'other', address: 'http://else.example' }), { error: 'address' });
+  assert.throws(() => w.handlers['agent:get']({ sender: {} }), /refused/);
+});
+
+test('without the system\u2019s key store the key is never written', async (t) => {
+  const w = agentIn(t, { encrypts: false });
+  assert.equal((await w.call('connect', { service: 'claude', key: 'secret' })).keyForNow, true);
+  assert.equal(JSON.parse(fs.readFileSync(w.file, 'utf8')).key, '');
+  assert.deepEqual(await w.call('try', { turns: [{ role: 'client', text: 'Hi' }] }), { text: 'Fine' });
+});
+
+test('clients are answered only in accounts where the agent is on, and not without end', async (t) => {
+  const w = agentIn(t);
+  await w.call('connect', { service: 'claude', key: 'k' });
+  const question = { accountId: 'a', turns: [{ role: 'client', text: 'Hi' }] };
+  assert.deepEqual(await w.call('answer', question), { error: 'off' });
+  await w.call('change', 'account', { id: 'a', rules: { mode: 'draft' } });
+  assert.deepEqual(await w.call('answer', question), { text: 'Fine' });
+  w.answer = `I am not sure. ${HAND_OVER}`;
+  assert.deepEqual(await w.call('answer', question), { handOver: true });
+  for (let i = 0; i < 118; i++) await w.call('answer', question);
+  assert.deepEqual(await w.call('answer', question), { error: 'limit' });
+  w.at += 61 * 60 * 1000;
+  assert.deepEqual(await w.call('answer', question), { handOver: true });
+});
+
+test('what it learns stays after a restart, and goes when it is told to', async (t) => {
+  const w = agentIn(t);
+  const chat = path.join(w.dir, 'WhatsApp Chat with Ann.txt');
+  fs.writeFileSync(chat, '31/12/2025, 21:05 - Ann: Price?\n31/12/2025, 21:06 - Me: 50\n');
+  assert.deepEqual(w.agent.readFile(chat).names, ['Ann', 'Me']);
+  await w.call('change', 'add-chat', 'Me');
+  await w.call('change', 'add-lesson', { rule: 'No discounts' });
+  await w.call('change', 'add-lesson', { ask: 'Where?', answer: 'Here' });
+  await w.call('change', 'add-lesson', { ask: 'Where?', answer: 'There' });
+  const before = await w.call('get');
+  w.start();
+  const view = await w.call('get');
+  assert.deepEqual(view, before); // ids too
+  assert.deepEqual(view.lessons.map(({ id, ...l }) => l), [{ rule: 'No discounts' }, { ask: 'Where?', answer: 'There' }]);
+  assert.deepEqual(view.examples.map((e) => [e.name, e.count]), [['WhatsApp Chat with Ann', 1]]);
+  await w.call('change', 'remove-lesson', view.lessons[0].id);
+  assert.equal((await w.call('change', 'remove-chat', view.examples[0].id)).examples.length, 0);
+  w.agent.forgetAll();
+  assert.equal((await w.call('get')).lessons.length, 0);
+  for (const name of ['agent.json', 'agent.json.bak']) assert.equal(fs.readFileSync(path.join(w.dir, name), 'utf8'), '{}');
+});
+
+test('a report adds tasks and ticks off finished ones', async (t) => {
+  const w = agentIn(t);
+  await w.call('connect', { service: 'claude', key: 'k' });
+  await w.call('change', 'account', { id: 'a', rules: { mode: 'draft' } });
+  const chats = [{ accountId: 'a', chat: 'Ann', lines: [{ role: 'client', text: 'Send the offer' }] }, { accountId: 'b', chat: 'Private', lines: [{ role: 'client', text: 'not for the service' }] }];
+  w.answer = '{"chats":[{"chat":1,"summary":"Wants an offer","finished":[],"tasks":["Send the offer"]}]}';
+  const r = await w.call('report', { chats, language: 'ar' });
+  assert.deepEqual(r.chats, [{ accountId: 'a', chat: 'Ann', summary: 'Wants an offer' }]);
+  assert.ok(!JSON.stringify(w.asked.at(-1)).includes('not for the service')); // the agent is off there
+  assert.match(w.asked.at(-1).now, /Arabic/);
+  await w.call('report', { chats });
+  assert.equal((await w.call('get')).tasks.length, 1); // the same again is no new task
+  w.answer = '{"chats":[{"chat":1,"summary":"Done","finished":[1],"tasks":[]}]}';
+  await w.call('report', { chats });
+  assert.deepEqual((await w.call('get')).tasks.map((x) => [x.text, x.done]), [['Send the offer', true]]);
+  w.answer = 'Sorry';
+  assert.deepEqual(await w.call('report', { chats }), { error: 'report' });
+  assert.deepEqual(await w.call('report', { chats: [] }), { error: 'nothing' });
+  w.agent.forgetAccount('a');
+  assert.deepEqual((await w.call('get')).tasks, []);
+});
+
+test('the owner can ask about chosen chats and tasks only', async (t) => {
+  const w = agentIn(t);
+  const chats = [{ accountId: 'a', account: 'Shop', chat: 'Ann', lines: [{ role: 'client', text: 'Send the offer' }] }, { accountId: 'b', chat: 'Private', lines: [{ role: 'client', text: 'not for the service' }] }];
+  const turns = [{ role: 'client', text: 'Who waits?' }, { role: 'me', text: 'Ann' }, { role: 'client', text: 'Why?' }];
+  assert.deepEqual(await w.call('ask', { chats, turns }), { error: 'not-set-up' });
+  await w.call('connect', { service: 'claude', key: 'k' });
+  await w.call('change', 'account', { id: 'a', rules: { mode: 'draft' } });
+  w.answer = '{"chats":[{"chat":1,"summary":"S","finished":[],"tasks":["Write it","Hidden one"]}]}';
+  await w.call('report', { chats });
+  const [shown] = (await w.call('get')).tasks;
+  w.answer = 'Two lines:\n1. Ann';
+  assert.deepEqual(await w.call('ask', { chats, tasks: [shown.id], turns }), { text: 'Two lines:\n1. Ann' });
+  const sent = w.asked.at(-1);
+  assert.deepEqual(sent.turns.map((x) => x.role), ['client', 'me', 'client']);
+  assert.match(sent.turns[0].text, /Ann \(Shop\)[^]*Send the offer[^]*Write it[^]*Who waits\?$/);
+  assert.doesNotMatch(JSON.stringify(sent), /not for the service|Hidden one/);
+  w.answer = HAND_OVER; // also what a refusal becomes
+  assert.deepEqual(await w.call('ask', { chats, turns }), { error: 'refused' });
+  assert.deepEqual(await w.call('ask', { chats, turns: [] }), { error: 'nothing' });
+});

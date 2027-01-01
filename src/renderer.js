@@ -1589,7 +1589,6 @@ function showHelp() {
   }
   if (!helpDlg.open) helpDlg.showModal();
 }
-document.getElementById('help').onclick = showHelp;
 document.getElementById('help-close').onclick = () => helpDlg.close();
 document.getElementById('help-share').onclick = (e) => {
   e.preventDefault();

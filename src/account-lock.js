@@ -69,6 +69,8 @@ function updateLocks({ hasPin, lockedAccounts: ids }) {
   if (before.size === lockedAccounts.size && ids.every((id) => before.has(id))) return;
   if (!accounts.length || !activeId) return; // starting up
   renderTabs();
+  renderReport(); // what the AI said about a locked account goes out of sight
+  renderAsk();
   if (isPageOpen() || before.has(activeId) === isAccountLocked(activeId)) return;
   views[activeId]?.classList.toggle('active', !isAccountLocked(activeId));
   if (isAccountLocked(activeId)) repliesDlg.close(); // it was opened to write in this account
