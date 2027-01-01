@@ -9,16 +9,18 @@ const AGENT_RETRY_MS = 5000;
 const AGENT_WAIT_MAX_MS = 10 * 60 * 1000;
 const AGENT_PER_CHAT = 10; // automatic answers in one chat an hour: two robots must not talk for ever
 
-let agentView = { ready: false, accounts: {}, lessons: [], examples: [], models: [], tasks: [] };
+let agentView = { ready: false, accounts: {}, lessons: [], examples: [], models: [], tasks: [], reports: [], daily: { on: false, at: '18:00', last: '' } };
 const agentTimers = new Map(); // chat -> timer
 const agentSentAt = new Map(); // chat -> times of automatic answers
 
 const agentRules = (accountId) => AGENT.cleanRules(agentView.accounts[accountId]);
+const agentService = (accountId) => (accounts.find((a) => a.id === accountId) || {}).service;
+const agentDraftsOnly = (entry) => AGENT.DRAFT_ONLY.includes(agentService(entry.accountId)); // InboxHub can't send there
 const agentChatKey = (entry) => `${entry.accountId}\n${AGENT.plainName(entry.chat)}`;
 const agentChat = (entry) => inbox.ofAccount(entry.accountId).filter((e) => agentChatKey(e) === agentChatKey(entry));
 
 const AGENT_FAILED = {
-  key: trKey('The AI service didn\u2019t accept the key.'),
+  key: trKey('The AI service didn\u2019t accept the key. It may be wrong or expired: check it in Settings, under AI agent.'),
   'no-key': trKey('Enter your key for the AI service.'),
   credit: trKey('Your account at the AI service has no credit left.'),
   model: trKey('The AI service doesn\u2019t have this model. Choose another one.'),
@@ -43,10 +45,10 @@ function setAgentState(entry, state) {
 
 // ---------- a message arrived ----------
 function agentMessage(entry) {
-  if (!agentView.ready || !entry.canReply || entry.agent || entry.reply) return;
+  if (!agentView.ready || !(entry.canReply || agentDraftsOnly(entry)) || entry.agent || entry.reply) return;
   const { mode, why } = AGENT.decide(agentView.accounts[entry.accountId], entry);
   if (mode === 'off') {
-    if (why === 'unknown') entry.agent = { state: 'skipped' };
+    if (why === 'unknown' && entry.canReply) entry.agent = { state: 'skipped' };
     return;
   }
   // The new answer will cover the earlier messages too.
@@ -64,7 +66,7 @@ async function agentWrite(entry, auto = false) {
   const state = setAgentState(entry, { state: 'writing' });
   let r;
   try {
-    r = await window.api.agentAnswer({ accountId: entry.accountId, kind: entry.kind, turns: AGENT.turnsOf(agentChat(entry), entry) });
+    r = await window.api.agentAnswer({ accountId: entry.accountId, kind: AGENT.MAIL.includes(agentService(entry.accountId)) ? 'mail' : entry.kind, turns: AGENT.turnsOf(agentChat(entry), entry) });
   } catch {
     r = { error: 'service' };
   }
@@ -112,11 +114,14 @@ function agentNote(entry, canReply) {
   const on = agentView.ready && agentRules(entry.accountId).mode !== 'off';
   const button = (label, name, run, cls = 'inbox-act') => inboxButton(cls, label, `${entry.key}:agent-${name}`, run);
   const write = (label) => button(label, 'write', () => agentWrite(entry));
+  const canWrite = canReply || agentDraftsOnly(entry);
   const box = make('div', 'agent-note');
   const { state, text, code } = entry.agent || {};
   if (!state) {
-    const chosen = on && AGENT.decide(agentRules(entry.accountId), entry).mode !== 'off';
-    if (!chosen || !canReply || entry.reply || agentChat(entry).at(-1) !== entry) return [];
+    const { mode, why } = AGENT.decide(agentRules(entry.accountId), entry);
+    // Not every mail gets an answer, so there you can ask for one without choosing them all.
+    const chosen = on && (mode !== 'off' || (agentDraftsOnly(entry) && why === 'unknown'));
+    if (!chosen || !canWrite || entry.reply || agentChat(entry).at(-1) !== entry) return [];
     box.append(write(tr('Suggest a reply')));
     return [box];
   }
@@ -140,7 +145,7 @@ function agentNote(entry, canReply) {
         write(tr('Write again')),
       );
     } else {
-      actions.append(button(tr('Copy text'), 'copy', () => window.api.copyText(text)));
+      actions.append(button(tr('Copy text'), 'copy', () => window.api.copyText(text)), ...(on && canWrite ? [write(tr('Write again'))] : []));
     }
     actions.append(dismiss());
     box.append(make('span', 'agent-says', tr('Suggested by the AI agent')), said, actions);
@@ -151,7 +156,7 @@ function agentNote(entry, canReply) {
     if (on) box.append(button(tr('Always answer this chat'), 'always', () => agentAlways(entry)));
     box.append(dismiss());
   } else {
-    box.append(make('span', 'agent-says', agentFailed(code)), ...(on && canReply ? [write(tr('Try again'))] : []), dismiss());
+    box.append(make('span', 'agent-says', agentFailed(code)), ...(on && canWrite ? [write(tr('Try again'))] : []), dismiss());
   }
   return [box];
 }

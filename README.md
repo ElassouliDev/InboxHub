@@ -86,15 +86,17 @@ Click the gear at the bottom of the sidebar or press Cmd/Ctrl+, (comma).
 
 ### AI agent
 
-Connect an AI service with **your own key**: Claude, OpenAI, or any address that works like OpenAI's, such as [Ollama](https://ollama.com) on this computer (`http://localhost:11434/v1`). The service charges you for what the agent uses.
+Connect an AI service with **your own key**: Claude, OpenAI, Google Gemini, DeepSeek, Mistral, Groq, OpenRouter, xAI, Qwen and more, [Ollama](https://ollama.com) or LM Studio on this computer, or any other address that works like OpenAI's. The service charges you for what the agent uses.
 
 - **You choose where it answers.** Each account is **Off**, **Draft** (the answer waits in the Inbox for you to send, edit or dismiss) or **Automatic** (it is sent without asking). For each account you also choose direct chats, groups or channels, and can list chats by name to always or never answer. Telegram, Messenger and Teams don't say which chats are groups, so there it is all chats or the ones you list.
 - **You teach it:** write about your business, import chats you exported from WhatsApp (`.txt`) or Telegram Desktop (JSON), or try it out in a chat in Settings, correct its answers and give it rules.
+- **Mail and LinkedIn: drafts only.** In Gmail, Outlook and LinkedIn InboxHub can't send for you, so the agent writes a draft for you to copy. It sees only what the notification shows: for mail, usually the sender, the subject and the first words.
+- **Name and closing** (optional): give the agent a name, shown before each answer or not, and a closing that ends every answer.
 - **It leaves a message to you** when it doesn't know the answer, when a client complains or asks for a person, or when a message is a photo, file or voice message. It only sees messages that arrive as notifications, and the answers sent from the Inbox or by itself.
 - **Automatic answers** follow the same rule as your replies from the Inbox: nothing is sent unless the right chat is certainly open. The agent waits while you are using that account, leaves the chat to you once you have seen the message, sends at most 10 answers an hour in one chat, and goes on while InboxHub is locked. WhatsApp and other services may limit or block accounts that send automatic messages.
-- **Client report** (in the Inbox): what your chats are about and which tasks are still open, from the messages since InboxHub started in the chats you chose for the agent and, if you like, the chats you imported. Tick off tasks as you finish them; they stay after a restart.
+- **Client report** (in the Inbox): what your chats are about and which tasks are still open, from the messages since InboxHub started in the chats you chose for the agent and, if you like, the chats you imported. Tick off tasks as you finish them; they stay after a restart. The report of each day is kept (the last 60), can be made by itself at a time you choose while InboxHub is running, and can be copied, as a whole or for one client, or saved as a file.
 - **Ask AI** (in the Inbox): your own chat with the AI, for questions such as "Which clients are waiting for me?" or help with a reply. It sees the same chats and tasks as the report, sends nothing to clients, and isn't saved.
-- **Privacy:** the messages the agent answers, reports on or talks with you about, and what you taught it, are sent to the service you connected. The key is encrypted with your computer's own key store. What you taught it and the tasks are saved on this computer without encryption. None of it is in a backup, and removing a forgotten PIN deletes it all.
+- **Privacy:** the messages the agent answers, reports on or talks with you about, and what you taught it, are sent to the service you connected. The key is encrypted with your computer's own key store. What you taught it, the tasks and the daily reports are saved on this computer without encryption. None of it is in a backup, and removing a forgotten PIN deletes it all.
 
 ### Sleeping accounts
 

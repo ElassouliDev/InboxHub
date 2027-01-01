@@ -281,3 +281,81 @@ test('the owner can ask about chosen chats and tasks only', async (t) => {
   assert.deepEqual(await w.call('ask', { chats, turns }), { error: 'refused' });
   assert.deepEqual(await w.call('ask', { chats, turns: [] }), { error: 'nothing' });
 });
+
+test('every service has a safe address, and a key that is refused is noticed', async () => {
+  const { AI_SERVICES } = require('../src/agent-services');
+  for (const [id, { address, local }] of Object.entries(AI_SERVICES)) {
+    if (!address) continue;
+    assert.equal(cleanAddress(address), address, id);
+    assert.equal(new URL(address).hostname === 'localhost', Boolean(local), id);
+  }
+  const calls = [];
+  let chat = 401;
+  const ai = createAi({ fetch: async (url, init) => {
+    calls.push(url);
+    if (init.method === 'POST') return json(chat === 200 ? { choices: [] } : {}, chat);
+    return /googleapis/.test(url) ? json({}, 400) : /together/.test(url) ? json([{ id: 'bare' }]) : json({ data: [{ id: 'models/one' }, { id: 'rerank-1' }] });
+  } });
+  await assert.rejects(ai.models({ service: 'gemini', key: 'bad' }), { code: 'key' });
+  assert.deepEqual(await ai.models({ service: 'together', key: 'k' }), ['bare']);
+  // Shows its list to anybody, so the key is tried too.
+  await assert.rejects(ai.models({ service: 'openrouter', key: 'bad' }), { code: 'key' });
+  for (chat of [200, 404, 429]) assert.deepEqual(await ai.models({ service: 'openrouter', key: 'k' }), ['one']);
+  assert.ok(calls.at(-1).startsWith('https://openrouter.ai/api/v1/'));
+  const gone = createAi({ fetch: async (url, init) => (init.method !== 'POST' ? json({ data: [{ id: 'a' }, { id: 'b' }] }) : json({}, JSON.parse(init.body).model === 'a' ? 404 : 401)) });
+  await assert.rejects(gone.models({ service: 'nvidia', key: 'bad' }), { code: 'key' });
+  // One that ran out after connecting, as Gemini says it.
+  const refused = (message) => createAi({ fetch: async () => json({ error: { message } }, 400) }).write({ service: 'gemini', key: 'k' }, { ...asked, model: 'm' });
+  await assert.rejects(refused('API key expired. Please renew the API key.'), { code: 'key' });
+  await assert.rejects(refused('Invalid value'), { code: 'service' });
+});
+
+test('the name and closing are added once, and only for clients', async (t) => {
+  const w = agentIn(t);
+  await w.call('connect', { service: 'groq', key: 'k' });
+  await w.call('change', 'model', 'm2');
+  await w.call('change', 'account', { id: 'a', rules: { mode: 'draft' } });
+  await w.call('change', 'signature', { name: 'Sara', showName: true, closing: 'Thanks\nThe Shop' });
+  const signedText = 'Sara: Fine \u2014 Thanks The Shop';
+  const turns = [{ role: 'client', text: 'Hi' }, { role: 'me', text: 'Sara: Hello \u2014 Thanks The Shop' }, { role: 'client', text: 'Price?' }];
+  assert.deepEqual(await w.call('answer', { accountId: 'a', turns }), { text: signedText });
+  assert.equal(w.asked.at(-1).turns[1].text, 'Hello'); // it doesn't learn to write them itself
+  assert.match(w.asked.at(-1).system, /You are Sara/);
+  assert.deepEqual(await w.call('try', { turns }), { text: 'Fine' });
+  w.answer = signedText;
+  assert.equal((await w.call('answer', { accountId: 'a', turns })).text, signedText);
+  w.answer = 'Dear Ann,\n\nFine.';
+  assert.equal((await w.call('answer', { accountId: 'a', kind: 'mail', turns })).text, 'Sara: Dear Ann,\n\nFine.\n\nThanks\nThe Shop');
+  await w.call('change', 'signature', { name: 'Sara', showName: false, closing: '' });
+  w.answer = 'Fine';
+  assert.equal((await w.call('answer', { accountId: 'a', turns })).text, 'Fine');
+  await w.call('change', 'signature', { closing: 'Bye' });
+  w.answer = HAND_OVER;
+  assert.deepEqual(await w.call('answer', { accountId: 'a', turns }), { handOver: true });
+});
+
+test('one report is kept for each day', async (t) => {
+  const w = agentIn(t);
+  await w.call('connect', { service: 'claude', key: 'k' });
+  for (const id of ['a', 'b']) await w.call('change', 'account', { id, rules: { mode: 'draft' } });
+  const report = (accountId, chat, summary, more) => {
+    w.answer = JSON.stringify({ chats: [{ chat: 1, summary, tasks: ['Call'] }] });
+    return w.call('report', { chats: [{ accountId, chat, lines: [{ role: 'client', text: 'Hi' }] }], ...more });
+  };
+  await report('a', 'Ann', 'morning');
+  await report('b', 'Bob', 'after a restart');
+  await report('a', 'Ann', 'evening', { daily: true });
+  let view = await w.call('get');
+  const call = [{ text: 'Call', done: false }];
+  assert.deepEqual(view.reports.map((r) => r.chats.map((c) => [c.chat, c.summary, c.tasks])), [[['Ann', 'evening', call], ['Bob', 'after a restart', call]]]);
+  assert.equal(view.daily.last, view.reports[0].day);
+  w.at += 48 * 60 * 60 * 1000;
+  await report('a', 'Ann', 'later');
+  w.start();
+  assert.equal((await w.call('get')).reports.length, 2);
+  assert.equal((await w.call('change', 'daily', { on: true, at: '99:99' })).daily.at, '18:00');
+  w.agent.forgetAccount('a');
+  view = await w.call('get');
+  assert.deepEqual(view.reports.map((r) => r.chats.map((c) => c.chat)), [['Bob']]);
+  assert.deepEqual((await w.call('change', 'remove-report', view.reports[0].day)).reports, []);
+});

@@ -12,7 +12,13 @@
     telegram: ['unknown'],
     messenger: ['unknown'],
     teams: ['unknown'],
+    gmail: ['unknown'],
+    outlook: ['unknown'],
+    linkedin: ['unknown'],
   };
+  // InboxHub can't send in these, so the agent only writes drafts to copy.
+  const DRAFT_ONLY = ['gmail', 'outlook', 'linkedin'];
+  const MAIL = ['gmail', 'outlook'];
   const KINDS = ['direct', 'group', 'channel', 'unknown'];
   const MAX_NAMES = 100;
   const MAX_NAME = 200;
@@ -22,6 +28,8 @@
   const MAX_TURNS = 20;
   const MAX_TURN = 2000;
   const MAX_ANSWER = 2000;
+  const MAX_AGENT_NAME = 60;
+  const MAX_CLOSING = 300;
 
   const cut = (text, max) => (text.length > max ? text.slice(0, max).replace(/[\ud800-\udbff]$/, '') : text).toWellFormed();
   const cleanText = (v, max) => cut(typeof v === 'string' ? v.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '').trim() : '', max).trim();
@@ -89,6 +97,26 @@
   // On one line: a line break could send half an answer in some chats.
   const cleanAnswer = (v) => cleanText(cleanText(v, MAX_ANSWER * 2).replace(/\s*\n\s*/g, ' ').replace(/^"([^"]*)"$/, '$1'), MAX_ANSWER);
 
+  // A mail keeps its lines: it is copied, not typed into a chat.
+  const cleanMail = (v) => cleanText(v, MAX_ANSWER * 2);
+
+  // The agent's name before an answer and the closing after it, if they are wanted.
+  const closingFor = (closing, mail) => (mail ? closing : closing.replace(/\s*\n\s*/g, ' '));
+  function unsigned(text, { name = '', showName = false, closing = '' }) {
+    let t = text;
+    if (showName && name && t.startsWith(`${name}:`)) t = t.slice(name.length + 1).trimStart();
+    for (const end of [closing, closingFor(closing, false)]) {
+      if (end && t.endsWith(end)) t = t.slice(0, -end.length).replace(/[\s\u2014]+$/, '');
+    }
+    return t;
+  }
+  function signed(text, { name = '', showName = false, closing = '' }, { mail = false } = {}) {
+    const plain = unsigned(text, { name, showName, closing }); // it may have copied them from its earlier answers
+    const before = showName && name ? `${name}: ` : '';
+    const after = closing ? `${mail ? '\n\n' : ' \u2014 '}${closingFor(closing, mail)}` : '';
+    return plain ? `${before}${plain}${after}` : '';
+  }
+
   // { ask, answer } from a corrected answer, or { rule }.
   function cleanLesson(v) {
     const l = v && typeof v === 'object' ? v : {};
@@ -99,7 +127,7 @@
     return ask && answer ? { ask, answer } : null;
   }
 
-  const api = { MODES, KINDS_OF, MAX_INFO, MAX_LESSONS, MAX_LESSON, cleanText, cleanRules, decide, cleanTurns, turnsOf, cleanAnswer, cleanLesson, plainName };
+  const api = { MODES, KINDS_OF, DRAFT_ONLY, MAIL, MAX_AGENT_NAME, MAX_CLOSING, cleanMail, signed, unsigned, MAX_INFO, MAX_LESSONS, MAX_LESSON, cleanText, cleanRules, decide, cleanTurns, turnsOf, cleanAnswer, cleanLesson, plainName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.AGENT = api;
 })();

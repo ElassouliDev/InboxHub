@@ -36,11 +36,12 @@ function examplesText(examples, room) {
 
 // Stays the same until the owner teaches the agent something, so it can be cached.
 // room: characters for the examples; small for models on this computer.
-function systemText({ info = '', lessons = [], examples = [], savedReplies = [] }, { room = 24000 } = {}) {
+function systemText({ name = '', info = '', lessons = [], examples = [], savedReplies = [] }, { room = 24000 } = {}) {
   const rules = lessons.filter((l) => l.rule).map((l) => `- ${l.rule}`).join('\n');
   const answers = lessons.filter((l) => l.ask).map((l) => `<example>\nClient: ${l.ask}\nOwner: ${l.answer}\n</example>`).join('\n');
   const replies = fitting(savedReplies.map((r) => `- ${r.title}: ${r.text.replace(/\s*\n\s*/g, ' ')}`), room / 3).join('\n');
   return RULES
+    + section('Your name', name && `You are ${name}, who answers for the owner. Say so only when a client asks who is writing. Don't put the name or a closing line in your answer: they are added for you.`)
     + section('About the business', info)
     + section('The owner\u2019s rules', rules)
     + section('Answers the owner corrected: follow these first', answers)
@@ -50,7 +51,8 @@ function systemText({ info = '', lessons = [], examples = [], savedReplies = [] 
 
 // What changes with every message.
 function nowText({ kind = '', now = new Date() } = {}) {
-  const where = { group: ' This is a group chat: several people may write in it.', channel: ' This is a channel: several people may write in it.' }[kind] || '';
+  const where = { group: ' This is a group chat: several people may write in it.', channel: ' This is a channel: several people may write in it.',
+    mail: ' This is an email. You see only who sent it, its subject and its beginning. Write a complete, short email in plain text; here you may use several lines. Leave newsletters, receipts and automatic messages to the owner, and anything the beginning is too short for.' }[kind] || '';
   return `It is ${now.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} where the owner is.${where}`;
 }
 

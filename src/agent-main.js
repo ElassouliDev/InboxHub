@@ -14,9 +14,9 @@ const { systemText, nowText } = require('./agent-prompt');
 const { readChat, namesIn, exchangesOf, recentOf, MAX_FILE } = require('./agent-learn');
 const REPORT = require('./agent-report');
 const { askSystem, askMaterial } = require('./agent-ask');
-const { MAX_INFO, MAX_LESSONS, cleanText, cleanRules, cleanTurns, cleanAnswer, cleanLesson } = require('./agent-rules');
+const { AI_SERVICES, isAiService } = require('./agent-services');
+const { MAX_INFO, MAX_LESSONS, MAX_AGENT_NAME, MAX_CLOSING, cleanText, cleanRules, cleanTurns, cleanAnswer, cleanMail, cleanLesson, signed, unsigned } = require('./agent-rules');
 
-const SERVICES = ['claude', 'openai', 'other'];
 const MAX_EXAMPLES = 20;
 const HOUR = 60 * 60 * 1000;
 const MAX_PER_HOUR = 120; // requests: a flood of messages can't run up a bill
@@ -36,17 +36,22 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     const isPair = (p) => isObject(p) && typeof p.client === 'string' && typeof p.me === 'string';
     const isLine = (l) => isObject(l) && typeof l.text === 'string';
     return {
-      service: SERVICES.includes(v.service) ? v.service : '',
+      service: isAiService(v.service) ? v.service : '',
       address: v.service === 'other' ? cleanAddress(v.address) : '',
       key: typeof v.key === 'string' ? v.key : '',
       model: cleanText(v.model, 200),
       models: list(v.models, (m) => cleanText(m, 200), 500),
       info: cleanText(v.info, MAX_INFO),
+      name: cleanText(v.name, MAX_AGENT_NAME).replace(/\s+/g, ' '),
+      showName: v.showName === true,
+      closing: cleanText(v.closing, MAX_CLOSING),
       accounts: Object.fromEntries(Object.entries(isObject(v.accounts) ? v.accounts : {}).map(([id, rules]) => [id, cleanRules(rules)])),
       lessons: list(v.lessons, (l) => cleanLesson(l) && withId(cleanLesson(l), l.id), MAX_LESSONS),
       examples: list(v.examples, (e) => isObject(e) && Array.isArray(e.pairs)
         && withId({ name: cleanText(e.name, 200), pairs: e.pairs.filter(isPair), recent: list(e.recent, (l) => isLine(l) && l, 100) }, e.id), MAX_EXAMPLES),
       tasks: list(v.tasks, REPORT.cleanTask, Infinity),
+      reports: list(v.reports, REPORT.cleanReport, Infinity),
+      daily: { on: Boolean(v.daily && v.daily.on === true), at: v.daily && REPORT.isTime(v.daily.at) ? v.daily.at : '18:00', last: v.daily && typeof v.daily.last === 'string' ? v.daily.last.slice(0, 10) : '' },
     };
   }
 
@@ -59,10 +64,15 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     models: data.models,
     ready: Boolean(data.service && data.model),
     info: data.info,
+    name: data.name,
+    showName: data.showName,
+    closing: data.closing,
     accounts: data.accounts,
     lessons: data.lessons,
     examples: data.examples.map(({ id, name, pairs }) => ({ id, name, count: pairs.length })),
     tasks: data.tasks,
+    reports: data.reports,
+    daily: data.daily,
   });
 
   // Saved first: what couldn't be saved isn't shown as if it were.
@@ -84,14 +94,14 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
   }
 
   async function connect({ service, address, key }) {
-    if (!SERVICES.includes(service)) return { error: 'service' };
+    if (!isAiService(service)) return { error: 'service' };
     const where = service === 'other' ? cleanAddress(address) : '';
     if (service === 'other' && !where) return { error: 'address' };
     // A saved key only ever goes to the service it was entered for.
     const typed = typeof key === 'string' ? key.trim() : '';
     const same = service === data.service && where === data.address;
     const use = typed || (same ? await readKey() : '');
-    if (!use && service !== 'other') return { error: 'no-key' };
+    if (!use && !AI_SERVICES[service].local) return { error: 'no-key' };
     if (/[^\x21-\x7e]/.test(use)) return { error: 'key' };
     let models;
     try {
@@ -117,7 +127,7 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     asked = asked.filter((at) => now() - at < HOUR);
     if (asked.length >= MAX_PER_HOUR) return { error: 'limit' };
     const key = await readKey();
-    if (!key && data.service !== 'other') return { error: 'no-key' };
+    if (!key && !AI_SERVICES[data.service].local) return { error: 'no-key' };
     asked.push(now());
     try {
       return { text: await ai.write({ service: data.service, address: data.address, key }, { model: data.model, system, now: today, turns }) };
@@ -127,27 +137,32 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     }
   }
 
-  async function write({ kind, turns }) {
-    const conversation = cleanTurns(turns);
+  // sign: with the agent's name and closing, as the owner wants them.
+  async function write({ kind, turns }, { sign = false } = {}) {
+    const conversation = cleanTurns(turns).map((t) => (t.role === 'me' ? { ...t, text: unsigned(t.text, data) || t.text } : t));
     if (!conversation.length) return { error: 'nothing' };
     const { text, error } = await askService({
-      system: systemText({ ...data, savedReplies: savedReplies() }, { room: onThisComputer() ? 6000 : 24000 }),
+      system: systemText({ ...data, savedReplies: savedReplies() }, { room: room(6000, 24000, 24000) }),
       now: nowText({ kind, now: new Date(now()) }),
       turns: conversation,
     });
     if (error) return { error };
     if (text.includes(HAND_OVER)) return { handOver: true };
-    const answer = cleanAnswer(text);
+    const mail = kind === 'mail';
+    const plain = mail ? cleanMail(text) : cleanAnswer(text);
+    const answer = sign ? signed(plain, data, { mail }) : plain;
     return answer ? { text: answer } : { error: 'cut' };
   }
-  const onThisComputer = () => data.service === 'other'; // often a small model, with little room
+  // Characters that fit: models on this computer are often small, and only the
+  // big services are sure to have a lot of room.
+  const room = (small, middle, large) => (AI_SERVICES[data.service]?.local ? small : ['claude', 'openai', 'gemini'].includes(data.service) ? large : middle);
 
   // ---------- the client report ----------
   const chatsToRead = (chats) => (Array.isArray(chats) ? chats : [])
     .filter((c) => isObject(c) && isAccount(c.accountId) && Array.isArray(c.lines) && ['draft', 'auto'].includes((data.accounts[c.accountId] || {}).mode))
     .map((c) => ({ accountId: c.accountId, account: c.account, chat: cleanText(c.chat, 200), lines: c.lines.filter((l) => isObject(l)) }));
 
-  async function report({ chats, imported, language }) {
+  async function report({ chats, imported, language, daily }) {
     const tasksOf = (accountId, chat) => data.tasks.filter((t) => t.accountId === accountId && t.chat === chat);
     const wanted = [
       ...chatsToRead(chats),
@@ -157,7 +172,7 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
       open: tasksOf(c.accountId, c.chat).filter((t) => !t.done),
       done: tasksOf(c.accountId, c.chat).filter((t) => t.done).slice(-15).map((t) => t.text),
     }));
-    const { text: input, used } = REPORT.reportInput(wanted, onThisComputer() ? 12000 : 200000);
+    const { text: input, used } = REPORT.reportInput(wanted, room(12000, 80000, 200000));
     if (!used.length) return { error: 'nothing' };
     const { text, error } = await askService({
       system: REPORT.RULES,
@@ -172,7 +187,11 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     const added = found.flatMap((c) => c.tasks.filter((t) => !tasksOf(c.accountId, c.chat).some((old) => old.text === t))
       .map((t) => ({ id: newId(), accountId: c.accountId, chat: c.chat, text: t, at: now(), done: false })))
       .filter((t) => !t.accountId || isAccount(t.accountId)); // removed meanwhile
-    change({ tasks: REPORT.keepTasks([...data.tasks.map((t) => (finished.has(t.id) ? { ...t, done: true } : t)), ...added]) });
+    const tasks = REPORT.keepTasks([...data.tasks.map((t) => (finished.has(t.id) ? { ...t, done: true } : t)), ...added]);
+    const today = found.filter((c) => !c.accountId || isAccount(c.accountId)).map(({ accountId, chat, summary }) => ({
+      accountId, chat, summary, tasks: tasks.filter((t) => t.accountId === accountId && t.chat === chat && (!t.done || finished.has(t.id))),
+    }));
+    change({ tasks, reports: REPORT.keepReport(data.reports, { at: now(), chats: today }), ...(daily === true ? { daily: { ...data.daily, last: REPORT.dayOf(now()) } } : {}) });
     return { at: now(), chats: found.map(({ accountId, chat, summary }) => ({ accountId, chat, summary })), left: wanted.length - used.length };
   }
 
@@ -182,7 +201,7 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     const conversation = cleanTurns(turns);
     if (!conversation.length) return { error: 'nothing' };
     const ids = new Set(Array.isArray(tasks) ? tasks : []);
-    const material = askMaterial(chatsToRead(chats), data.tasks.filter((t) => ids.has(t.id)), onThisComputer() ? 12000 : 200000);
+    const material = askMaterial(chatsToRead(chats), data.tasks.filter((t) => ids.has(t.id)), room(12000, 80000, 200000));
     const [first, ...rest] = conversation;
     const { text, error } = await askService({
       system: askSystem(data),
@@ -193,6 +212,21 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     if (text.includes(HAND_OVER)) return { error: 'refused' };
     const answer = cleanText(text, 20000);
     return answer ? { text: answer } : { error: 'cut' };
+  }
+
+  // To give a report to somebody.
+  async function saveReport(text) {
+    const { canceled, filePath } = await dialog.showSaveDialog(getWindow(), {
+      defaultPath: `${tr('Client report')} ${REPORT.dayOf(now())}.txt`,
+      filters: [{ name: tr('Text file'), extensions: ['txt'] }],
+    });
+    if (canceled || !filePath) return { canceled: true };
+    try {
+      fs.writeFileSync(filePath, `\ufeff${cleanText(text, 1e6)}\n`); // the mark helps Notepad and Excel read Arabic
+      return { saved: true };
+    } catch {
+      return { error: 'save' };
+    }
   }
 
   async function chooseChat() {
@@ -221,6 +255,7 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
   const CHANGES = {
     model: (v) => (data.models.includes(v) ? change({ model: v }) : view()),
     info: (v) => change({ info: v }),
+    signature: ({ name, showName, closing }) => change({ name, showName, closing }),
     account: ({ id, rules }) => (isAccount(id) ? change({ accounts: { ...data.accounts, [id]: rules } }) : view()),
     'add-lesson': (v) => {
       const lesson = cleanLesson(v);
@@ -242,6 +277,8 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     },
     'remove-chat': (id) => change({ examples: data.examples.filter((e) => e.id !== id) }),
     'task-done': ({ id, done }) => change({ tasks: data.tasks.map((t) => (t.id === id ? { ...t, done: done === true } : t)) }),
+    daily: ({ on, at }) => change({ daily: { ...data.daily, on, at } }),
+    'remove-report': (day) => change({ reports: data.reports.filter((r) => r.day !== day) }),
     'clear-done': () => change({ tasks: data.tasks.filter((t) => !t.done) }),
     disconnect: () => {
       sessionKey = '';
@@ -260,19 +297,21 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
   handle('agent:change', (what, value) => (Object.hasOwn(CHANGES, what) ? CHANGES[what](value) : view()));
   handle('agent:choose-chat', chooseChat);
   handle('agent:report', (v) => report(v || {}));
+  handle('agent:save-report', saveReport);
   handle('agent:ask', (v) => askAi(v || {}));
   handle('agent:try', (v) => write(v || {}));
   // For a client. The account's rules are looked at here too.
   handle('agent:answer', (v) => {
     const { accountId } = v || {};
-    return isAccount(accountId) && Object.hasOwn(data.accounts, accountId) && data.accounts[accountId].mode !== 'off' ? write(v) : { error: 'off' };
+    return isAccount(accountId) && Object.hasOwn(data.accounts, accountId) && data.accounts[accountId].mode !== 'off' ? write(v, { sign: true }) : { error: 'off' };
   });
 
   return {
     forgetAccount: (id) => {
       const { [id]: gone, ...accounts } = data.accounts;
       const tasks = data.tasks.filter((t) => t.accountId !== id);
-      if (gone || tasks.length < data.tasks.length) change({ accounts, tasks });
+      const reports = data.reports.map((r) => ({ ...r, chats: r.chats.filter((c) => c.accountId !== id) })).filter((r) => r.chats.length);
+      if (gone || tasks.length < data.tasks.length || JSON.stringify(reports) !== JSON.stringify(data.reports)) change({ accounts, tasks, reports });
     },
     // With "Forgot the PIN": everything goes, also the key.
     forgetAll: () => {

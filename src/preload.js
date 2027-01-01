@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('api', {
   chooseAgentChat: () => ipcRenderer.invoke('agent:choose-chat'),
   tryAgent: (question) => ipcRenderer.invoke('agent:try', question),
   agentAnswer: (question) => ipcRenderer.invoke('agent:answer', question),
+  saveAgentReport: (text) => ipcRenderer.invoke('agent:save-report', text),
   askAgent: (question) => ipcRenderer.invoke('agent:ask', question),
   agentReport: (chats) => ipcRenderer.invoke('agent:report', chats),
   on: (channel, fn) => {

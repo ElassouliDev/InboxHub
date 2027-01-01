@@ -12,7 +12,15 @@ test('the AI agent drafts, sends and reports as it was told to', { timeout: 1200
   const r = JSON.parse(line.slice('RESULT '.length));
   assert.equal(r.error, undefined);
 
-  assert.equal(r.accountsListed, 2); // not the mail
+  assert.equal(r.accountsListed, 3);
+  assert.deepEqual(r.searched, ['Google Gemini']);
+  assert.ok(r.services > 20);
+  assert.equal(r.picked, 'other');
+  assert.match(r.mail, /Suggest a reply/); // asked for, not written for every mail
+  assert.match(r.mailDraft, /Re: Offer[^]*Copy text/);
+  assert.doesNotMatch(r.mailDraft, /\nSend\n/);
+  assert.equal(r.days, 2);
+  assert.match(r.ofDay, /About Ann[^]*\u2022 Send <b>Ann<\/b> the offer/);
   assert.equal(r.connected, 'test-model');
   assert.equal(r.tried, 'Re: How much?');
   assert.equal(r.askedFirst, 'offtrue'); // automatic only after a yes

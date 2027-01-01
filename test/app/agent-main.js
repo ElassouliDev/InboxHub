@@ -90,6 +90,8 @@ async function run() {
   const shot = async (name) => {
     if (!process.env.AGENT_SHOTS) return;
     win.moveTop();
+    await Promise.race([ui(`new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(0))))`), sleep(1000)]); // what was just changed is drawn
+    await sleep(300);
     const picture = await Promise.race([win.webContents.capturePage(), sleep(4000)]);
     if (picture) fs.writeFileSync(path.join(process.env.AGENT_SHOTS, `${name}.png`), picture.toPNG());
   };
@@ -101,7 +103,17 @@ async function run() {
   r.accountsListed = await ui(`${section}.querySelectorAll('.agent-account').length`);
 
   // Connect.
-  await ui(`(() => { const s = ${section}.querySelector('select'); s.value = 'other'; s.dispatchEvent(new Event('change')); ${section}.querySelector('input[type="text"]').value = 'http://127.0.0.1:${service.address().port}/v1'; })()`);
+  // Typing finds a service in the list.
+  const type = (text, key = '') => ui(`(() => { const i = document.querySelector('#agent-service input'); i.focus(); i.value = '${text}'; i.dispatchEvent(new Event('input')); if ('${key}') i.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true, cancelable: true })); })()`);
+  const listed = () => ui(`[...document.querySelectorAll('#agent-service [role="option"]')].map((o) => o.textContent)`);
+  await type('gem');
+  r.searched = await listed();
+  await type('');
+  r.services = (await listed()).length;
+  await shot('services');
+  await type('another', 'Enter');
+  r.picked = await ui(`document.getElementById('agent-service').value`);
+  await ui(`(() => { ${section}.querySelector('input[type="text"]').value = 'http://127.0.0.1:${service.address().port}/v1'; })()`);
   await click('Connect');
   r.connected = await until('the connection', () => ui('agentView.ready && agentView.model'));
 
@@ -169,12 +181,26 @@ async function run() {
   await sleep(1500);
   r.leftToMe = (await sent('tg')).length;
 
+  // Mail: nothing is written until you ask, and then only to copy.
+  const mail = ACCOUNTS.find((a) => a.service === 'gmail').id;
+  await ui(`window.api.changeAgent('account', { id: '${mail}', rules: { mode: 'draft' } })`);
+  await say(mail, 'Eve', 'Offer', '');
+  r.mail = await until('the mail', () => note('Offer'));
+  await press('Offer', 'Suggest a reply');
+  r.mailDraft = await until('the mail\'s draft', async () => { const n = await note('Offer'); return n.includes('Re:') && n; });
+  await shot('mail');
+
   // The report.
   await ui(`document.getElementById('agent-report-btn').click(); document.getElementById('report-make').click()`);
   await until('the report', () => ui(`!document.getElementById('report-make').disabled && document.querySelectorAll('#report-body .report-tasks li').length`));
   r.report = await ui(`document.getElementById('report-body').innerText`);
   r.reportMarkup = await ui(`document.querySelectorAll('#report-body b').length`);
   const material = requests.at(-1).messages.at(-1).content;
+  r.days = await ui(`document.getElementById('report-day').options.length`);
+  await ui(`(() => { const s = document.getElementById('report-day'); s.selectedIndex = 1; s.dispatchEvent(new Event('change')); })()`);
+  r.ofDay = await ui(`document.getElementById('report-body').innerText`);
+  await shot('day');
+  await ui(`(() => { const s = document.getElementById('report-day'); s.selectedIndex = 0; s.dispatchEvent(new Event('change')); })()`);
   r.reportReads = { ann: material.includes('Re: Hello + Price?'), group: material.includes('dinner') };
   await shot('report');
   await ui(`document.querySelector('.report-tasks input').click()`);

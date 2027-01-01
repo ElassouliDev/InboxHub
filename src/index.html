@@ -178,11 +178,17 @@
       <h3 id="report-title">Client report</h3>
       <button type="button" id="report-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
     </header>
-    <p class="set-hint">From the messages in your Inbox since InboxHub started, in the chats you chose for the AI agent. Answers you wrote inside a chat itself aren't seen, so check the tasks. The messages are sent to your AI service; the tasks are saved on this computer.</p>
+    <p class="set-hint">From the messages in your Inbox since InboxHub started, in the chats you chose for the AI agent. Answers you wrote inside a chat itself aren't seen, so check the tasks. The messages are sent to your AI service. The tasks and the report of each day are saved on this computer. The daily report is made only while InboxHub is running.</p>
     <div class="report-bar">
       <button type="button" id="report-make" class="set-btn primary"></button>
       <label id="report-imported-line"><input type="checkbox" id="report-imported" /> <span>Include imported chats</span></label>
       <button type="button" id="report-copy" class="set-btn">Copy report</button>
+      <button type="button" id="report-save" class="set-btn">Save as a file…</button>
+    </div>
+    <div class="report-bar">
+      <label id="report-day-line"><span>Report of</span> <select id="report-day"></select></label>
+      <label><input type="checkbox" id="report-daily" /> <span>Make one every day at</span></label>
+      <input type="time" id="report-daily-at" aria-label="Time of the daily report" required />
     </div>
     <p id="report-status" role="status"></p>
     <div id="report-body" tabindex="-1"></div>
@@ -257,7 +263,7 @@
           <li>In <b>Settings → AI agent</b>, connect an AI service with your own key, then choose the accounts and chats where the agent answers your clients. The messages it answers are sent to that service.</li>
           <li><b>Draft</b> leaves each answer in the Inbox for you to send. <b>Automatic</b> sends it without asking. The agent leaves a message to you when it doesn't know the answer.</li>
           <li><b>Teach it:</b> write about your business, give it chats you exported, or try it out in a chat and correct its answers.</li>
-          <li><b>Client report:</b> in the Inbox, see what your chats are about and which tasks are still open.</li>
+          <li><b>Client report:</b> in the Inbox, see what your chats are about and which tasks are still open, look back at earlier days, or have a report made every day.</li>
           <li><b>Ask AI:</b> in the Inbox, chat with the AI about your clients and tasks, such as “Which clients are waiting for me?”. Only you see its answers.</li>
         </ul>
       </section>
@@ -356,6 +362,8 @@
   <script src="privacy.js"></script>
   <script src="inbox-book.js"></script>
   <script src="agent-rules.js"></script>
+  <script src="agent-services.js"></script>
+  <script src="search-picker.js"></script>
   <script src="agent.js"></script>
   <script src="inbox.js"></script>
   <script src="find.js"></script>

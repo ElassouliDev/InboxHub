@@ -1,10 +1,14 @@
 // The client report, opened from the Inbox: the open tasks the agent found in
 // your clients' chats, and after making a new report, what each chat is about.
-// The summaries are kept until InboxHub quits; the tasks by agent-main.js.
+// The tasks and one report for each day are kept by agent-main.js.
 const reportDlg = document.getElementById('report-dlg');
 const reportBody = document.getElementById('report-body');
 const reportStatus = document.getElementById('report-status');
 const reportMake = document.getElementById('report-make');
+const reportDay = document.getElementById('report-day');
+const reportDaily = document.getElementById('report-daily');
+const reportDailyAt = document.getElementById('report-daily-at');
+const REPORT_RETRY_MS = 15 * 60 * 1000;
 const reportImported = document.getElementById('report-imported');
 let lastReport = null; // { at, chats: [{ accountId, chat, summary }], left }
 let reportBusy = false;
@@ -25,8 +29,13 @@ function reportChats() {
   return [...chats.values()].reverse();
 }
 
+// An earlier day's report, as it was then; '' is now.
+const reportOfDay = () => agentView.reports.find((r) => r.day === reportDay.value);
+
 // Tasks and summaries together, by chat: those with something to do first.
 function reportGroups() {
+  const past = reportOfDay();
+  if (past) return past.chats.filter((c) => reportShows(c.accountId));
   const groups = new Map();
   const group = ({ accountId, chat }) => {
     const key = `${accountId}\n${chat}`;
@@ -46,10 +55,21 @@ function renderReport() {
   reportMake.textContent = reportBusy ? tr('Reading the chats\u2026') : tr('Make a new report');
   reportMake.disabled = reportBusy || !agentView.ready;
   document.getElementById('report-imported-line').hidden = !agentView.examples.length;
+  const days = agentView.reports.filter((r) => r.chats.some((c) => reportShows(c.accountId))).map((r) => r.day).reverse();
+  const shown = days.includes(reportDay.value) ? reportDay.value : '';
+  const dayName = (day) => new Date(`${day}T12:00`).toLocaleDateString(I18N.locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  reportDay.replaceChildren(new Option(tr('Now'), ''), ...days.map((day) => new Option(dayName(day), day)));
+  reportDay.value = shown;
+  document.getElementById('report-day-line').hidden = !days.length;
+  reportDaily.checked = agentView.daily.on;
+  reportDailyAt.disabled = !agentView.daily.on;
+  if (document.activeElement !== reportDailyAt) reportDailyAt.value = agentView.daily.at;
+  const past = Boolean(reportOfDay());
   const focused = reportBody.contains(document.activeElement) && document.activeElement.id;
   const groups = reportGroups();
-  document.getElementById('report-copy').disabled = !groups.length;
-  const nodes = groups.map(({ accountId, chat, summary, tasks }) => {
+  document.getElementById('report-copy').disabled = document.getElementById('report-save').disabled = !groups.length;
+  const nodes = groups.map((group) => {
+    const { accountId, chat, summary, tasks } = group;
     const box = make('section', 'report-chat');
     const name = make('h4', '', chat);
     name.dir = 'auto';
@@ -62,6 +82,13 @@ function renderReport() {
     const list = make('ul', 'report-tasks');
     [...tasks].sort((a, b) => a.done - b.done || a.at - b.at).forEach((t) => {
       const li = make('li');
+      if (past) {
+        const text = make('p', '', `${t.done ? '\u2713' : '\u2022'} ${t.text}`);
+        text.dir = 'auto';
+        li.append(text);
+        list.append(li);
+        return;
+      }
       const line = make('label', t.done ? 'done' : '');
       const check = make('input');
       check.type = 'checkbox';
@@ -76,10 +103,20 @@ function renderReport() {
     });
     if (tasks.length) box.append(list);
     else if (summary) box.append(make('p', 'set-hint', tr('Nothing left to do.')));
+    // One client's part, without the others: for when it goes to that client.
+    const copy = make('button', 'link-btn', tr('Copy this chat\u2019s part'));
+    copy.type = 'button';
+    copy.onclick = () => copyReport([group]);
+    box.append(copy);
     return box;
   });
   if (!nodes.length) nodes.push(make('p', 'set-hint', tr('No report yet.')));
-  if (agentView.tasks.some((t) => t.done)) {
+  if (past) {
+    const remove = make('button', 'link-btn', tr('Delete this day\u2019s report'));
+    remove.type = 'button';
+    remove.onclick = () => window.api.changeAgent('remove-report', reportDay.value);
+    nodes.push(remove);
+  } else if (agentView.tasks.some((t) => t.done)) {
     const clear = make('button', 'link-btn', tr('Remove finished tasks'));
     clear.type = 'button';
     clear.onclick = () => window.api.changeAgent('clear-done');
@@ -89,17 +126,39 @@ function renderReport() {
   if (focused) (document.getElementById(focused) || reportBody).focus({ preventScroll: true });
 }
 
+async function askForReport(what) {
+  reportBusy = true;
+  renderReport();
+  const r = await window.api.agentReport({ chats: reportChats(), language: I18N.language, ...what }).catch(() => ({ error: 'service' }));
+  reportBusy = false;
+  if (!r.error) lastReport = r;
+  return r;
+}
+
+// ---------- every day by itself ----------
+let reportTriedAt = 0;
+async function dailyReport() {
+  const { on, at, last } = agentView.daily;
+  const now = new Date();
+  const two = (n) => String(n).padStart(2, '0');
+  const today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  if (!on || !agentView.ready || reportBusy || last === today || `${two(now.getHours())}:${two(now.getMinutes())}` < at) return;
+  // After a failure, or with no messages yet, it waits a while.
+  if (Date.now() - reportTriedAt < REPORT_RETRY_MS) return;
+  reportTriedAt = Date.now();
+  await askForReport({ daily: true });
+  renderReport();
+}
+setInterval(dailyReport, 60 * 1000);
+
 async function makeReport() {
   if (reportBusy) return;
-  reportBusy = true;
   reportStatus.textContent = '';
-  renderReport();
-  const r = await window.api.agentReport({ chats: reportChats(), imported: reportImported.checked && agentView.examples.length > 0, language: I18N.language }).catch(() => ({ error: 'service' }));
-  reportBusy = false;
+  reportDay.value = '';
+  const r = await askForReport({ imported: reportImported.checked && agentView.examples.length > 0 });
   if (r.error) {
     reportStatus.textContent = r.error === 'nothing' ? tr('No messages have arrived yet in the chats you chose for the AI agent.') : agentFailed(r.error);
   } else {
-    lastReport = r;
     const open = agentView.tasks.filter((t) => !t.done && reportShows(t.accountId)).length;
     reportStatus.textContent = [
       open ? trn(open, '{n} open task', '{n} open tasks') : tr('Nothing left to do.'),
@@ -109,11 +168,12 @@ async function makeReport() {
   renderReport();
 }
 
-function copyReport() {
-  const text = reportGroups().map(({ accountId, chat, summary, tasks }) => [
+const reportText = (groups) => groups.map(({ accountId, chat, summary, tasks }) => [
     `${chat} (${reportAccount(accountId)})`, summary, ...tasks.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.text}`),
   ].filter(Boolean).join('\n')).join('\n\n');
-  window.api.copyText(text);
+
+function copyReport(groups) {
+  window.api.copyText(reportText(groups));
   reportStatus.textContent = tr('Copied.');
 }
 
@@ -123,6 +183,17 @@ document.getElementById('agent-report-btn').onclick = () => {
   renderReport();
 };
 reportMake.onclick = makeReport;
-document.getElementById('report-copy').onclick = copyReport;
+document.getElementById('report-copy').onclick = () => copyReport(reportGroups());
+document.getElementById('report-save').onclick = async () => {
+  const r = await window.api.saveAgentReport(reportText(reportGroups())).catch(() => ({ error: 'save' }));
+  if (!r.canceled) reportStatus.textContent = r.error ? tr('It couldn\u2019t be saved.') : tr('Saved.');
+};
+reportDay.onchange = () => { reportStatus.textContent = ''; renderReport(); };
+const saveDaily = () => {
+  reportTriedAt = 0;
+  window.api.changeAgent('daily', { on: reportDaily.checked, at: reportDailyAt.value || agentView.daily.at }).catch(renderReport);
+};
+reportDaily.onchange = saveDaily;
+reportDailyAt.onchange = saveDaily;
 document.getElementById('report-close').onclick = () => reportDlg.close();
 reportDlg.addEventListener('click', (e) => { if (e.target === reportDlg) reportDlg.close(); });

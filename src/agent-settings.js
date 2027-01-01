@@ -41,11 +41,14 @@ Settings.addSection({
       });
     };
 
-    body.append(el('p', 'set-intro', tr('The agent writes answers to your clients in WhatsApp, Telegram, Messenger, Slack, Teams and Discord. You choose the accounts and chats, and whether it sends the answers or leaves them in the Inbox for you to send.')));
+    body.append(el('p', 'set-intro', tr('The agent writes answers to your clients in WhatsApp, Telegram, Messenger, Slack, Teams and Discord, and drafts for mail and LinkedIn. You choose the accounts and chats, and whether it sends the answers or leaves them in the Inbox for you to send.')));
 
     // ---------- the AI service ----------
     const service = part(tr('AI service'), tr('You need your own key from the service, which charges you for what the agent uses. The messages it answers, and what you teach it, are sent to that service.'));
-    const which = picker([['claude', 'Claude'], ['openai', 'OpenAI'], ['other', tr('Another service, or one on this computer')]]);
+    const which = searchPicker({ label: tr('Service'), none: tr('Nothing found. Choose \u201cAnother service\u201d to enter its address.') });
+    which.id = 'agent-service';
+    which.setOptions(Object.entries(AI_SERVICES).map(([id, s]) => [id, id === 'other' ? tr('Another service (enter its address)') : s.local ? tr('{name} (on this computer)', { name: s.label }) : s.label]));
+    which.value = 'claude';
     const address = el('input');
     address.type = 'text';
     address.dir = 'ltr';
@@ -56,11 +59,12 @@ Settings.addSection({
     key.autocomplete = 'off';
     const addressField = field(tr('Address (for services that work like OpenAI, such as Ollama)'), address);
     const connected = status();
-    const model = picker([]);
+    const model = searchPicker({ label: tr('Model'), none: tr('No model found.') });
+    model.id = 'agent-model';
     const modelField = field(tr('Model'), model);
     const showService = () => {
       addressField.hidden = which.value !== 'other';
-      key.placeholder = agentView.hasKey && which.value === agentView.service ? tr('Saved. Type a new key to change it.') : which.value === 'other' ? tr('Leave empty if it needs none') : '';
+      key.placeholder = agentView.hasKey && which.value === agentView.service ? tr('Saved. Type a new key to change it.') : AI_SERVICES[which.value].local ? tr('Leave empty if it needs none') : '';
     };
     which.onchange = showService;
     const connect = action(tr('Connect'), async () => {
@@ -90,7 +94,8 @@ Settings.addSection({
       if (agentView.service) which.value = agentView.service;
       address.value = agentView.address || '';
       address.dataset.saved = address.value;
-      model.replaceChildren(...(agentView.model ? [] : [new Option(tr('Choose a model'), '')]), ...agentView.models.map((m) => new Option(m, m)));
+      model.setOptions(agentView.models.map((m) => [m, m]));
+      model.input.placeholder = tr('Choose a model');
       model.value = agentView.model || '';
       modelField.hidden = disconnect.hidden = !agentView.service;
       showService();
@@ -107,7 +112,8 @@ Settings.addSection({
       const rules = agentRules(acc.id);
       const save = (next) => change('account', { id: acc.id, rules: { ...agentRules(acc.id), ...next } });
       const box = el('div', 'agent-account');
-      const mode = picker([['off', tr('Off')], ['draft', tr('Draft')], ['auto', tr('Automatic')]]);
+      const draftsOnly = AGENT.DRAFT_ONLY.includes(acc.service);
+      const mode = picker([['off', tr('Off')], ['draft', tr('Draft')], ...(draftsOnly ? [] : [['auto', tr('Automatic')]])]);
       mode.id = `agent-mode-${acc.id}`;
       mode.value = rules.mode;
       mode.onchange = async () => {
@@ -134,11 +140,12 @@ Settings.addSection({
           const now = agentRules(acc.id).kinds.filter((k) => k !== kind);
           save({ kinds: check.checked ? [...now, kind] : now });
         };
-        line.append(check, el('span', '', kinds.length === 1 ? tr('All chats, also groups') : KIND_LABELS[kind]));
+        line.append(check, el('span', '', draftsOnly ? tr('Write a draft for every message') : kinds.length === 1 ? tr('All chats, also groups') : KIND_LABELS[kind]));
         choices.append(line);
       });
       box.append(choices);
-      if (kinds.length === 1) box.append(el('p', 'set-hint', tr('{service} doesn\u2019t tell InboxHub which chats are groups, so choose all chats or list the ones to answer.', { service: serviceName(acc) })));
+      if (draftsOnly) box.append(el('p', 'set-hint', tr('InboxHub can\u2019t send in {service}, so the agent writes drafts for you to copy. It sees only what the notification shows. Without the tick, use \u201cSuggest a reply\u201d in the Inbox.', { service: serviceName(acc) })));
+      else if (kinds.length === 1) box.append(el('p', 'set-hint', tr('{service} doesn\u2019t tell InboxHub which chats are groups, so choose all chats or list the ones to answer.', { service: serviceName(acc) })));
 
       const more = el('details');
       more.open = opened.has(acc.id);
@@ -186,6 +193,40 @@ Settings.addSection({
     infoRow.append(infoSave, infoStatus);
     about.append(infoField, infoRow);
     whenChanged(() => agentView.info, () => { info.value = info.dataset.saved = agentView.info || ''; });
+
+    // ---------- its name and closing ----------
+    const sign = part(tr('Name and closing'), tr('Added to every answer the agent writes for a client. In chats it all goes on one line.'));
+    const name = el('input');
+    name.type = 'text';
+    name.dir = 'auto';
+    name.id = 'agent-name';
+    name.maxLength = AGENT.MAX_AGENT_NAME;
+    const showName = el('input');
+    showName.type = 'checkbox';
+    showName.id = 'agent-show-name';
+    const showLine = el('label');
+    showLine.append(showName, el('span', '', tr('Show the name before each answer')));
+    const showRow = el('div', 'agent-kinds');
+    showRow.append(showLine);
+    const closing = el('textarea');
+    closing.rows = 2;
+    closing.dir = 'auto';
+    closing.id = 'agent-closing';
+    closing.maxLength = AGENT.MAX_CLOSING;
+    const signStatus = status();
+    const signSave = action(tr('Save'), async () => {
+      const r = await change('signature', { name: name.value, showName: showName.checked, closing: closing.value }).catch(() => null);
+      signStatus.textContent = r ? tr('Saved.') : tr('It couldn\u2019t be saved.');
+    }, 'primary');
+    sign.oninput = () => { signStatus.textContent = ''; };
+    const signRow = el('div', 'set-actions');
+    signRow.append(signSave, signStatus);
+    sign.append(field(tr('The agent\u2019s name (optional)'), name), showRow, field(tr('Closing at the end of each answer (optional)'), closing), signRow);
+    whenChanged(() => [agentView.name, agentView.showName, agentView.closing], () => {
+      name.value = name.dataset.saved = agentView.name || '';
+      showName.checked = Boolean(agentView.showName);
+      closing.value = closing.dataset.saved = agentView.closing || '';
+    });
 
     // ---------- past chats ----------
     const past = part(tr('Learn from past chats'), tr('Export a chat from WhatsApp (in the chat: More \u2192 Export chat, without media; unpack a .zip first) or from Telegram Desktop (as JSON), then choose the file here. The agent learns your tone from your answers. Phone numbers and mail addresses are left out; the rest is saved on this computer, so choose no chat with secrets in it.'));

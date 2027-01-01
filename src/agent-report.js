@@ -1,6 +1,6 @@
 // The client report: what each chat is about and which tasks are still open.
 // The AI service writes it from the messages in the Inbox (and, if asked, from
-// imported chats). Only the tasks are kept afterwards, in agent.json.
+// imported chats). The tasks and one report for each day are kept in agent.json.
 const { cleanText } = require('./agent-rules');
 
 const MAX_CHATS = 40;
@@ -8,6 +8,7 @@ const MAX_LINES = 40; // of each chat, the newest
 const MAX_LINE = 1000;
 const MAX_TASK = 300;
 const MAX_TASKS = 300;
+const MAX_DAYS = 60;
 
 const RULES = `You write a short report for the owner of a business about their chats with clients: what each chat is about, and what the owner still has to do.
 
@@ -73,6 +74,36 @@ function cleanTask(v) {
   return { id: v.id, accountId: typeof v.accountId === 'string' ? v.accountId : '', chat: cleanText(v.chat, 200), text, at: Number.isFinite(v.at) ? v.at : 0, done: v.done === true };
 }
 
+// ---------- one report for each day ----------
+const dayOf = (at) => {
+  const d = new Date(at);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+};
+const isTime = (v) => typeof v === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
+
+function cleanReport(v) {
+  if (!v || typeof v !== 'object' || !/^\d{4}-\d\d-\d\d$/.test(v.day) || !Array.isArray(v.chats)) return null;
+  return {
+    day: v.day,
+    at: Number.isFinite(v.at) ? v.at : 0,
+    chats: v.chats.filter((c) => c && typeof c === 'object').map((c) => ({
+      accountId: typeof c.accountId === 'string' ? c.accountId : '',
+      chat: cleanText(c.chat, 200),
+      summary: cleanText(c.summary, 600),
+      tasks: (Array.isArray(c.tasks) ? c.tasks : []).map((t) => ({ text: cleanText(t && t.text, MAX_TASK), done: Boolean(t && t.done === true) })).filter((t) => t.text),
+    })).filter((c) => c.chat),
+  };
+}
+
+// A later report of the same day adds to the first: after a restart the Inbox
+// no longer has the chats of the morning.
+function keepReport(reports, { at, chats }) {
+  const day = dayOf(at);
+  const same = (a, b) => a.accountId === b.accountId && a.chat === b.chat;
+  const earlier = (reports.find((r) => r.day === day) || { chats: [] }).chats.filter((c) => !chats.some((n) => same(n, c)));
+  return [...reports.filter((r) => r.day !== day), { day, at, chats: [...chats, ...earlier] }].sort((a, b) => a.day.localeCompare(b.day)).slice(-MAX_DAYS);
+}
+
 // Room for new ones: finished tasks go first, the oldest before the others.
 function keepTasks(tasks) {
   const extra = tasks.length - MAX_TASKS;
@@ -81,4 +112,4 @@ function keepTasks(tasks) {
   return tasks.filter((t) => !gone.has(t));
 }
 
-module.exports = { RULES, reportInput, readReport, cleanTask, keepTasks };
+module.exports = { dayOf, isTime, cleanReport, keepReport, RULES, reportInput, readReport, cleanTask, keepTasks };

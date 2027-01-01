@@ -1,10 +1,14 @@
-// Talks to the AI service a person connected with their own key: Claude,
-// OpenAI, or any address that speaks OpenAI's language, such as Ollama on this
-// computer. Only text goes in and only text comes out: the agent has no tools,
+// Talks to the AI service a person connected with their own key: Claude, one of
+// those in agent-services.js, or any address that speaks OpenAI's language. Only text goes in and only text comes out: the agent has no tools,
 // so a client's message can't make it do anything but write an answer.
 const Anthropic = require('@anthropic-ai/sdk');
 
-const OPENAI = 'https://api.openai.com/v1';
+const { AI_SERVICES } = require('./agent-services');
+
+// Node gives each address of a server a quarter of a second to answer, too short
+// for one far away: Z.ai could often not be reached.
+require('node:net').setDefaultAutoSelectFamilyAttemptTimeout(3000);
+
 const CLAUDE_MODEL = 'claude-opus-5-6'; // chosen until the person picks another
 const TIMEOUT_MS = 90 * 1000;
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -97,7 +101,11 @@ function createAi({ fetch: doFetch = globalThis.fetch } = {}) {
     } catch {
       throw new AiError('offline');
     }
-    if (!response.ok) throw new AiError(codeOf(response.status));
+    if (!response.ok) {
+      // Gemini and xAI answer 400 to a wrong or expired key, and say so in words.
+      const badKey = response.status === 400 && /api[ _-]?key/i.test(text.slice(0, 5000));
+      throw Object.assign(new AiError(badKey ? 'key' : codeOf(response.status)), { status: response.status });
+    }
     try {
       if (text.length > MAX_BYTES) throw new Error('too long');
       return JSON.parse(text);
@@ -105,13 +113,33 @@ function createAi({ fetch: doFetch = globalThis.fetch } = {}) {
       throw new AiError('service');
     }
   }
-  const openAiLike = (c) => ({ ...c, address: c.service === 'openai' ? OPENAI : c.address });
-  const NOT_FOR_CHAT = /embed|whisper|tts|dall-e|image|audio|realtime|moderation|transcri|sora/i;
+  const openAiLike = (c) => ({ ...c, address: AI_SERVICES[c.service].address || c.address });
+  const NOT_FOR_CHAT = /embed|whisper|tts|dall-e|image|audio|realtime|moderation|transcri|sora|rerank|ocr|imagen|veo-|lyria|guard/i;
 
   async function otherModels(connection) {
-    const { data } = await ask(openAiLike(connection), '/models');
+    const to = openAiLike(connection);
+    let answer;
+    try {
+      answer = await ask(to, '/models');
+    } catch (err) {
+      throw err.status === 400 ? new AiError('key') : err; // there is nothing else in this question to refuse
+    }
+    const data = Array.isArray(answer) ? answer : answer && answer.data; // Together sends the bare list
     if (!Array.isArray(data)) throw new AiError('service');
-    return data.map((m) => m && m.id).filter((id) => typeof id === 'string' && id && !NOT_FOR_CHAT.test(id)).sort().slice(0, 500);
+    const ids = data.map((m) => m && m.id).filter((id) => typeof id === 'string' && id && !NOT_FOR_CHAT.test(id))
+      .map((id) => id.replace(/^models\//, '')).sort().slice(0, 2000);
+    // Anybody gets this list, so the key is tried with the shortest question there is.
+    // A model that isn't there says nothing either: then the next one is asked.
+    for (const model of AI_SERVICES[connection.service].open ? ids.slice(0, 5) : []) {
+      try {
+        await ask(to, '/chat/completions', { model, messages: [{ role: 'user', content: 'Hi' }], max_tokens: 1 });
+        break;
+      } catch (err) {
+        if (err.code === 'key' || err.code === 'offline') throw err;
+        if (err.code !== 'model') break; // busy, no credit: the key itself was accepted
+      }
+    }
+    return ids;
   }
 
   async function otherWrite(connection, { model, system, now, turns }) {
@@ -127,7 +155,7 @@ function createAi({ fetch: doFetch = globalThis.fetch } = {}) {
     return String(choice.message.content || '').replace(/^\s*<think>[^]*?<\/think>/, '');
   }
 
-  // connection: { service: 'claude' | 'openai' | 'other', address, key }
+  // connection: { service: one of AI_SERVICES, address (only for 'other'), key }
   const run = async (connection, onClaude, onOther) => {
     if (connection.service !== 'claude') return onOther();
     try {
