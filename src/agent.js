@@ -173,8 +173,7 @@ function setAgentView(next) {
   agentView = next;
   Settings.refresh();
   renderInboxSoon();
-  renderReport();
-  renderAsk(); // agent-ask-ui.js
+  renderAgentPage(); // agent-page.js
 }
 window.api.on('agent', setAgentView);
 window.addEventListener('load', () => window.api.agent().then(setAgentView).catch((err) => console.error('The AI agent is off:', err.message)));

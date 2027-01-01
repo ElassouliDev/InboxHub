@@ -1,8 +1,7 @@
-// "Ask AI", opened from the Inbox: a chat with the AI service about your
+// "Ask AI" on the AI page: a chat with the AI service about your
 // clients, your open tasks, or anything else. It only answers you: nothing
 // here is sent to a client. Kept until InboxHub quits, and never saved.
 // Loaded after agent-report-ui.js, whose reportChats() it uses.
-const askDlg = document.getElementById('ask-dlg');
 const askTalk = document.getElementById('ask-talk');
 const askText = document.getElementById('ask-text');
 const askSend = document.getElementById('ask-send');
@@ -26,13 +25,12 @@ function askReset() {
 }
 
 function renderAsk() {
-  document.getElementById('agent-ask-btn').hidden = !agentView.ready;
   askSend.disabled = askBusy || !agentView.ready;
   // What was said about an account goes out of sight when it is locked or removed.
   if ([...askAbout].some((id) => !reportShows(id))) askReset();
 }
 
-async function ask() {
+async function askAi() { // ask() is the question box in renderer.js
   const question = askText.value.trim();
   if (!question || askBusy || !agentView.ready) return;
   const chats = reportChats().map((c) => ({ ...c, account: reportAccount(c.accountId) }));
@@ -66,17 +64,10 @@ async function ask() {
   askTalk.scrollTop = askTalk.scrollHeight;
 }
 
-document.getElementById('agent-ask-btn').onclick = () => {
-  renderAsk();
-  askDlg.showModal();
-  askText.focus();
-};
-askSend.onclick = ask;
+askSend.onclick = askAi;
 askAgain.onclick = () => { askReset(); askText.focus(); };
 askText.onkeydown = (e) => {
   if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
   e.preventDefault();
-  ask();
+  askAi();
 };
-document.getElementById('ask-close').onclick = () => askDlg.close();
-askDlg.addEventListener('click', (e) => { if (e.target === askDlg) askDlg.close(); });

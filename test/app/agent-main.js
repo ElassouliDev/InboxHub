@@ -190,33 +190,59 @@ async function run() {
   r.mailDraft = await until('the mail\'s draft', async () => { const n = await note('Offer'); return n.includes('Re:') && n; });
   await shot('mail');
 
-  // The report.
-  await ui(`document.getElementById('agent-report-btn').click(); document.getElementById('report-make').click()`);
-  await until('the report', () => ui(`!document.getElementById('report-make').disabled && document.querySelectorAll('#report-body .report-tasks li').length`));
-  r.report = await ui(`document.getElementById('report-body').innerText`);
-  r.reportMarkup = await ui(`document.querySelectorAll('#report-body b').length`);
-  const material = requests.at(-1).messages.at(-1).content;
-  r.days = await ui(`document.getElementById('report-day').options.length`);
-  await ui(`(() => { const s = document.getElementById('report-day'); s.selectedIndex = 1; s.dispatchEvent(new Event('change')); })()`);
-  r.ofDay = await ui(`document.getElementById('report-body').innerText`);
-  await shot('day');
-  await ui(`(() => { const s = document.getElementById('report-day'); s.selectedIndex = 0; s.dispatchEvent(new Event('change')); })()`);
-  r.reportReads = { ann: material.includes('Re: Hello + Price?'), group: material.includes('dinner') };
-  await shot('report');
-  await ui(`document.querySelector('.report-tasks input').click()`);
-  await until('the tick', () => ui('agentView.tasks[0].done'));
-  await ui(`document.getElementById('report-close').click()`);
+  // Its page: what was left for you, and a way to answer it.
+  const page = (id) => ui(`document.getElementById('${id}').innerText`);
+  const pressIn = (id, label) => ui(`[...document.querySelectorAll('#${id} button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
+  await say('wa', 'Bob', 'So angry', 'direct');
+  await until('the button to count it', () => ui(`document.getElementById('agent-badge').textContent === '1'`));
+  await ui(`document.getElementById('agent-btn').click()`);
+  r.pages = await ui(`[isAgentPageOpen(), isInboxOpen(), isPageOpen(), document.querySelectorAll('webview.active').length]`);
+  r.today = await page('agent-today');
+  await shot('today');
+  await pressIn('agent-today', 'Reply');
+  r.replying = await ui(`[isAgentPageOpen(), isInboxOpen(), inbox.get(inboxReplyTo).body]`);
+  await ui(`document.getElementById('agent-btn').click()`);
 
-  // Ask AI.
+  // A report.
+  await pressIn('agent-today', 'Go to the reports');
+  await ui(`document.getElementById('report-make').click()`);
+  await until('the report', () => ui(`!document.getElementById('report-make').disabled && document.querySelectorAll('#report-body .report-tasks li').length`));
+  r.report = await page('report-body');
+  r.reportMarkup = await ui(`document.querySelectorAll('#report-body .report-chat b').length`);
+  const material = requests.at(-1).messages.at(-1).content;
+  r.reportReads = { ann: material.includes('Re: Hello + Price?'), group: material.includes('dinner') };
+  r.days = await ui(`document.querySelectorAll('.report-day').length`);
+  await shot('report');
+  await ui(`document.getElementById('agent-tab-today').click()`);
+  await ui(`document.querySelector('#agent-today .report-tasks input').click()`);
+  await until('the tick', () => ui('agentView.tasks.some((t) => t.done)'));
+  r.tasks = await page('agent-today');
+  await shot('tasks');
+
+  // Ask AI, sent with Enter.
   r.sentBeforeAsking = (await sent('wa')).length + (await sent('tg')).length;
-  await ui(`document.getElementById('agent-ask-btn').click(); document.getElementById('ask-text').value = 'Who waits?'; document.getElementById('ask-send').click()`);
+  await ui(`document.getElementById('agent-tab-ask').click(); document.getElementById('ask-text').value = 'Who waits?'; document.getElementById('ask-text').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   await until('the AI in its chat', () => ui(`document.querySelector('#ask-talk .agent .set-btn') !== null`));
   r.ask = await ui(`[...document.querySelectorAll('#ask-talk .agent-bubble')].map((b) => b.firstChild.textContent)`);
   const askedOf = requests.at(-1).messages.at(-1).content;
   r.askReads = { ann: askedOf.includes('Re: Hello + Price?'), group: askedOf.includes('dinner') };
   r.sentByAsking = (await sent('wa')).length + (await sent('tg')).length;
   await shot('ask');
-  await ui(`document.getElementById('ask-close').click()`);
+
+  // A locked account is not on it; the page closes with Escape, and its button goes with the agent.
+  await ui(`document.getElementById('agent-tab-today').click(); lockedAccounts = new Set(['wa']); renderAgentPage()`);
+  r.locked = [await page('agent-today'), await ui(`document.getElementById('ask-talk').childElementCount + document.getElementById('agent-badge').textContent`)];
+  await ui(`lockedAccounts = new Set(); renderAgentPage(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  r.closed = await ui(`[isPageOpen(), document.querySelectorAll('webview.active').length]`);
+  const before = await ui(`JSON.stringify(agentView.accounts)`);
+  for (const id of Object.keys(JSON.parse(before))) await ui(`window.api.changeAgent('account', { id: '${id}', rules: { mode: 'off' } })`);
+  await until('the button to go', () => ui(`document.getElementById('agent-btn').hidden`));
+  await ui(`Settings.open('agent')`);
+  await sleep(200);
+  await click('Open the agent\u2019s page');
+  r.whenOff = await ui(`[isAgentPageOpen(), !document.getElementById('agent-off').hidden]`);
+  for (const [id, rules] of Object.entries(JSON.parse(before))) await ui(`window.api.changeAgent('account', ${JSON.stringify({ id, rules })})`);
+  await until('the button again', () => ui(`!document.getElementById('agent-btn').hidden`));
 
   // Arabic, where it stands.
   await ui(`Settings.open('agent')`);
@@ -224,6 +250,11 @@ async function run() {
   await until('Arabic', () => ui(`document.documentElement.dir === 'rtl' && ${section}.querySelector('h2').textContent !== 'AI agent'`));
   await sleep(300);
   await shot('arabic');
+  await ui(`openAgentPage()`);
+  r.arabic = await page('agent-page');
+  await shot('arabic-today');
+  await ui(`document.getElementById('agent-tab-reports').click()`);
+  await shot('arabic-reports');
 
   r.logged = logged;
   r.saved = fs.readdirSync(DATA).filter((n) => /\.(json|bak)$/.test(n) && /angry|dinner/.test(fs.readFileSync(path.join(DATA, n), 'utf8')));

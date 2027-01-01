@@ -43,6 +43,13 @@ Settings.addSection({
 
     body.append(el('p', 'set-intro', tr('The agent writes answers to your clients in WhatsApp, Telegram, Messenger, Slack, Teams and Discord, and drafts for mail and LinkedIn. You choose the accounts and chats, and whether it sends the answers or leaves them in the Inbox for you to send.')));
 
+    // The way to what is saved, also when the button in the sidebar is gone.
+    const toPage = action(tr('Open the agent\u2019s page'), openAgentPage);
+    const toPageRow = el('div', 'set-actions');
+    toPageRow.append(toPage);
+    body.append(toPageRow);
+    onRefresh(() => { toPageRow.hidden = !agentIsOn() && !agentHasSaved(); });
+
     // ---------- the AI service ----------
     const service = part(tr('AI service'), tr('You need your own key from the service, which charges you for what the agent uses. The messages it answers, and what you teach it, are sent to that service.'));
     const which = searchPicker({ label: tr('Service'), none: tr('Nothing found. Choose \u201cAnother service\u201d to enter its address.') });

@@ -241,6 +241,7 @@ function openInbox() {
   if (isInboxOpen()) return;
   closeAddPage();
   Settings.close();
+  closeAgentPage();
   inboxPage.hidden = false;
   inboxKept = new Set();
   inboxBtn.classList.add('on');
@@ -510,6 +511,7 @@ function renderInbox() {
   clearTimeout(inboxTimer);
   inboxTimer = null;
   renderInboxBadge();
+  renderAgentPage(); // agent-page.js: what waits there comes from these messages
   if (!isInboxOpen() || inboxComposing) return;
   inboxForget();
   renderInboxFrom();

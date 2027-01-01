@@ -893,6 +893,7 @@ function activate(id, { delayWake = false } = {}) {
   closeAddPage();
   Settings.close();
   closeInbox();
+  closeAgentPage();
   const previousId = activeId;
   if (id !== previousId) repliesDlg.close(); // it was opened to write in the other account
   activeId = id;
@@ -937,8 +938,8 @@ let nameEdited = false;
 function isAddPageOpen() {
   return !document.getElementById('add-page').hidden;
 }
-// A page of the app itself (Add account, Settings, Inbox) covers the accounts.
-const isPageOpen = () => isAddPageOpen() || Settings.isOpen() || isInboxOpen();
+// A page of the app itself (Add account, Settings, Inbox, AI agent) covers the accounts.
+const isPageOpen = () => isAddPageOpen() || Settings.isOpen() || isInboxOpen() || isAgentPageOpen();
 
 // What the page shows for a service, or for "Other website" (custom-sites-ui.js).
 const addInfo = (key) => (key === SITES.CUSTOM ? ADD_SITE : SERVICES[key]);
@@ -1065,6 +1066,7 @@ function renderServiceCards() {
 function openAddPage(group = null) {
   Settings.close();
   closeInbox();
+  closeAgentPage();
   addGroup = typeof group === 'string' ? group : null;
   addPage.querySelector('h1').textContent = addGroup ? tr('Add an account to \u201c{group}\u201d', { group: addGroup }) : tr('Add an account');
   addService = null;

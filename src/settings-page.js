@@ -91,6 +91,7 @@ const Settings = (() => {
     MenuUI.close();
     closeAddPage();
     closeInbox();
+    closeAgentPage();
     build();
     page.hidden = false;
     button.classList.add('on');

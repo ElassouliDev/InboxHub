@@ -19,8 +19,19 @@ test('the AI agent drafts, sends and reports as it was told to', { timeout: 1200
   assert.match(r.mail, /Suggest a reply/); // asked for, not written for every mail
   assert.match(r.mailDraft, /Re: Offer[^]*Copy text/);
   assert.doesNotMatch(r.mailDraft, /\nSend\n/);
-  assert.equal(r.days, 2);
-  assert.match(r.ofDay, /About Ann[^]*\u2022 Send <b>Ann<\/b> the offer/);
+  assert.deepEqual(r.pages, [true, false, true, 0]);
+  assert.match(r.today, /Waiting for you\s+Bob\s+Shop[^]*So angry\s+The AI agent left this one for you\.\s+Reply/);
+  assert.doesNotMatch(r.today, /I am angry/); // one line for a chat
+  assert.match(r.today, /suggested repl/);
+  assert.deepEqual(r.replying, [false, true, 'So angry']);
+  assert.equal(r.days, 1);
+  assert.match(r.tasks, /Tasks\s+Ann\s+Shop\s+Send <b>Ann<\/b> the offer/);
+  assert.match(r.tasks, /Remove finished tasks/);
+  assert.doesNotMatch(r.locked[0], /Ann|Bob/);
+  assert.equal(r.locked[1], '0');
+  assert.deepEqual(r.closed, [false, 1]);
+  assert.deepEqual(r.whenOff, [true, true]);
+  assert.doesNotMatch(r.arabic, /Waiting for you|Reports|Today|task/);
   assert.equal(r.connected, 'test-model');
   assert.equal(r.tried, 'Re: How much?');
   assert.equal(r.askedFirst, 'offtrue'); // automatic only after a yes
@@ -37,7 +48,8 @@ test('the AI agent drafts, sends and reports as it was told to', { timeout: 1200
   assert.deepEqual(r.auto, ['Cat: Re: Open?']);
   assert.equal(r.leftToMe, 1); // seen meanwhile: it stays a draft
 
-  assert.match(r.report, /Ann\s+Shop\s+About Ann\s+Send <b>Ann<\/b> the offer/);
+  assert.ok(r.report.indexOf('About Ann') < r.report.indexOf('About Bob')); // something to do: first
+  assert.match(r.report, /Ann\s+Shop\s+About Ann\s+\u2022 Send <b>Ann<\/b> the offer/);
   assert.equal(r.reportMarkup, 0);
   assert.deepEqual(r.reportReads, { ann: true, group: false });
   assert.deepEqual(r.ask, ['Who waits?', 'Ann waits.\nBob too.']);
