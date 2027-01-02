@@ -5,6 +5,7 @@
 *Formerly Chat Manager.* Upgrading keeps all your accounts and sign-ins. On Mac you can delete the old **Chat Manager** app from Applications after installing InboxHub.
 
 A desktop app (Mac and Windows) that runs several accounts of **WhatsApp**, **Telegram**, **Microsoft Teams**, **Slack**, **Messenger**, **Facebook**, **Instagram**, **LinkedIn**, **X (Twitter)**, **Discord**, **Gmail**, **Google Chat**, **Outlook**, **Pinterest**, the freelance platforms **Upwork**, **Fiverr**, **Freelancer.com** and **Mostaql**, and **GitHub**, **GitLab** and **Behance** at the same time, plus an Android hub that opens all your chat apps from one list.
+An optional **AI agent** helps answer your clients, with your own key for an AI service or a model on your computer.
 Each account runs in its own isolated web session, so logins never mix.
 
 ## Install
