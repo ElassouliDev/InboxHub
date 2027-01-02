@@ -89,7 +89,7 @@
   }
 
   // WhatsApp's notification of a voice message, in any language: a microphone and its length.
-  const isVoice = (e) => /^(?:[^\n:]{1,100}: )?\u{1F3A4}.*\d:\d\d/u.test(e.body || '');
+  const isVoice = (e) => /^(?:[^\n:]{1,100}: )?\u{1F3A4}.*\p{Nd}:\p{Nd}{2}/u.test(e.body || '');
   // What a message says. heard: the words of a voice message (agent.js).
   const said = (e) => (e.heard ? `(voice message) ${e.heard}` : e.body);
 

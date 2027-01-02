@@ -44,7 +44,11 @@ const AGENT_FAILED = {
   'no-models': trKey('The AI service offers no models.'),
   report: trKey('The AI service\u2019s report couldn\u2019t be read. Try again, or choose another model.'),
 };
-const agentFailed = (code) => tr(AGENT_FAILED[code] || AGENT_FAILED.service);
+// 'voice-get:no-message': where it stopped, for whoever looks into it.
+function agentFailed(code) {
+  const [what, where] = String(code).split(':');
+  return tr(AGENT_FAILED[what] || AGENT_FAILED.service) + (/^[a-z-]{1,40}$/.test(where || '') ? ` (${where})` : '');
+}
 
 function setAgentState(entry, state) {
   entry.agent = state;
@@ -111,9 +115,10 @@ async function agentListen(entry, gone) {
       await new Promise((ok) => setTimeout(ok, AGENT_RETRY_MS));
       if (gone()) return '';
     }
+    agentChat(entry).forEach((x) => { if (!x.seen) x.agentOpened = true; });
     const recording = await agentRecording(e);
     if (gone()) return '';
-    if (!recording.ok) return recording.reason === 'busy' ? 'voice-busy' : 'voice-get';
+    if (!recording.ok) return recording.reason === 'busy' ? 'voice-busy' : `voice-get:${recording.reason || 'no-answer'}`;
     const r = await window.api.agentHear({ accountId: e.accountId, sound: recording.sound, kind: recording.kind });
     if (r.error) return r.error;
     e.heard = r.text;
@@ -164,7 +169,7 @@ function agentWatch(acc) {
 // Somebody is dealing with this chat already: the answer stays a draft.
 function agentTaken(entry) {
   const writing = inboxReplyTo && inbox.get(inboxReplyTo);
-  return (entry.seen && !entry.open) || Boolean(entry.reply) || !entry.canReply || Boolean(writing && agentChatKey(writing) === agentChatKey(entry));
+  return (entry.seen && !entry.open && !entry.agentOpened) || Boolean(entry.reply) || !entry.canReply || Boolean(writing && agentChatKey(writing) === agentChatKey(entry));
 }
 // Sending opens the chat in its account, which would pull the page away from under you.
 const agentInUse = (accountId) => activeId === accountId && !isPageOpen() && document.hasFocus();
@@ -181,8 +186,12 @@ async function agentSendWhenFree(entry, draft, until) {
   const free = await agentMayOpen(entry);
   const recent = (agentSentAt.get(key) || []).filter((at) => Date.now() - at < 60 * 60 * 1000);
   const still = entry.agent === draft && inbox.get(entry.key) === entry;
-  if (!still || agentTaken(entry) || AGENT.decide(agentView.accounts[entry.accountId], entry).mode !== 'auto') return;
-  if (recent.length >= AGENT_PER_CHAT || Date.now() > until) return;
+  const goes = still && !agentTaken(entry) && AGENT.decide(agentView.accounts[entry.accountId], entry).mode === 'auto' && recent.length < AGENT_PER_CHAT && Date.now() <= until;
+  if (draft.waits !== (goes && !free)) {
+    draft.waits = goes && !free;
+    renderInboxSoon();
+  }
+  if (!goes) return;
   if (!free) {
     setTimeout(() => agentSendWhenFree(entry, draft, until), AGENT_RETRY_MS);
     return;
@@ -204,7 +213,7 @@ function agentNote(entry, canReply) {
   const write = (label) => button(label, 'write', () => agentWrite(entry));
   const canWrite = canReply || agentDraftsOnly(entry);
   const box = make('div', 'agent-note');
-  const { state, text, code } = entry.agent || {};
+  const { state, text, code, waits } = entry.agent || {};
   if (!state) {
     const { mode, why } = AGENT.decide(agentRules(entry.accountId), entry);
     // Not every mail gets an answer, so there you can ask for one without choosing them all.
@@ -236,7 +245,7 @@ function agentNote(entry, canReply) {
       actions.append(button(tr('Copy text'), 'copy', () => window.api.copyText(text)), ...(on && canWrite ? [write(tr('Write again'))] : []));
     }
     actions.append(dismiss());
-    box.append(make('span', 'agent-says', tr('Suggested by the AI agent')), said, actions);
+    box.append(make('span', 'agent-says', waits ? tr('This goes out by itself once you leave this account alone for a minute.') : tr('Suggested by the AI agent')), said, actions);
   } else if (state === 'handover') {
     box.append(make('span', 'agent-says', tr('The AI agent left this one for you.')), dismiss());
   } else if (state === 'skipped') {
@@ -244,9 +253,16 @@ function agentNote(entry, canReply) {
     if (on) box.append(button(tr('Always answer this chat'), 'always', () => agentAlways(entry)));
     box.append(dismiss());
   } else {
-    box.append(make('span', 'agent-says', agentFailed(code)), ...(on && canWrite ? [write(tr('Try again'))] : []), dismiss());
+    box.append(make('span', 'agent-says', agentFailed(code)), ...(on && canWrite ? [button(tr('Try again'), 'write', () => agentRetry(entry))] : []), dismiss());
   }
   return [box];
+}
+
+// Asked for again after it failed: it goes out by itself if it would have before.
+function agentRetry(entry) {
+  const auto = AGENT.decide(agentView.accounts[entry.accountId], entry).mode === 'auto' && !entry.earlier;
+  if (auto && entry.seen) entry.agentOpened = true; // you leave it to the agent, though you have seen it
+  agentWrite(entry, auto);
 }
 
 async function agentAlways(entry) {

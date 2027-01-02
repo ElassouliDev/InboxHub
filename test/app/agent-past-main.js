@@ -47,7 +47,8 @@ const PAGE = `<!doctype html><title>Chat</title>
       document.querySelector('header span').textContent = opened.name;
       document.getElementById('rows').replaceChildren(...opened.messages.map((m) => {
         const row = document.createElement('div');
-        row.setAttribute('data-id', m.id);
+        row.setAttribute('data-id', m.id.split('_')[2]); // as WhatsApp does: the rest is only in what React drew it from
+        row['__reactFiber$test'] = { memoizedProps: {}, return: { memoizedProps: { values: { id: { id: m.id.split('_')[2], fromMe: m.id.startsWith('true'), toString: () => m.id } } } } };
         if (m.length) {
           row.innerHTML = '<button><svg><title>ic-play-arrow-filled</title></svg></button><div></div>';
           row.querySelector('div').textContent = m.length;

@@ -103,7 +103,7 @@ function inboxUnreadChanged(accountId, before, count) {
   if (!before || count || Date.now() < (quietUntil[accountId] || 0)) return;
   const read = inbox.ofAccount(accountId);
   inboxReadTimers[accountId] = setTimeout(() => {
-    inbox.markSeen(read);
+    inbox.markSeen(read, 'page');
     renderInboxSoon();
   }, READ_SETTLE_MS);
 }

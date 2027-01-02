@@ -261,6 +261,7 @@ webFrame.executeJavaScript(`
     const REPLY_HOSTS = /(^|\\.)(web\\.whatsapp\\.com|web\\.telegram\\.org|messenger\\.com|discord\\.com|slack\\.com|teams\\.microsoft\\.com|teams\\.cloud\\.microsoft|teams\\.live\\.com)$/;
     const canReply = REPLY_HOSTS.test(location.hostname);
     const pending = new Map(); // id -> { n: notification or stand-in the page holds, native }
+    const kept = new Set(); // ids that stay when the page closes them: see voice
     let notifySeq = 0;
     const hold = (n, native = false) => {
       const id = ++notifySeq;
@@ -268,12 +269,13 @@ webFrame.executeJavaScript(`
       if (pending.size > 100) {
         const oldest = pending.keys().next().value;
         pending.delete(oldest);
+        kept.delete(oldest);
         post({ type: 'notify-gone', id: oldest });
       }
       // The page closed it (read elsewhere, or it timed out): it can't be opened from here any more.
       const close = n.close.bind(n);
       n.close = () => {
-        if (pending.delete(id)) post({ type: 'notify-close', id });
+        if (!kept.has(id) && pending.delete(id)) post({ type: 'notify-close', id });
         close();
       };
       return id;
@@ -357,9 +359,9 @@ webFrame.executeJavaScript(`
         sendIcon: 'ic-send-filled', // the icon's own title, the same in every language
         header: '#main header', name: 'span[dir="auto"]',
         row: '#pane-side [role="listitem"], #pane-side [role="row"]', rowName: 'span[title]',
-        // A message on screen. Its id starts with true_ for your own, false_ for the others'.
+        // A message on screen: see messagesShown.
         message: '#main [data-id]', text: '[data-pre-plain-text] .selectable-text',
-        playIcon: 'ic-play-arrow-filled',
+        playIcon: 'ic-play-arrow-filled', downloadIcon: 'ic-download',
         list: '#pane-side', sentIcon: /^(wds-)?ic-(sent|delivered|read|schedule|check|done|done-all)\\b/,
       },
       'telegram.org': {
@@ -458,12 +460,32 @@ webFrame.executeJavaScript(`
     };
 
     // ---------- messages on screen (for the AI agent) ----------
+    // WhatsApp's whole id of a message, as its notifications have it:
+    // true_ (yours) or false_, the chat, and the message's own id. A row on
+    // the page has only that last part, and nothing else there says for sure
+    // whose message it is, so the rest is read from what the page drew it from.
+    const WHOLE_ID = /^(true|false)_[^_]+@/;
+    const drawnFrom = (el, id) => {
+      const link = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
+      let from = link && el[link];
+      for (let i = 0; from && i < 40; i++, from = from.return) {
+        const p = from.memoizedProps || {};
+        const key = [p.msg && p.msg.id, p.values && p.values.id, p.msgKey].find((k) => k && k.id === id && typeof k.fromMe === 'boolean');
+        if (key) return { key: String(key), message: p.msg || p.values || {} };
+      }
+      return { key: '', message: {} };
+    };
+    const wholeId = (el, id) => {
+      const whole = WHOLE_ID.test(id) ? id : drawnFrom(el, id).key;
+      return WHOLE_ID.test(whole) ? whole : '';
+    };
+    const ownId = (id) => String(id || '').split('_')[2] || ''; // the chat's part may be a number in one place and not in another
     const messagesShown = () => {
       const rows = new Map(); // a row may say its id twice: the outer one counts
       if (place.message) {
         document.querySelectorAll(place.message).forEach((el) => {
-          const id = el.getAttribute('data-id');
-          if (/^(true|false)_[^_]+@/.test(id) && !rows.has(id)) rows.set(id, el);
+          const id = wholeId(el, el.getAttribute('data-id'));
+          if (id && !rows.has(id)) rows.set(id, el);
         });
       }
       return [...rows].map(([id, el]) => ({ id, el, mine: id.startsWith('true_'), chat: id.split('_')[1] }));
@@ -473,7 +495,17 @@ webFrame.executeJavaScript(`
       return parts.length ? nameIn(parts[parts.length - 1]) : ''; // a quoted message comes first
     };
     const playButton = (el) => withIcon(el, place.playIcon)[0];
-    const lengthIn = (el) => [...el.querySelectorAll('div, span')].map((x) => (x.childElementCount ? '' : x.textContent.trim())).find((x) => /^\\d+(:\\d\\d)+$/.test(x)) || '';
+    const lengthIn = (el) => [...el.querySelectorAll('div, span')].map((x) => (x.childElementCount ? '' : x.textContent.trim())).find((x) => /^\\p{Nd}+(:\\p{Nd}{2})+$/u.test(x)) || '';
+    // A voice message as its notification says it, or ''. One that isn't
+    // downloaded yet shows no length, so that is read from the message.
+    const voiceIn = (el) => {
+      if (playButton(el) && lengthIn(el)) return '\\u{1F3A4} ' + lengthIn(el);
+      if (!withIcon(el, place.downloadIcon)[0]) return '';
+      const { message: m } = drawnFrom(el, el.getAttribute('data-id'));
+      if (m.type !== 'ptt') return '';
+      const seconds = Math.round(Number(m.duration || (m.mediaData && m.mediaData.duration)) || 0);
+      return '\\u{1F3A4} ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    };
     let typed = []; // what InboxHub sent here lately
     // Whether you answered by yourself: the newest message is yours, and not InboxHub's.
     const answered = () => {
@@ -510,8 +542,8 @@ webFrame.executeJavaScript(`
       const names = openChatNames();
       if (names.length !== 1 || !names[0]) return;
       fresh.filter((r) => !r.mine).forEach(({ id: tag, el }) => {
-        if (notified.some((n) => n.tag === tag || (n.title === names[0] && Date.now() - n.at < 3000))) return;
-        const body = playButton(el) && lengthIn(el) ? '\\u{1F3A4} ' + lengthIn(el) : textIn(el);
+        if (notified.some((n) => (ownId(tag) && ownId(n.tag) === ownId(tag)) || (n.title === names[0] && Date.now() - n.at < 3000))) return;
+        const body = voiceIn(el) || textIn(el);
         if (!body) return; // a picture or a file: you see it yourself
         const n = standIn(names[0], { body, tag });
         n.onclick = () => {}; // it is open already; if not any more, the reply is refused
@@ -544,29 +576,44 @@ webFrame.executeJavaScript(`
     async function voice(id, touched) {
       const tag = pending.has(id) ? String(pending.get(id).n.tag || '') : '';
       const body = pending.has(id) ? String(pending.get(id).n.body || '') : '';
+      // Opening the chat makes its messages read, so the page closes their
+      // notifications. They are still needed, to send the answer with.
+      const who = pending.has(id) ? pending.get(id).n.title : null;
+      pending.forEach(({ n }, other) => { if (n.title === who) kept.add(other); });
       const { reason } = await openChat(id, touched);
       if (reason) return { ok: false, reason };
-      const length = (body.match(/\\d+(:\\d\\d)+/) || [''])[0];
+      const length = (body.match(/\\p{Nd}+(:\\p{Nd}{2})+/u) || [''])[0];
       const find = () => {
+        const el = ownId(tag) && [...document.querySelectorAll(place.message)].find((x) => [tag, ownId(tag)].includes(x.getAttribute('data-id')));
+        if (el) return { el };
         const rows = messagesShown().filter((r) => !r.mine);
-        return rows.find((r) => r.id === tag) || rows.filter((r) => length && playButton(r.el) && lengthIn(r.el) === length).pop();
+        return rows.filter((r) => length && playButton(r.el) && lengthIn(r.el) === length).pop();
       };
+      // It may still be loading. WhatsApp doesn't fetch every voice message by
+      // itself: not from someone it doesn't trust yet, such as a new client
+      // who isn't in your contacts. Those have a Download button first.
       let button = null;
-      for (let i = 0; i < 60 && !button && !touched(); i++) { // it may still be loading
-        const row = find();
+      let row = null;
+      let asked = false;
+      const start = Date.now();
+      while (!button && !touched() && Date.now() - start < (asked ? 25000 : 12000)) {
+        row = find();
         button = row && playButton(row.el);
+        const download = row && !button && withIcon(row.el, place.downloadIcon)[0];
+        if (download && !asked && Date.now() - start > 1000) { asked = true; download.click(); }
         if (!button) await sleep(200);
       }
       if (touched()) return { ok: false, reason: 'busy' };
-      if (!button) return { ok: false, reason: 'no-voice' };
+      if (!button) return { ok: false, reason: !row ? 'no-message' : asked ? 'no-download' : 'no-button' };
       const url = await new Promise((resolve) => {
         const timer = setTimeout(() => resolve(''), 10000);
         takeRecording = (u) => { clearTimeout(timer); resolve(u); };
         button.click();
       });
       takeRecording = null;
-      const sound = recordings.get(url) || (url && await fetch(url).then((r) => r.blob()).catch(() => null));
-      if (!sound || !sound.size || sound.size > 10 * 1024 * 1024) return { ok: false, reason: 'no-voice' };
+      if (!url) return { ok: false, reason: 'no-play' };
+      const sound = recordings.get(url) || await fetch(url).then((r) => r.blob()).catch(() => null);
+      if (!sound || !sound.size || sound.size > 10 * 1024 * 1024) return { ok: false, reason: 'no-sound' };
       return { ok: true, sound: await sound.arrayBuffer(), kind: sound.type };
     }
 
@@ -672,7 +719,7 @@ webFrame.executeJavaScript(`
       const unanswered = rows.length - rows.findLastIndex((r) => r.mine) - 1;
       if (!unanswered) return refuse('answered');
       const messages = rows.map(({ id: tag, el, mine }, i) => {
-        const text = playButton(el) && lengthIn(el) ? '\\u{1F3A4} ' + lengthIn(el) : textIn(el);
+        const text = voiceIn(el) || textIn(el);
         return { mine, text, tag, id: i >= rows.length - Math.min(unanswered, 5) ? opener(text, tag) : 0 };
       });
       return { ok: true, chat: chat.about(name, rows[0].id), messages };
@@ -793,7 +840,7 @@ webFrame.executeJavaScript(`
         const { id, ref } = m.notifyVoice;
         queue = queue.then(() => untouched((touched) => voice(id, touched))).then(
           (r) => post({ type: 'notify-voice-result', id, ref, ...r }),
-          () => post({ type: 'notify-voice-result', id, ref, ok: false, reason: 'no-voice' }),
+          () => post({ type: 'notify-voice-result', id, ref, ok: false, reason: 'error' }),
         );
       }
       if (typeof m.watch === 'boolean') setWatching(m.watch);

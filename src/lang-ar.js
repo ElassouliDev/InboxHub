@@ -987,6 +987,7 @@
     'Dismiss': 'تجاهل',
     'Written by the AI agent': 'كتبه وكيل الذكاء الاصطناعي',
     'Write again': 'كتابة رد آخر',
+    'This goes out by itself once you leave this account alone for a minute.': 'سيُرسل هذا تلقائيًا بعد أن تترك هذا الحساب دون استخدام لمدة دقيقة.',
     'Suggested by the AI agent': 'اقترحه وكيل الذكاء الاصطناعي',
     'The AI agent left this one for you.': 'ترك الوكيل هذه الرسالة لك.',
     'The AI agent didn’t answer: InboxHub can’t tell whether this is a group.': 'لم يرد الوكيل: لا يستطيع InboxHub معرفة هل هذه مجموعة.',

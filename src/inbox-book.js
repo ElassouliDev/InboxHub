@@ -115,7 +115,12 @@
     }
 
     const chatOf = (entry) => entries.filter((e) => chatKey(e) === chatKey(entry));
-    const markSeen = (list) => list.forEach((e) => { e.seen = true; });
+    // by: 'page' when the account's page says it was read. That may be because
+    // the AI agent opened the chat to listen (agentOpened), not you.
+    const markSeen = (list, by = 'you') => list.forEach((e) => {
+      if (by === 'you') e.agentOpened = false;
+      e.seen = true;
+    });
     const remove = (list) => {
       const gone = new Set(list);
       entries = entries.filter((e) => !gone.has(e));

@@ -24,11 +24,16 @@ test('the AI agent answers voice messages, and in the open chat when it may', { 
   assert.equal(r.voice.played, 0);
   assert.deepEqual(new Set(r.shown), new Set(['Voice message: “words of ann”', 'Voice message: “words of ann2”']));
   assert.equal(r.noWords, 'voice-words');
+  assert.deepEqual(r.slow, ['Sam: Re: Are you there? + (voice message) words of slow', true]); // read, but not by you
+  const get = 'The agent couldn’t get this voice message from the chat. Listen to it yourself.';
+  assert.deepEqual(r.where, [`${get} (no-message)`, get, 'Set up voice messages in Settings, under AI agent.']);
+  assert.equal(r.downloaded, 'Uma: Re: (voice message) words of uma');
 
   assert.equal(r.silent, true);
   assert.equal(r.open.sent, 'Ann: Re: How much?');
   assert.deepEqual([r.open.entry.open, r.open.entry.seen], [true, true]); // no badge for what you see
   assert.equal(r.openVoice, 'Ann: Re: (voice message) words of open');
+  assert.equal(r.openDownloaded, 'Ann: Re: (voice message) words of late');
   assert.equal(r.old, null);
   assert.equal(r.answered, 'answered');
   assert.deepEqual(r.begun, ['draft', 'Let me']);

@@ -16,6 +16,12 @@ const PAGE = `<!doctype html><title>Chat</title><div id="main"><header><span dir
     window.sent = []; window.opened = ''; window.played = 0; window.taken = 0; window.looking = false;
     document.hasFocus = () => looking; // whether you look at the page, whatever else is on this computer
     const chats = {}; let seq = 0;
+    const silence = new Uint8Array(44 + 800); // a real sound, or its length stays unknown
+    const wav = new DataView(silence.buffer);
+    [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']].forEach(([at, text]) => [...text].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0))));
+    [[4, 836], [16, 16], [24, 8000], [28, 8000], [40, 800]].forEach(([at, n]) => wav.setUint32(at, n, true));
+    [[20, 1], [22, 1], [32, 1], [34, 8]].forEach(([at, n]) => wav.setUint16(at, n, true));
+    silence.fill(128, 44);
     const box = document.querySelector('[contenteditable]');
     let part = null; // [from, to]: the page draws only the messages near the part you scrolled to
     const list = document.getElementById('rows');
@@ -24,7 +30,8 @@ const PAGE = `<!doctype html><title>Chat</title><div id="main"><header><span dir
       document.querySelector('header span').textContent = opened;
       document.getElementById('rows').replaceChildren(...(chats[opened] || []).slice(...(part || [0])).map((m) => {
         const row = document.createElement('div');
-        row.setAttribute('data-id', m.id);
+        row.setAttribute('data-id', m.id.split('_')[2]); // as WhatsApp does: the rest is only in what React drew it from
+        row['__reactFiber$test'] = { memoizedProps: {}, return: { memoizedProps: { msg: { type: m.length ? 'ptt' : 'chat', duration: 7, id: { id: m.id.split('_')[2], fromMe: m.id.startsWith('true'), toString: () => m.id } } } } };
         if (!m.length) {
           row.innerHTML = '<div data-pre-plain-text="[1:00] x: "><span class="selectable-text"></span></div><span>1:00 PM</span>';
           row.querySelector('.selectable-text').textContent = m.body;
@@ -32,11 +39,19 @@ const PAGE = `<!doctype html><title>Chat</title><div id="main"><header><span dir
         }
         row.innerHTML = '<button><svg><title>ic-play-arrow-filled</title></svg></button><div></div><span>1:00 PM</span>';
         row.querySelector('div').textContent = m.length;
+        if (m.stranger && !m.fetched) { // as from someone who isn't a contact: no length, and Download instead of Play
+          row.querySelector('title').textContent = 'ic-download';
+          row.querySelector('div').textContent = '';
+          row.querySelector('button').onclick = () => { row.querySelector('button').remove(); if (m.stranger !== 'lost') setTimeout(() => { m.fetched = true; draw(); }, 500); };
+          return row;
+        }
         row.querySelector('button').onclick = () => {
           const player = new Audio();
           player.addEventListener('play', () => { played++; });
-          player.src = URL.createObjectURL(new Blob([m.sound], { type: 'audio/ogg; codecs=opus' }));
-          player.play().catch((err) => { if (err.name === 'AbortError') taken++; });
+          player.src = URL.createObjectURL(new Blob([silence, '#' + m.sound], { type: 'audio/ogg; codecs=opus' }));
+          // As WhatsApp's player: it waits until it knows how long the sound is.
+          player.addEventListener('durationchange', () => player.play().catch((err) => { if (err.name === 'AbortError') taken++; }), { once: true });
+          player.load();
         };
         return row;
       }));
@@ -44,16 +59,20 @@ const PAGE = `<!doctype html><title>Chat</title><div id="main"><header><span dir
       list.scrollTop = part ? 0 : list.scrollHeight;
     };
     window.scrolledTo = (...to) => { part = to.length ? to : null; draw(); };
-    window.open_ = (who) => { opened = who; draw(); };
+    // Opening a chat makes it read: its notifications close, and the title's count goes down.
+    const notes = {};
+    const count = () => { const n = Object.values(notes).flat().length; document.title = (n ? '(' + n + ') ' : '') + 'Chat'; };
+    window.open_ = (who) => { opened = who; draw(); const old = notes[who] || []; notes[who] = []; old.forEach((n) => n.close()); count(); };
     const add = (who, mine, more) => { const m = { id: mine + '_' + who.toLowerCase() + '@c.us_' + (++seq), ...more }; (chats[who] = chats[who] || []).push(m); if (who === opened) draw(); return m; };
     window.mine = (who, body) => add(who, true, { body });
     document.querySelector('button').onclick = () => { sent.push(opened + ': ' + box.innerText); add(opened, true, { body: box.innerText }); box.textContent = ''; };
     // quiet: an older message, nothing tells of it
-    window.say = (who, body, { length = '', sound = '', quiet = false } = {}) => {
-      const m = add(who, false, { body, length, sound });
+    window.say = (who, body, { length = '', sound = '', quiet = false, stranger = '' } = {}) => {
+      const m = add(who, false, { body, length, sound, stranger });
       if (quiet || (looking && who === opened)) return;
       const n = new Notification(who, { body: length ? '\\u{1F3A4} Voice message (' + length + ')' : body, tag: m.id });
       n.onclick = () => open_(who);
+      (notes[who] = notes[who] || []).push(n); count();
     };
   </script>`;
 
@@ -96,8 +115,9 @@ async function groq(request) {
   if (request.url.endsWith('/models')) return Response.json({ data: [{ id: 'whisper-large-v3' }] });
   const form = await request.formData();
   const file = form.get('file');
-  const sound = await file.text();
+  const sound = (await file.text()).split('#').pop();
   recordings.push({ url: request.url, model: form.get('model'), name: file.name, type: file.type, sound });
+  if (sound === 'slow') await sleep(12500); // longer than it takes to notice that all was read
   return sound === 'noise' ? Response.json({ text: ' ' }) : Response.json({ text: `words of ${sound}` });
 }
 
@@ -157,6 +177,18 @@ async function run() {
   await say('Nora', '', { length: '0:09', sound: 'noise' });
   await until('the one without words', async () => (await entry('Nora'))?.agent?.state === 'failed');
   r.noWords = (await entry('Nora')).agent.code;
+  r.where = await ui(`[agentFailed('voice-get:no-message'), agentFailed('voice-get:<b>'), agentFailed('voice-off')]`);
+
+  await inPage(`open_('Zed')`); // nothing else is unread
+  await say('Sam', 'Are you there?');
+  await say('Sam', '', { length: '0:08', sound: 'slow' });
+  await until('the answer to one that took long to write down', async () => (await sent()).length === 2);
+  r.slow = [(await sent())[1], (await entry('Sam')).seen];
+  await inPage('sent.pop(); 0');
+  await say('Uma', '', { length: '0:06', sound: 'uma', stranger: 'new' });
+  await until('the answer to one that had to be downloaded', async () => (await sent()).length === 2);
+  r.downloaded = (await sent())[1];
+  await inPage('sent.pop(); 0');
 
   // The chat is open in front of you. Not answered until you turn that on.
   await ui(`document.hasFocus = () => true; activate('wa')`);
@@ -171,9 +203,13 @@ async function run() {
   await until('the answer in the open chat', async () => (await sent()).length === 2);
   await until('its state', async () => (await entry('Ann')).reply?.state === 'sent');
   r.open = { sent: (await sent())[1], entry: await entry('Ann'), badge: await ui(`inbox.unseenCount()`) };
-  await say('Ann', '', { length: '0:07', sound: 'open' });
+  await say('Ann', '', { length: '\u0660:\u0660\u0667', sound: 'open' });
   await until('the answer to a voice message there', async () => (await sent()).length === 3);
   r.openVoice = (await sent())[2];
+  await say('Ann', '', { length: '0:07', sound: 'late', stranger: 'new' });
+  await until('the answer to one there that had to be downloaded', async () => (await sent()).length === 4);
+  r.openDownloaded = (await sent())[3];
+  await inPage('sent.pop(); 0');
 
   // Scrolling through old messages brings no new ones.
   for (let i = 1; i <= 9; i++) await say('Old', `old ${i}`, { quiet: true });
@@ -211,7 +247,7 @@ async function run() {
   return r;
 }
 
-const tooLong = () => sleep(100000).then(() => { throw new Error(`Stuck after: ${step}`); });
+const tooLong = () => sleep(130000).then(() => { throw new Error(`Stuck after: ${step}`); });
 app.whenReady().then(() => Promise.race([run(), tooLong()])).catch((err) => ({ error: `${err && err.stack}` })).then((result) => {
   process.stdout.write(`\nRESULT ${JSON.stringify(result)}\n`, () => app.exit(0));
 });

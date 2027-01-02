@@ -400,7 +400,7 @@ test('voice messages can be written down on this computer, without a key or a se
 
 test('only WhatsApp\u2019s own words for a voice message count as one', () => {
   const { isVoice, said } = require('../src/agent-rules');
-  for (const body of ['\u{1F3A4} Voice message (0:05)', '\u{1F3A4} \u0631\u0633\u0627\u0644\u0629 \u0635\u0648\u062a\u064a\u0629 (1:02:03)', 'Ann: \u{1F3A4} Voice message (0:05)', '\u{1F3A4} 0:05']) assert.equal(isVoice({ body }), true, body);
+  for (const body of ['\u{1F3A4} Voice message (0:05)', '\u{1F3A4} \u0631\u0633\u0627\u0644\u0629 \u0635\u0648\u062a\u064a\u0629 (1:02:03)', 'Ann: \u{1F3A4} Voice message (0:05)', '\u{1F3A4} 0:05', '\u{1F3A4} \u0631\u0633\u0627\u0644\u0629 (\u0660:\u0660\u0665)']) assert.equal(isVoice({ body }), true, body);
   for (const body of ['', 'Voice message (0:05)', 'I sing \u{1F3A4} at 8:30', '\u{1F3A4}', '\u{1F3B5} Audio (0:05)']) assert.equal(isVoice({ body }), false, body);
   assert.equal(said({ body: 'x', heard: 'Hi' }), '(voice message) Hi');
 });
