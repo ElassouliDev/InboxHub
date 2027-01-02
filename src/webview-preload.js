@@ -352,6 +352,7 @@ webFrame.executeJavaScript(`
       'whatsapp.com': {
         box: ['#main footer [contenteditable="true"]'],
         send: ['button[aria-label="Send"]', '[data-icon="send"]', '[data-icon="wds-ic-send-filled"]'],
+        sendIcon: 'ic-send-filled', // the icon's own title, the same in every language
         header: '#main header', name: 'span[dir="auto"]',
         row: '#pane-side [role="listitem"], #pane-side [role="row"]', rowName: 'span[title]',
       },
@@ -422,7 +423,10 @@ webFrame.executeJavaScript(`
     const findSend = (box) => {
       if (!place.send.length) return null;
       for (let el = box.parentElement; el; el = el.parentElement) {
-        const shown = [...el.querySelectorAll(place.send.join(', '))].filter(onScreen);
+        const byIcon = place.sendIcon
+          ? [...el.querySelectorAll('button svg title')].filter((t) => t.textContent === place.sendIcon).map((t) => t.closest('button'))
+          : [];
+        const shown = [...el.querySelectorAll(place.send.join(', ')), ...byIcon].filter(onScreen);
         if (shown.length) return shown[shown.length - 1];
       }
       return null;
@@ -439,6 +443,13 @@ webFrame.executeJavaScript(`
       return !c.empty && c.text === chat.words(text).replaceAll(' ', '');
     };
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Some editors (WhatsApp's is one) take the text and only show it a moment
+    // later, so the box can't be judged right after typing or deleting.
+    const boxTurns = async (box, empty) => {
+      const start = Date.now();
+      while (boxContent(box).empty !== empty && Date.now() - start < 1000) await sleep(50);
+      return boxContent(box).empty === empty;
+    };
 
     async function reply(id, text) {
       // A click or a key press in the page while the chat opens may have
@@ -479,10 +490,16 @@ webFrame.executeJavaScript(`
       if (sharedName(title)) return refuse('same-name');
       if (!boxContent(box).empty) return refuse('draft');
 
+      // Such an editor also needs a moment to notice that it has the cursor:
+      // text that comes sooner is dropped.
       box.focus();
+      await sleep(150);
+      if (touched()) return refuse('busy');
+      if (!rightChat(title) || findComposer() !== box) return refuse('no-chat');
+      if (!boxContent(box).empty) return refuse('draft');
       if (document.activeElement !== box) return refuse('no-type'); // it would be typed somewhere else
       document.execCommand('insertText', false, text);
-      if (boxContent(box).empty) return refuse('no-type');
+      if (!(await boxTurns(box, false))) return refuse(box.isConnected ? 'no-type' : 'left-typed');
       await sleep(150);
 
       // Once more, right before sending.
@@ -492,7 +509,7 @@ webFrame.executeJavaScript(`
           box.focus();
           document.getSelection().selectAllChildren(box);
           if (document.activeElement === box) document.execCommand('delete');
-          if (boxContent(box).empty) return refuse('no-chat');
+          if (await boxTurns(box, true)) return refuse('no-chat');
         }
         return refuse('left-typed');
       }

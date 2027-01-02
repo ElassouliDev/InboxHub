@@ -19,6 +19,9 @@ const EXPECTED = {
   lateDraft: { result: 'mixed', sent: [], box: `${TEXT} and a draft` },
   twoBoxes: { result: 'no-box', sent: [], box: '' },
   enter: { result: 'sent', sent: [`Ann: ${TEXT}`], box: '' },
+  ownEditor: { result: 'sent', sent: [`Ann: ${TEXT}`], box: '' },
+  ownEditorSwitches: { result: 'no-chat', sent: [], box: '' }, // taken out again
+  otherLanguage: { result: 'sent', sent: [`Ann: ${TEXT}`], box: '' },
   otherWorkspace: { result: 'no-chat', sent: [], box: '' },
   workspace: { result: 'sent', sent: [`Ann: ${TEXT}`], box: '' },
   channel: { result: 'sent', sent: [`general: ${TEXT}`], box: '' },
