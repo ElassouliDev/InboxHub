@@ -73,8 +73,10 @@ const setAboutPanel = () => app.setAboutPanelOptions({
 app.setPath('userData', process.env.CHAT_MANAGER_DATA || path.join(app.getPath('appData'), DATA_FOLDER));
 
 // Windows only shows toast notifications for apps with an AppUserModelID,
-// and it must match the installer's appId.
-if (IS_WIN) app.setAppUserModelId(APP_ID);
+// and it must match the installer's appId. Run from the code it needs one of
+// its own: Electron makes a Start menu shortcut for it, and Windows would show
+// Electron's name and logo for the installed InboxHub.
+if (IS_WIN) app.setAppUserModelId(app.isPackaged ? APP_ID : `${APP_ID}.dev`);
 
 // One copy at a time; opening it again brings the running window forward.
 if (!app.requestSingleInstanceLock()) {
