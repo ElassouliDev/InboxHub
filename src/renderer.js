@@ -797,7 +797,7 @@ function createView(acc, url = serviceOf(acc).url) {
   // The page that held the notifications is gone.
   wv.addEventListener('did-navigate', () => inboxPageGone(acc.id));
   wv.addEventListener('render-process-gone', () => inboxPageGone(acc.id));
-  wv.addEventListener('dom-ready', () => sendMuteState(acc));
+  wv.addEventListener('dom-ready', () => { sendMuteState(acc); agentWatch(acc); });
   watchLoading(acc, wv);
   if (svc.signIn) {
     wv.addEventListener('did-navigate', (e) => {
@@ -859,6 +859,8 @@ function createView(acc, url = serviceOf(acc).url) {
       const { id, load } = e.args[0] || {};
       window.api.closeNotification(acc.id, id, load);
       inboxNoteGone(acc, e.args[0], { closed: true });
+    } else if (e.channel === 'notify-voice-result' || e.channel === 'page-answer') {
+      agentPageAnswered(acc.id, e.args[0] || {});
     } else if (e.channel === 'notify-reply-result') {
       const r = e.args[0] || {};
       if (inboxReplyResult(acc.id, r)) return; // the reply came from the Inbox, which shows how it went
@@ -893,6 +895,7 @@ function activate(id, { delayWake = false } = {}) {
   closeAddPage();
   Settings.close();
   closeInbox();
+  closeAgentPage();
   const previousId = activeId;
   if (id !== previousId) repliesDlg.close(); // it was opened to write in the other account
   activeId = id;
@@ -937,8 +940,8 @@ let nameEdited = false;
 function isAddPageOpen() {
   return !document.getElementById('add-page').hidden;
 }
-// A page of the app itself (Add account, Settings, Inbox) covers the accounts.
-const isPageOpen = () => isAddPageOpen() || Settings.isOpen() || isInboxOpen();
+// A page of the app itself (Add account, Settings, Inbox, AI agent) covers the accounts.
+const isPageOpen = () => isAddPageOpen() || Settings.isOpen() || isInboxOpen() || isAgentPageOpen();
 
 // What the page shows for a service, or for "Other website" (custom-sites-ui.js).
 const addInfo = (key) => (key === SITES.CUSTOM ? ADD_SITE : SERVICES[key]);
@@ -1065,6 +1068,7 @@ function renderServiceCards() {
 function openAddPage(group = null) {
   Settings.close();
   closeInbox();
+  closeAgentPage();
   addGroup = typeof group === 'string' ? group : null;
   addPage.querySelector('h1').textContent = addGroup ? tr('Add an account to \u201c{group}\u201d', { group: addGroup }) : tr('Add an account');
   addService = null;
@@ -1589,7 +1593,6 @@ function showHelp() {
   }
   if (!helpDlg.open) helpDlg.showModal();
 }
-document.getElementById('help').onclick = showHelp;
 document.getElementById('help-close').onclick = () => helpDlg.close();
 document.getElementById('help-share').onclick = (e) => {
   e.preventDefault();
@@ -1732,4 +1735,5 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
   await persist().catch((err) => { console.error(err); toast(tr(NOT_SAVED)); });
   if (first) activate(first.id);
   else openAddPage();
+  offerAgentGuide(); // agent-guide.js
 })();

@@ -31,6 +31,16 @@ const COMMON = `<script>
       const b = document.querySelector('button'); if (b) b.onclick = send;
       boxEl().onkeydown = (e) => { if (e.key === 'Enter') send(); };
     };
+    // An editor like WhatsApp's: it takes back what the browser did, and shows it itself a moment later.
+    window.ownEditor = (then) => {
+      const b = boxEl();
+      let shown = '';
+      b.addEventListener('input', () => {
+        const next = b.textContent;
+        b.textContent = shown;
+        setTimeout(() => { b.textContent = shown = next; if (next && then) then(); }, 20);
+      });
+    };
     open_('Zed');
   </script>`;
 
@@ -49,6 +59,9 @@ const CASES = {
   lateDraft: ['web.whatsapp.com', 'Ann', `open_('Ann'); const b = boxEl(); b.addEventListener('input', () => b.append(' and a draft'), { once: true })`],
   twoBoxes: ['web.whatsapp.com', 'Ann', `open_('Ann'); document.querySelector(FOOT).insertAdjacentHTML('beforeend', BOX)`],
   enter: ['web.whatsapp.com', 'Ann', `open_('Ann'); document.querySelector('button').remove()`],
+  ownEditor: ['web.whatsapp.com', 'Ann', `open_('Ann'); ownEditor()`],
+  ownEditorSwitches: ['web.whatsapp.com', 'Ann', `open_('Ann'); ownEditor(() => { chatName = 'Zed'; document.querySelector(HEADER).textContent = 'Zed'; })`],
+  otherLanguage: ['web.whatsapp.com', 'Ann', `open_('Ann'); boxEl().onkeydown = null; const b = document.querySelector('button'); b.ariaLabel = 'إرسال'; b.innerHTML = '<svg width="20" height="20"><title>ic-send-filled</title></svg>'`],
   otherWorkspace: ['app.slack.com', '[Acme] from Ann', ``],
   workspace: ['app.slack.com', '[Acme] from Ann', `setTimeout(() => { document.title = 'Ann (DM) - Acme - Slack'; open_('Ann'); }, 2000)`],
   channel: ['discord.com', 'Ann (#general, My Server)', `document.title = 'Discord | #general | My Server'; open_('general')`],

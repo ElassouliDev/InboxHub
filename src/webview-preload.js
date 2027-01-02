@@ -187,7 +187,16 @@ function chatNames(hostname) {
     });
   };
   const nameOf = (title) => (target(title) || { name: '' }).name;
-  return { shows, same, nameOf, words, clean };
+  // For the AI agent: the chat's name, and its kind when the service says so:
+  // 'direct', 'group', 'channel', or '' when there is no telling. WhatsApp marks
+  // its notifications with the chat's id, which ends differently for groups.
+  const about = (title, tag) => {
+    const { name, kind } = target(title) || { name: '', kind: '' };
+    const id = String(tag || '');
+    if (on('whatsapp.com')) return { name, kind: id.includes('@g.us') ? 'group' : id.includes('@c.us') || id.includes('@lid') ? 'direct' : '' };
+    return { name, kind: { person: 'direct', channel: 'channel' }[kind] || '' };
+  };
+  return { shows, same, nameOf, about, words, clean };
 }
 
 webFrame.executeJavaScript(`
@@ -252,6 +261,7 @@ webFrame.executeJavaScript(`
     const REPLY_HOSTS = /(^|\\.)(web\\.whatsapp\\.com|web\\.telegram\\.org|messenger\\.com|discord\\.com|slack\\.com|teams\\.microsoft\\.com|teams\\.cloud\\.microsoft|teams\\.live\\.com)$/;
     const canReply = REPLY_HOSTS.test(location.hostname);
     const pending = new Map(); // id -> { n: notification or stand-in the page holds, native }
+    const kept = new Set(); // ids that stay when the page closes them: see voice
     let notifySeq = 0;
     const hold = (n, native = false) => {
       const id = ++notifySeq;
@@ -259,12 +269,13 @@ webFrame.executeJavaScript(`
       if (pending.size > 100) {
         const oldest = pending.keys().next().value;
         pending.delete(oldest);
+        kept.delete(oldest);
         post({ type: 'notify-gone', id: oldest });
       }
       // The page closed it (read elsewhere, or it timed out): it can't be opened from here any more.
       const close = n.close.bind(n);
       n.close = () => {
-        if (pending.delete(id)) post({ type: 'notify-close', id });
+        if (!kept.has(id) && pending.delete(id)) post({ type: 'notify-close', id });
         close();
       };
       return id;
@@ -299,10 +310,12 @@ webFrame.executeJavaScript(`
       const o = opts || {};
       const msg = {
         type: 'inbox', title: String(title || ''), body: String(o.body || ''), tag: String(o.tag || ''),
-        at: Date.now(), muted, canReply: canReply && id > 0,
+        at: Date.now(), muted, canReply: canReply && id > 0, chat: chat.about(title, o.tag),
       };
       (iconReady || iconFor(o.icon || o.image)).then((icon) => post({ ...msg, icon, id: pending.has(id) ? id : 0 }));
+      notified = [...notified, { tag: msg.tag, title: msg.title, at: msg.at }].slice(-50);
     };
+    let notified = []; // for watchOpenChat: what the page itself told of
 
     // fromWorker: the page won't hear of a click, so it can only bring up the account.
     const showInApp = (title, opts, fromWorker = false) => {
@@ -343,8 +356,13 @@ webFrame.executeJavaScript(`
       'whatsapp.com': {
         box: ['#main footer [contenteditable="true"]'],
         send: ['button[aria-label="Send"]', '[data-icon="send"]', '[data-icon="wds-ic-send-filled"]'],
+        sendIcon: 'ic-send-filled', // the icon's own title, the same in every language
         header: '#main header', name: 'span[dir="auto"]',
         row: '#pane-side [role="listitem"], #pane-side [role="row"]', rowName: 'span[title]',
+        // A message on screen: see messagesShown.
+        message: '#main [data-id]', text: '[data-pre-plain-text] .selectable-text',
+        playIcon: 'ic-play-arrow-filled', downloadIcon: 'ic-download',
+        list: '#pane-side', sentIcon: /^(wds-)?ic-(sent|delivered|read|schedule|check|done|done-all)\\b/,
       },
       'telegram.org': {
         box: ['#editable-message-text', '.input-message-input[contenteditable="true"]:not(.input-field-input-fake)'],
@@ -409,11 +427,14 @@ webFrame.executeJavaScript(`
       }
       return null;
     };
+    const withIcon = (el, icon) =>
+      (icon ? [...el.querySelectorAll('button svg title')].filter((t) => t.textContent === icon).map((t) => t.closest('button')) : []);
     // The Send button nearest to the box.
     const findSend = (box) => {
       if (!place.send.length) return null;
       for (let el = box.parentElement; el; el = el.parentElement) {
-        const shown = [...el.querySelectorAll(place.send.join(', '))].filter(onScreen);
+        const byIcon = withIcon(el, place.sendIcon);
+        const shown = [...el.querySelectorAll(place.send.join(', ')), ...byIcon].filter(onScreen);
         if (shown.length) return shown[shown.length - 1];
       }
       return null;
@@ -430,8 +451,281 @@ webFrame.executeJavaScript(`
       return !c.empty && c.text === chat.words(text).replaceAll(' ', '');
     };
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // Some editors (WhatsApp's is one) take the text and only show it a moment
+    // later, so the box can't be judged right after typing or deleting.
+    const boxTurns = async (box, empty) => {
+      const start = Date.now();
+      while (boxContent(box).empty !== empty && Date.now() - start < 1000) await sleep(50);
+      return boxContent(box).empty === empty;
+    };
 
-    async function reply(id, text) {
+    // ---------- messages on screen (for the AI agent) ----------
+    // WhatsApp's whole id of a message, as its notifications have it:
+    // true_ (yours) or false_, the chat, and the message's own id. A row on
+    // the page has only that last part, and nothing else there says for sure
+    // whose message it is, so the rest is read from what the page drew it from.
+    const WHOLE_ID = /^(true|false)_[^_]+@/;
+    const drawnFrom = (el, id) => {
+      const link = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
+      let from = link && el[link];
+      for (let i = 0; from && i < 40; i++, from = from.return) {
+        const p = from.memoizedProps || {};
+        const key = [p.msg && p.msg.id, p.values && p.values.id, p.msgKey].find((k) => k && k.id === id && typeof k.fromMe === 'boolean');
+        if (key) return { key: String(key), message: p.msg || p.values || {} };
+      }
+      return { key: '', message: {} };
+    };
+    const wholeId = (el, id) => {
+      const whole = WHOLE_ID.test(id) ? id : drawnFrom(el, id).key;
+      return WHOLE_ID.test(whole) ? whole : '';
+    };
+    const ownId = (id) => String(id || '').split('_')[2] || ''; // the chat's part may be a number in one place and not in another
+    const messagesShown = () => {
+      const rows = new Map(); // a row may say its id twice: the outer one counts
+      if (place.message) {
+        document.querySelectorAll(place.message).forEach((el) => {
+          const id = wholeId(el, el.getAttribute('data-id'));
+          if (id && !rows.has(id)) rows.set(id, el);
+        });
+      }
+      return [...rows].map(([id, el]) => ({ id, el, mine: id.startsWith('true_'), chat: id.split('_')[1] }));
+    };
+    const textIn = (el) => {
+      const parts = [...el.querySelectorAll(place.text)].filter((p) => !p.parentElement.closest('.selectable-text'));
+      return parts.length ? nameIn(parts[parts.length - 1]) : ''; // a quoted message comes first
+    };
+    const playButton = (el) => withIcon(el, place.playIcon)[0];
+    const lengthIn = (el) => [...el.querySelectorAll('div, span')].map((x) => (x.childElementCount ? '' : x.textContent.trim())).find((x) => /^\\p{Nd}+(:\\p{Nd}{2})+$/u.test(x)) || '';
+    // A voice message as its notification says it, or ''. One that isn't
+    // downloaded yet shows no length, so that is read from the message.
+    const voiceIn = (el) => {
+      if (playButton(el) && lengthIn(el)) return '\\u{1F3A4} ' + lengthIn(el);
+      if (!withIcon(el, place.downloadIcon)[0]) return '';
+      const { message: m } = drawnFrom(el, el.getAttribute('data-id'));
+      if (m.type !== 'ptt') return '';
+      const seconds = Math.round(Number(m.duration || (m.mediaData && m.mediaData.duration)) || 0);
+      return '\\u{1F3A4} ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    };
+    let typed = []; // what InboxHub sent here lately
+    // Whether you answered by yourself: the newest message is yours, and not InboxHub's.
+    const answered = () => {
+      const last = messagesShown().pop();
+      return Boolean(last && last.mine && !typed.includes(chat.words(textIn(last.el))));
+    };
+
+    let touchedAt = 0;
+    ['pointerdown', 'keydown', 'wheel'].forEach((type) =>
+      window.addEventListener(type, (e) => { if (e.isTrusted) touchedAt = Date.now(); }, { capture: true, passive: true }));
+    window.__chatMgrIdle = () => Date.now() - touchedAt;
+
+    // A site shows no notification for a message in the chat you are looking
+    // at, so the agent would never hear of it. Watched only when you asked for that.
+    // While you scroll, the page draws old messages anew. So only what comes
+    // after the newest one counts, and only at the end of the chat.
+    const atEnd = (el) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) return p.scrollHeight - p.scrollTop - p.clientHeight < 300;
+      }
+      return true;
+    };
+    const MOST_AT_ONCE = 5; // more in a second is the page loading history
+    let watchTimer = 0;
+    let watched = { chat: '', last: '' };
+    const watchOpenChat = () => {
+      const rows = messagesShown();
+      const last = rows[rows.length - 1];
+      if (!last || !atEnd(last.el)) { watched = { chat: '', last: '' }; return; }
+      const from = rows.findIndex((r) => r.id === watched.last);
+      const fresh = last.chat === watched.chat && from >= 0 ? rows.slice(from + 1) : []; // another chat: start from here
+      watched = { chat: last.chat, last: last.id };
+      if (fresh.length > MOST_AT_ONCE || !document.hasFocus()) return; // without focus the site tells by itself
+      const names = openChatNames();
+      if (names.length !== 1 || !names[0]) return;
+      fresh.filter((r) => !r.mine).forEach(({ id: tag, el }) => {
+        if (notified.some((n) => (ownId(tag) && ownId(n.tag) === ownId(tag)) || (n.title === names[0] && Date.now() - n.at < 3000))) return;
+        const body = voiceIn(el) || textIn(el);
+        if (!body) return; // a picture or a file: you see it yourself
+        const n = standIn(names[0], { body, tag });
+        n.onclick = () => {}; // it is open already; if not any more, the reply is refused
+        post({ type: 'inbox', open: true, title: names[0], body, tag, icon: '', at: Date.now(), muted, canReply, chat: chat.about(names[0], tag), id: hold(n) });
+      });
+    };
+    const setWatching = (on) => {
+      if (on === Boolean(watchTimer)) return;
+      clearInterval(watchTimer);
+      watched = { chat: '', last: '' };
+      watchTimer = on && place.message ? setInterval(watchOpenChat, 1000) : 0;
+    };
+
+    // ---------- the recording of a voice message ----------
+    // The page's own Play button fetches it. Just before it would sound, it is
+    // taken instead, so nothing plays and the sender isn't told that you listened.
+    let takeRecording = null;
+    const recordings = new Map(); // the page's blob: addresses of sounds -> the sound
+    const makeUrl = URL.createObjectURL;
+    if (place.message && makeUrl) {
+      URL.createObjectURL = function (thing) {
+        const url = makeUrl.call(URL, thing);
+        if (thing instanceof Blob && /^audio\\//.test(thing.type)) {
+          recordings.set(url, thing);
+          if (recordings.size > 40) recordings.delete(recordings.keys().next().value);
+        }
+        return url;
+      };
+    }
+    async function voice(id, touched) {
+      const tag = pending.has(id) ? String(pending.get(id).n.tag || '') : '';
+      const body = pending.has(id) ? String(pending.get(id).n.body || '') : '';
+      // Opening the chat makes its messages read, so the page closes their
+      // notifications. They are still needed, to send the answer with.
+      const who = pending.has(id) ? pending.get(id).n.title : null;
+      pending.forEach(({ n }, other) => { if (n.title === who) kept.add(other); });
+      const { reason } = await openChat(id, touched);
+      if (reason) return { ok: false, reason };
+      const length = (body.match(/\\p{Nd}+(:\\p{Nd}{2})+/u) || [''])[0];
+      const find = () => {
+        const el = ownId(tag) && [...document.querySelectorAll(place.message)].find((x) => [tag, ownId(tag)].includes(x.getAttribute('data-id')));
+        if (el) return { el };
+        const rows = messagesShown().filter((r) => !r.mine);
+        return rows.filter((r) => length && playButton(r.el) && lengthIn(r.el) === length).pop();
+      };
+      // It may still be loading. WhatsApp doesn't fetch every voice message by
+      // itself: not from someone it doesn't trust yet, such as a new client
+      // who isn't in your contacts. Those have a Download button first.
+      let button = null;
+      let row = null;
+      let asked = false;
+      const start = Date.now();
+      while (!button && !touched() && Date.now() - start < (asked ? 25000 : 12000)) {
+        row = find();
+        button = row && playButton(row.el);
+        const download = row && !button && withIcon(row.el, place.downloadIcon)[0];
+        if (download && !asked && Date.now() - start > 1000) { asked = true; download.click(); }
+        if (!button) await sleep(200);
+      }
+      if (touched()) return { ok: false, reason: 'busy' };
+      if (!button) return { ok: false, reason: !row ? 'no-message' : asked ? 'no-download' : 'no-button' };
+      const url = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(''), 10000);
+        takeRecording = (u) => { clearTimeout(timer); resolve(u); };
+        button.click();
+      });
+      takeRecording = null;
+      if (!url) return { ok: false, reason: 'no-play' };
+      const sound = recordings.get(url) || await fetch(url).then((r) => r.blob()).catch(() => null);
+      if (!sound || !sound.size || sound.size > 10 * 1024 * 1024) return { ok: false, reason: 'no-sound' };
+      return { ok: true, sound: await sound.arrayBuffer(), kind: sound.type };
+    }
+
+    // ---------- earlier messages (for the AI agent) ----------
+    const spanWith = (el, text) => [...el.querySelectorAll('span')].some((x) => !x.childElementCount && x.textContent === text);
+    // The chats in the list that are drawn now, from the top.
+    const chatsShown = () => {
+      if (!place.list) return [];
+      const rows = [...document.querySelectorAll(place.row)];
+      return rows.filter((row) => !rows.some((other) => other !== row && other.contains(row))).map((row) => {
+        const titled = [...row.querySelectorAll(place.rowName)];
+        const last = titled.length > 1 ? titled[titled.length - 1] : null; // the newest message
+        const count = [...row.querySelectorAll('[data-testid*="unread-count"], [aria-label]')].map((x) => x.textContent.trim()).find((x) => /^\\p{Nd}+\\+?$/u.test(x));
+        return {
+          row, name: titled.length ? nameIn(titled[0]) : '', preview: last ? chat.clean(last.getAttribute('title') || nameIn(last)) : '', unread: count || '',
+          mine: [...row.querySelectorAll('svg title')].some((x) => place.sentIcon.test(x.textContent)),
+          group: spanWith(row, ':\\u00a0'), // who wrote it, before the message
+        };
+      }).filter((c) => c.name);
+    };
+    const MOST_CHATS = 60;
+    const listedAt = new Map(); // name -> how far down the list its row was
+    // A page out of sight may hear of it late, so it is told, and waited for
+    // until it has drawn the chats that are there.
+    async function scrollList(list, top) {
+      list.scrollTop = top;
+      list.dispatchEvent(new Event('scroll'));
+      const view = list.getBoundingClientRect();
+      const filled = () => {
+        const rows = chatsShown().map((c) => c.row.getBoundingClientRect());
+        return rows.some((r) => r.top <= view.top + 90 && r.bottom > view.top) && rows.some((r) => r.bottom >= view.bottom - 90 && r.top < view.bottom);
+      };
+      await sleep(120);
+      for (let i = 0; i < 10 && !filled(); i++) await sleep(100);
+    }
+    // The list draws only what you see of it, so all: scroll through it, and back.
+    async function chatsListed(all) {
+      const list = document.querySelector(place.list || 'x-none');
+      if (!list) return [];
+      const found = new Map();
+      const before = list.scrollTop;
+      if (all) await scrollList(list, 0);
+      for (let i = 0; i < 30; i++) {
+        const seen = new Set();
+        chatsShown().forEach(({ row, ...c }) => {
+          const key = chat.words(c.name);
+          const known = found.get(key);
+          const top = Math.round(row.getBoundingClientRect().top + list.scrollTop);
+          // Two rows of one name at once, or far apart: two chats, and no telling which one would open.
+          if (known && (seen.has(key) || Math.abs(known.top - top) > 200)) known.twice = true;
+          seen.add(key);
+          if (!known) { found.set(key, { ...c, top, twice: false }); listedAt.set(key, list.scrollTop); }
+        });
+        if (!all || found.size >= MOST_CHATS || list.scrollTop + list.clientHeight >= list.scrollHeight - 2) break;
+        await scrollList(list, list.scrollTop + Math.max(100, list.clientHeight * 0.7));
+      }
+      if (all) await scrollList(list, before);
+      return [...found.values()].slice(0, MOST_CHATS).map(({ top, ...c }) => c);
+    }
+
+    // Opens a chat from the list, as a click on it would.
+    async function openRow(name) {
+      const find = () => chatsShown().find((c) => chat.same(c.name, name));
+      const list = document.querySelector(place.list);
+      if (!find() && list) await scrollList(list, listedAt.get(chat.words(name)) || 0);
+      const found = find();
+      if (!found) return;
+      const at = found.row.querySelector(place.rowName);
+      ['mouseover', 'mousedown', 'mouseup', 'click'].forEach((type) => at.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, button: 0 })));
+    }
+
+    // The newest messages of a chat in the list. What the client wrote since
+    // your last one can be answered from the Inbox, as if it had just come.
+    async function readChat(name, touched) {
+      const refuse = (reason) => ({ ok: false, reason });
+      const opener = (body, tag) => {
+        const n = standIn(name, { body, tag });
+        n.onclick = () => { if (!rightChat(name)) openRow(name); };
+        return hold(n);
+      };
+      const first = opener('', '');
+      const { reason } = await openChat(first, touched);
+      pending.delete(first);
+      if (reason) return refuse(reason);
+      // It may open at the first unread message: go to the end, and wait until nothing more comes.
+      let last = '';
+      let since = Date.now();
+      for (const start = Date.now(); Date.now() - start < 8000 && (!last || Date.now() - since < 900);) {
+        const end = messagesShown().pop();
+        if (end) {
+          for (let p = end.el.parentElement; p; p = p.parentElement) {
+            if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) { p.scrollTop = p.scrollHeight; break; }
+          }
+        }
+        const now = end ? end.id : '';
+        if (now !== last) { last = now; since = Date.now(); }
+        await sleep(150);
+        if (touched()) return refuse('busy');
+      }
+      const rows = messagesShown().slice(-12);
+      if (!rows.length || !rightChat(name)) return refuse('no-chat');
+      if (rows.some((r) => r.chat !== rows[0].chat)) return refuse('no-chat'); // still changing over
+      const unanswered = rows.length - rows.findLastIndex((r) => r.mine) - 1;
+      if (!unanswered) return refuse('answered');
+      const messages = rows.map(({ id: tag, el, mine }, i) => {
+        const text = voiceIn(el) || textIn(el);
+        return { mine, text, tag, id: i >= rows.length - Math.min(unanswered, 5) ? opener(text, tag) : 0 };
+      });
+      return { ok: true, chat: chat.about(name, rows[0].id), messages };
+    }
+
+    async function untouched(run) {
       // A click or a key press in the page while the chat opens may have
       // switched to another chat: then nothing is typed.
       let touched = false;
@@ -439,17 +733,18 @@ webFrame.executeJavaScript(`
       window.addEventListener('pointerdown', onTouch, true);
       window.addEventListener('keydown', onTouch, true);
       try {
-        return await typeReply(id, text, () => touched);
+        return await run(() => touched);
       } finally {
         window.removeEventListener('pointerdown', onTouch, true);
         window.removeEventListener('keydown', onTouch, true);
       }
     }
 
-    async function typeReply(id, text, touched) {
+    // Opens the chat of a notification: { title, box }, or { reason } why it isn't certain.
+    async function openChat(id, touched) {
       const title = pending.has(id) ? String(pending.get(id).n.title || '') : '';
-      if (!clickNotification(id)) return { ok: false, reason: 'gone' };
-      const refuse = (reason) => ({ ok: false, reason });
+      if (!clickNotification(id)) return { reason: 'gone' };
+      const refuse = (reason) => ({ reason });
 
       // Wait until the page shows the right chat, with the same message box,
       // for a moment without a change. Time passing proves nothing by itself.
@@ -468,12 +763,27 @@ webFrame.executeJavaScript(`
       if (!named) return refuse('no-chat');
       if (!box || Date.now() - since < 600) return refuse('no-box');
       if (sharedName(title)) return refuse('same-name');
-      if (!boxContent(box).empty) return refuse('draft');
+      return { title, box };
+    }
 
+    // byItself: the AI agent sends it without your asking, so your own answer comes first.
+    async function typeReply(id, text, touched, byItself) {
+      const refuse = (reason) => ({ ok: false, reason });
+      const { title, box, reason } = await openChat(id, touched);
+      if (reason) return refuse(reason);
+      if (!boxContent(box).empty) return refuse('draft');
+      if (byItself && answered()) return refuse('answered');
+
+      // Such an editor also needs a moment to notice that it has the cursor:
+      // text that comes sooner is dropped.
       box.focus();
+      await sleep(150);
+      if (touched()) return refuse('busy');
+      if (!rightChat(title) || findComposer() !== box) return refuse('no-chat');
+      if (!boxContent(box).empty) return refuse('draft');
       if (document.activeElement !== box) return refuse('no-type'); // it would be typed somewhere else
       document.execCommand('insertText', false, text);
-      if (boxContent(box).empty) return refuse('no-type');
+      if (!(await boxTurns(box, false))) return refuse(box.isConnected ? 'no-type' : 'left-typed');
       await sleep(150);
 
       // Once more, right before sending.
@@ -483,12 +793,13 @@ webFrame.executeJavaScript(`
           box.focus();
           document.getSelection().selectAllChildren(box);
           if (document.activeElement === box) document.execCommand('delete');
-          if (boxContent(box).empty) return refuse('no-chat');
+          if (await boxTurns(box, true)) return refuse('no-chat');
         }
         return refuse('left-typed');
       }
       if (!holdsOnly(box, text)) return refuse('mixed'); // a draft turned up after all
       if (touched()) return refuse('not-sent');
+      typed = [...typed, chat.words(text)].slice(-20);
       const sendBtn = findSend(box);
       if (sendBtn) {
         (sendBtn.closest('button, [role="button"]') || sendBtn).click();
@@ -519,10 +830,32 @@ webFrame.executeJavaScript(`
         );
       }
       if (m.notifyReply) {
-        const { id, text, ref } = m.notifyReply;
-        queue = queue.then(() => reply(id, String(text || ''))).then(
+        const { id, text, ref, byItself } = m.notifyReply;
+        queue = queue.then(() => untouched((touched) => typeReply(id, String(text || ''), touched, byItself))).then(
           (r) => post({ type: 'notify-reply-result', id, ref, ...r }),
           () => post({ type: 'notify-reply-result', id, ref, ok: false, reason: 'error' }),
+        );
+      }
+      if (m.notifyVoice) {
+        const { id, ref } = m.notifyVoice;
+        queue = queue.then(() => untouched((touched) => voice(id, touched))).then(
+          (r) => post({ type: 'notify-voice-result', id, ref, ...r }),
+          () => post({ type: 'notify-voice-result', id, ref, ok: false, reason: 'error' }),
+        );
+      }
+      if (typeof m.watch === 'boolean') setWatching(m.watch);
+      if (m.chats) {
+        const { ref, all } = m.chats;
+        queue = queue.then(() => chatsListed(all)).then(
+          (chats) => post({ type: 'page-answer', ref, ok: true, chats }),
+          () => post({ type: 'page-answer', ref, ok: false, reason: 'error' }),
+        );
+      }
+      if (m.readChat) {
+        const { ref, name } = m.readChat;
+        queue = queue.then(() => untouched((touched) => readChat(String(name), touched))).then(
+          (r) => post({ type: 'page-answer', ref, ...r }),
+          () => post({ type: 'page-answer', ref, ok: false, reason: 'error' }),
         );
       }
     });
@@ -631,6 +964,13 @@ webFrame.executeJavaScript(`
     let players = []; // the last ones used, for media.js: a voice message often plays outside the page's own elements
     window.__chatMgrPlayed = () => players.map((ref) => ref.deref()).filter(Boolean);
     HTMLMediaElement.prototype.play = function (...args) {
+      const source = this.currentSrc || this.src;
+      if (takeRecording && /^blob:/.test(source) && !(window.HTMLVideoElement && this instanceof HTMLVideoElement)) {
+        const take = takeRecording;
+        takeRecording = null;
+        take(source);
+        return Promise.reject(new DOMException('Not played', 'AbortError'));
+      }
       const userStarted = navigator.userActivation && navigator.userActivation.isActive;
       if (muted && !this.srcObject && !userStarted && Date.now() > ringingUntil) return Promise.resolve();
       if (!this.isConnected) players = [...players.filter((ref) => ref.deref() && ref.deref() !== this), new WeakRef(this)].slice(-20);
@@ -882,13 +1222,27 @@ window.addEventListener('message', (e) => {
     const icon = /^(data:image\/png;base64,|https:)/.test(msg.icon || '') && msg.icon.length <= 200000 ? String(msg.icon) : '';
     ipcRenderer.sendToHost('inbox', {
       id: msg.id | 0, load: PAGE_LOAD, title: s(msg.title, 300), body: s(msg.body, 2000), tag: s(msg.tag, 200), icon,
-      at: Number(msg.at) || 0, muted: Boolean(msg.muted), canReply: Boolean(msg.canReply),
+      at: Number(msg.at) || 0, muted: Boolean(msg.muted), canReply: Boolean(msg.canReply), open: msg.open === true,
+      chat: s(msg.chat && msg.chat.name, 300), kind: s(msg.chat && msg.chat.kind, 10),
     });
   }
   if (msg.type === 'notify-gone') ipcRenderer.sendToHost('notify-gone', { id: msg.id | 0, load: PAGE_LOAD });
   if (msg.type === 'mic-silent') ipcRenderer.sendToHost('mic-silent');
   if (msg.type === 'notify-close') ipcRenderer.sendToHost('notify-close', { id: msg.id | 0, load: PAGE_LOAD });
   if (msg.type === 'notify-reply-result') ipcRenderer.sendToHost('notify-reply-result', { id: msg.id | 0, load: PAGE_LOAD, ref: msg.ref | 0, ok: Boolean(msg.ok), reason: s(msg.reason, 40) });
+  if (msg.type === 'page-answer') {
+    const list = (v, max) => (Array.isArray(v) ? v.slice(0, max).filter((x) => x && typeof x === 'object') : []);
+    ipcRenderer.sendToHost('page-answer', {
+      ref: msg.ref | 0, load: PAGE_LOAD, ok: Boolean(msg.ok), reason: s(msg.reason, 40),
+      chats: list(msg.chats, 60).map((c) => ({ name: s(c.name, 300), preview: s(c.preview, 300), unread: s(c.unread, 10), mine: Boolean(c.mine), group: Boolean(c.group), twice: Boolean(c.twice) })),
+      chat: s(msg.chat && msg.chat.name, 300), kind: s(msg.chat && msg.chat.kind, 10),
+      messages: list(msg.messages, 12).map((m) => ({ id: m.id | 0, mine: Boolean(m.mine), text: s(m.text, 2000), tag: s(m.tag, 200) })),
+    });
+  }
+  if (msg.type === 'notify-voice-result') {
+    const ok = Boolean(msg.ok) && msg.sound instanceof ArrayBuffer && msg.sound.byteLength <= 10 * 1024 * 1024;
+    ipcRenderer.sendToHost('notify-voice-result', { ref: msg.ref | 0, ok, reason: s(msg.reason, 40), ...(ok ? { sound: new Uint8Array(msg.sound), kind: s(msg.kind, 100) } : {}) });
+  }
   if (msg.type === 'share') {
     const s = (v) => String(v || '').slice(0, 4000);
     ipcRenderer.sendToHost('share', { title: s(msg.title), text: s(msg.text), url: s(msg.url) });
@@ -910,11 +1264,24 @@ ipcRenderer.on('chat-mgr:notify-click', (_e, { id, load } = {}) => {
   if (load !== PAGE_LOAD) return ipcRenderer.sendToHost('notify-gone', { id: id | 0, load: String(load || '') });
   window.postMessage({ __chatMgrHost: { notifyClick: id | 0 } }, '*');
 });
-ipcRenderer.on('chat-mgr:notify-reply', (_e, { id, load, text, ref } = {}) => {
+ipcRenderer.on('chat-mgr:notify-voice', (_e, { id, load, ref } = {}) => {
+  if (load !== PAGE_LOAD) return ipcRenderer.sendToHost('notify-voice-result', { ref: ref | 0, ok: false, reason: 'gone' });
+  window.postMessage({ __chatMgrHost: { notifyVoice: { id: id | 0, ref: ref | 0 } } }, '*');
+});
+ipcRenderer.on('chat-mgr:chats', (_e, { ref, all } = {}) => {
+  window.postMessage({ __chatMgrHost: { chats: { ref: ref | 0, all: Boolean(all) } } }, '*');
+});
+ipcRenderer.on('chat-mgr:read-chat', (_e, { ref, name } = {}) => {
+  window.postMessage({ __chatMgrHost: { readChat: { ref: ref | 0, name: String(name || '').slice(0, 300) } } }, '*');
+});
+ipcRenderer.on('chat-mgr:watch', (_e, on) => {
+  window.postMessage({ __chatMgrHost: { watch: Boolean(on) } }, '*');
+});
+ipcRenderer.on('chat-mgr:notify-reply', (_e, { id, load, text, ref, byItself } = {}) => {
   if (load !== PAGE_LOAD) {
     return ipcRenderer.sendToHost('notify-reply-result', { id: id | 0, load: String(load || ''), ref: ref | 0, ok: false, reason: 'gone' });
   }
-  window.postMessage({ __chatMgrHost: { notifyReply: { id: id | 0, ref: ref | 0, text: String(text || '').slice(0, 4000) } } }, '*');
+  window.postMessage({ __chatMgrHost: { notifyReply: { id: id | 0, ref: ref | 0, text: String(text || '').slice(0, 4000), byItself: byItself === true } } }, '*');
 });
 
 // Find in page (find.js) takes the caret out of the message box while it

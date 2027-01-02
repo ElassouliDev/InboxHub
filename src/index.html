@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="switcher.css" />
   <link rel="stylesheet" href="custom-sites.css" />
   <link rel="stylesheet" href="saved-replies.css" />
+  <link rel="stylesheet" href="agent.css" />
   <link rel="stylesheet" href="privacy.css" />
   <link rel="stylesheet" href="account-lock.css" />
   <link rel="stylesheet" href="arabic.css" />
@@ -35,6 +36,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 13.5 6.4 5.6A1.5 1.5 0 0 1 7.8 4.5h8.4a1.5 1.5 0 0 1 1.4 1.1L20 13.5M4 13.5V18a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 18v-4.5M4 13.5h4.2l1.3 2.5h5l1.3-2.5H20"/></svg>
       <span id="inbox-badge" class="inbox-badge" aria-hidden="true"></span>
     </button>
+    <button id="agent-btn" class="inbox-btn" type="button" aria-pressed="false" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10.5 5.5 12.3 10a2 2 0 0 0 1.2 1.2l4.5 1.8-4.5 1.8a2 2 0 0 0-1.2 1.2l-1.8 4.5L8.7 16a2 2 0 0 0-1.2-1.2L3 13l4.5-1.8A2 2 0 0 0 8.7 10ZM18.5 3v5M16 5.5h5"/></svg>
+      <span id="agent-badge" class="inbox-badge" aria-hidden="true"></span>
+    </button>
     <div id="tabs-box">
       <button id="tabs-up" class="tabs-more" type="button" tabindex="-1" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="m6 15 6-6 6 6"/></svg></button>
       <div id="tabs"></div>
@@ -53,9 +58,6 @@
       </span>
     </button>
     <button id="mute-all" class="theme-btn mute-all-btn" aria-pressed="false"></button>
-    <button id="help" class="theme-btn help-btn" title="Help &amp; contact" aria-label="Help and contact">
-      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm-1-5h2v2h-2v-2Zm1-9a4 4 0 0 0-4 4h2a2 2 0 1 1 3.2 1.6c-1 .8-2.2 1.6-2.2 3.4h2c0-1 .6-1.5 1.4-2.1A4 4 0 0 0 12 6Z"/></svg>
-    </button>
     <button id="theme" class="theme-btn"></button>
     <button id="settings" class="theme-btn" title="Settings (Ctrl/Cmd+,)" aria-label="Settings" aria-pressed="false">
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.7l-2-3.4a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1l-.4-2.7a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4L9 5.1a7.3 7.3 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.4a.5.5 0 0 0 .1.7L4.5 11a7.6 7.6 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.7l2 3.4c.1.2.4.3.6.2l2.5-1a7.3 7.3 0 0 0 1.7 1l.4 2.7c0 .2.2.4.5.4h4c.3 0 .5-.2.5-.4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.4a.5.5 0 0 0-.1-.7L19.4 13ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z"/></svg>
@@ -105,7 +107,10 @@
         <h1 id="settings-title" tabindex="-1">Settings</h1>
         <button type="button" id="settings-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
       </header>
-      <div id="settings-sections"></div>
+      <div class="settings-body">
+        <nav aria-labelledby="settings-title"><ul id="settings-menu"></ul></nav>
+        <div id="settings-sections"></div>
+      </div>
     </section>
     <!-- Inbox: recent message notifications from every account (inbox.js) -->
     <section id="inbox-page" aria-labelledby="inbox-title" hidden>
@@ -131,6 +136,57 @@
         </div>
       </div>
       <div id="inbox-list" class="inbox-list"></div>
+    </section>
+    <!-- The AI agent's page: today (agent-page.js), reports (agent-report-ui.js) and Ask AI (agent-ask-ui.js) -->
+    <section id="agent-page" aria-labelledby="agent-title" hidden>
+      <div class="inbox-top">
+        <header class="add-head">
+          <div>
+            <h1 id="agent-title" tabindex="-1">AI agent</h1>
+            <p>What waits for you, what your clients need, and questions to the AI.</p>
+          </div>
+          <button type="button" id="agent-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
+        </header>
+        <div class="inbox-tools">
+          <div class="inbox-seg" role="group" aria-label="What to show">
+            <button type="button" id="agent-tab-today">Today</button>
+            <button type="button" id="agent-tab-reports">Reports</button>
+            <button type="button" id="agent-tab-ask">Ask AI</button>
+          </div>
+          <span class="inbox-bulk"><button type="button" id="agent-set-up">Set up the agent</button></span>
+        </div>
+        <p id="agent-off" class="agent-off">The AI agent is off. Connect an AI service and turn it on for an account to use it.</p>
+      </div>
+      <div id="agent-today" class="agent-view" tabindex="-1"></div>
+      <div id="agent-reports" class="agent-view" hidden>
+        <div>
+          <div class="report-bar">
+            <button type="button" id="report-make" class="set-btn primary"></button>
+            <label id="report-imported-line"><input type="checkbox" id="report-imported" /> <span>Include imported chats</span></label>
+            <span class="report-daily">
+              <label><input type="checkbox" id="report-daily" /> <span>Make one every day at</span></label>
+              <input type="time" id="report-daily-at" aria-label="Time of the daily report" required />
+            </span>
+          </div>
+          <p class="set-hint">From the messages in your Inbox since InboxHub started, in the chats you chose for the AI agent. Answers you wrote inside a chat itself aren't seen, so check the tasks. The messages are sent to your AI service. The tasks and the report of each day are saved on this computer. The daily report is made only while InboxHub is running.</p>
+          <p id="report-status" role="status"></p>
+          <div class="report-columns">
+            <div id="report-days" role="group" aria-label="Days with a report"></div>
+            <div id="report-body" class="agent-card" tabindex="-1"></div>
+          </div>
+        </div>
+      </div>
+      <div id="agent-ask" class="agent-view" hidden>
+        <div class="agent-card">
+          <p class="set-hint">Ask about your clients and tasks, or get help with a reply. The AI sees the messages since InboxHub started in the chats you chose for the AI agent. They are sent to your AI service with your question. Nothing is sent to a client, and this chat isn't saved.</p>
+          <div id="ask-talk" class="agent-talk" role="log" tabindex="0" aria-labelledby="agent-tab-ask"></div>
+          <textarea id="ask-text" rows="2" dir="auto" maxlength="2000" placeholder="For example: Which clients are waiting for me?" aria-label="Your question"></textarea>
+          <div class="report-bar">
+            <button type="button" id="ask-send" class="set-btn primary">Ask</button>
+            <button type="button" id="ask-again" class="set-btn">Start again</button>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -220,6 +276,17 @@
         <ul>
           <li><b>All messages in one list:</b> click the tray at the top of the sidebar, or press ⌘⇧J / Ctrl+Shift+J. Click a message to open its chat, or reply right there.</li>
           <li>It lists messages that arrived as notifications since you started InboxHub. Messages from muted accounts are there too, without being counted. The list is never saved and is emptied when you quit.</li>
+        </ul>
+      </section>
+      <section>
+        <h4>AI agent</h4>
+        <ul>
+          <li>In <b>Settings → AI agent</b>, connect an AI service with your own key, then choose the accounts and chats where the agent answers your clients. The messages it answers are sent to that service.</li>
+          <li><b>Draft</b> leaves each answer in the Inbox for you to send. <b>Automatic</b> sends it without asking. The agent leaves a message to you when it doesn't know the answer.</li>
+          <li><b>Teach it:</b> write about your business, give it chats you exported, or try it out in a chat and correct its answers.</li>
+          <li><b>Its page:</b> while the agent is on for an account, its button is under the Inbox in the sidebar. <b>Today</b> shows the chats it left for you and your open tasks.</li>
+          <li><b>Reports:</b> on its page, see what your chats are about, look back at earlier days, or have a report made every day.</li>
+          <li><b>Ask AI:</b> on its page, chat with the AI about your clients and tasks, such as “Which clients are waiting for me?”. Only you see its answers.</li>
         </ul>
       </section>
       <section>
@@ -316,6 +383,10 @@
   <script src="settings-sections.js"></script>
   <script src="privacy.js"></script>
   <script src="inbox-book.js"></script>
+  <script src="agent-rules.js"></script>
+  <script src="agent-services.js"></script>
+  <script src="search-picker.js"></script>
+  <script src="agent.js"></script>
   <script src="inbox.js"></script>
   <script src="find.js"></script>
   <script src="account-switching.js"></script>
@@ -323,6 +394,12 @@
   <script src="account-lock.js"></script>
   <script src="reply-list.js"></script>
   <script src="saved-replies.js"></script>
+  <script src="agent-settings.js"></script>
+  <script src="agent-report-ui.js"></script>
+  <script src="agent-ask-ui.js"></script>
+  <script src="agent-past.js"></script>
+  <script src="agent-page.js"></script>
+  <script src="agent-guide.js"></script>
   <script src="custom-sites-ui.js"></script>
   <script src="switcher.js"></script>
   <script src="sidebar.js"></script>

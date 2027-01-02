@@ -23,12 +23,13 @@ const note = (text, where) => used.has(text) || used.set(text, where);
 // Not for people, or the same in every language: names of services, browsers and
 // keys, errors that only go to the log, and what other programs expect.
 const SAME = [
-  /^(?:services|browser-sign-in)\.js: [\p{L}. ()-]+$/u,
+  /^(?:services|agent-services|browser-sign-in)\.js: [\p{L}. ()-]+$/u,
   /: (?:(?:CmdOrCtrl|Ctrl|Cmd|Shift)\+.*|Arrow(?:Left|Right)|Ctrl|Alt|Shift|Win|Super|Enter|Esc|Del)$/,
   /: InboxHub(?:[ /]\{\}|-backup-.*|)$/,
   /^main\.js: (?:Chat Manager|Multi WhatsApp|Yehia Elassouli|Macintosh; .*|Windows NT .*|Privacy_\w+)$/,
   /^lock-rules\.js: InboxHub is locked$/, /^main\.js: \{\} is locked$/, /^capture-guard-preload\.js: Permission denied$/,
   /^backup\.js: Accounts and settings only\./, // in the backup file
+  /^agent-(?:prompt|report|ask)\.js: /, /^agent-ai\.js: Bearer \{\}$/, /^agent-main\.js: (?:Arabic|English)$/, // for the AI service
   /^storage\.js: Refusing to save invalid data to \{\}$/, /^updates\.js: GitHub answered \{\}$/,
 ];
 const FOR_THE_LOG = /console\.(?:error|warn|log)\($/;

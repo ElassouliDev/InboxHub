@@ -49,12 +49,24 @@ contextBridge.exposeInMainWorld('api', {
   removePin: (current) => ipcRenderer.invoke('lock:remove', current),
   stopSound: (id) => ipcRenderer.invoke('sound:stop', id),
   sleepExplained: () => ipcRenderer.send('sleep:explained'),
+  agentGuideDue: () => ipcRenderer.invoke('agent-guide:due'),
+  agent: () => ipcRenderer.invoke('agent:get'),
+  connectAgent: (connection) => ipcRenderer.invoke('agent:connect', connection),
+  connectAgentVoice: (connection) => ipcRenderer.invoke('agent:connect-voice', connection),
+  agentHear: (recording) => ipcRenderer.invoke('agent:hear', recording),
+  changeAgent: (what, value) => ipcRenderer.invoke('agent:change', what, value),
+  chooseAgentChat: () => ipcRenderer.invoke('agent:choose-chat'),
+  tryAgent: (question) => ipcRenderer.invoke('agent:try', question),
+  agentAnswer: (question) => ipcRenderer.invoke('agent:answer', question),
+  saveAgentReport: (text) => ipcRenderer.invoke('agent:save-report', text),
+  askAgent: (question) => ipcRenderer.invoke('agent:ask', question),
+  agentReport: (chats) => ipcRenderer.invoke('agent:report', chats),
   on: (channel, fn) => {
     const allowed = [
       'switch-index', 'switch-to', 'add-account', 'reload-current', 'theme', 'call-action', 'show-help', 'share', 'update-state', 'update-note',
       'mute-all', 'shake-on-message', 'playing', 'notify-click', 'notify-reply', 'app-menu', 'focus-menu-bar', 'full-screen',
       'settings', 'open-settings', 'work-hours-on', 'recheck-work-hours', 'show-inbox', 'find', 'switcher', 'switch-by', 'unlocked',
-      'saved-replies', 'site-notify', 'language',
+      'saved-replies', 'site-notify', 'language', 'agent', 'agent-voice',
     ];
     if (allowed.includes(channel)) ipcRenderer.on(channel, (_e, ...args) => fn(...args));
   },

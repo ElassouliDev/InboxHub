@@ -13,6 +13,7 @@ window.api.on('language', (next) => {
   showMuteAll(muteAll);
   renderUpdate(updateState);
   renderInboxBadge();
+  renderAgentPage();
   accounts.forEach(paintProblem);
   Object.keys(wakingEls).forEach((id) => {
     const acc = accounts.find((a) => a.id === id);

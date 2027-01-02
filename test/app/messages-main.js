@@ -32,7 +32,9 @@ async function run() {
   ses.setPermissionCheckHandler(() => true);
   ses.protocol.handle('https', (req) => new Response(new URL(req.url).host === 'other.example' ? OTHER : CHAT, { headers: { 'content-type': 'text/html' } }));
 
-  const win = new BrowserWindow({ width: 900, height: 700, webPreferences: { webviewTag: true, contextIsolation: true, nodeIntegration: false } });
+  const win = new BrowserWindow({ width: 900, height: 700, webPreferences: { webviewTag: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  // As in the app: a page whose window is covered keeps its pace.
+  win.webContents.on('will-attach-webview', (_e, webPreferences) => { webPreferences.backgroundThrottling = false; });
   let chat;
   app.on('web-contents-created', (_e, contents) => {
     if (contents.getType() === 'webview') chat = contents;

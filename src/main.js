@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, screen, dialog, webContents, Notification, clipboard, systemPreferences, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, nativeTheme, screen, dialog, webContents, Notification, clipboard, systemPreferences, powerMonitor, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -27,6 +27,8 @@ const I18N = require('./i18n');
 const { named, withRoleWords } = require('./menu-words');
 const { createCaptureGuard } = require('./capture-guard');
 const { createMedia } = require('./media');
+const { setUpAgent } = require('./agent-main');
+const { createLocalVoice } = require('./local-voice');
 const { isSafePicture, readAtMost } = require('./picture-check');
 const { spawn, execFile } = require('child_process');
 
@@ -71,8 +73,10 @@ const setAboutPanel = () => app.setAboutPanelOptions({
 app.setPath('userData', process.env.CHAT_MANAGER_DATA || path.join(app.getPath('appData'), DATA_FOLDER));
 
 // Windows only shows toast notifications for apps with an AppUserModelID,
-// and it must match the installer's appId.
-if (IS_WIN) app.setAppUserModelId(APP_ID);
+// and it must match the installer's appId. Run from the code it needs one of
+// its own: Electron makes a Start menu shortcut for it, and Windows would show
+// Electron's name and logo for the installed InboxHub.
+if (IS_WIN) app.setAppUserModelId(app.isPackaged ? APP_ID : `${APP_ID}.dev`);
 
 // One copy at a time; opening it again brings the running window forward.
 if (!app.requestSingleInstanceLock()) {
@@ -226,6 +230,7 @@ async function removeAllAccounts() {
   settings.workHours = noWorkHours(); // names the groups
   settings.savedReplies = [];
   settings.customSites = {};
+  agent.forgetAll();
 }
 
 // A message box that waits until InboxHub is unlocked, and closes (as if
@@ -1943,6 +1948,7 @@ ipcMain.handle('accounts:wipe', async (_e, id) => {
     note.close();
   }
   appLock.forgetAccount(id);
+  agent.forgetAccount(id);
   // Log the removed account out for good by deleting its stored session.
   await session.fromPartition(`persist:${id}`).clearStorageData();
   if (Array.isArray(settings.recentAccounts) && settings.recentAccounts.includes(id)) {
@@ -1955,6 +1961,13 @@ ipcMain.on('account:shown', (_e, id) => accountShown(id));
 ipcMain.on('sleep:explained', () => {
   settings.sleepExplained = true;
   saveSettings();
+});
+// "How to enable AI" opens by itself only once. Asking counts as having seen it.
+ipcMain.handle('agent-guide:due', () => {
+  if (appLock.isLocked() || settings.agentGuideShown === true) return false;
+  settings.agentGuideShown = true;
+  saveSettings();
+  return true;
 });
 ipcMain.handle('account:busy-with', (_e, id) => (accountIds.includes(id) ? sleepCheck.busyWith(session.fromPartition(`persist:${id}`)) : ['unknown']));
 
@@ -2008,6 +2021,20 @@ setUpBackup({
   accounts: () => savedAccounts,
   settings: settingsView,
   applySetting,
+});
+
+// The AI agent: its settings, what it learned and the AI service it asks.
+const localVoice = createLocalVoice({ folder: path.join(DATA, 'voice-models'), changed: () => send('agent-voice', localVoice.view()) });
+const agent = setUpAgent({
+  localVoice,
+  file: path.join(DATA, 'agent.json'),
+  ipcMain,
+  dialog,
+  safeStorage,
+  getWindow: () => win,
+  send,
+  isAccount: (id) => accountIds.includes(id),
+  savedReplies,
 });
 
 ipcMain.on('mute-all:set', (_e, muted) => setMuteAll(muted));

@@ -153,6 +153,20 @@ section { padding-block: 104px; }
 .pin svg { width: 52px; height: 52px; color: var(--accent); }
 .pin p { color: var(--muted); }
 
+.agent { background: #fff; }
+.since { margin-top: 14px; color: var(--ink-soft); font-size: .95rem; }
+.art .msg { max-width: 88%; }
+.voice { display: flex; align-items: center; gap: 12px; padding-block: 12px; }
+.voice svg { width: 24px; height: 24px; flex: none; color: var(--accent); }
+.voice bdi { color: var(--muted); font-size: .8rem; }
+.wave { display: flex; align-items: center; gap: 3px; height: 26px; }
+.wave i { width: 3px; height: 35%; border-radius: 2px; background: var(--muted); }
+.wave i:nth-child(3n) { height: 90%; }
+.wave i:nth-child(4n+1) { height: 60%; }
+.art .heard, .art .by { color: var(--muted); font-size: .85rem; line-height: 1.6; }
+.art .heard { max-width: 88%; margin-bottom: 14px; }
+.art .by { align-self: flex-end; }
+
 .services { list-style: none; padding: 0; margin: 44px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 10px; }
 .services li { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 8px 14px; border-radius: 12px;
   background: var(--side); border: 2px solid var(--bg); font-size: .9rem; font-weight: 600; text-align: center; line-height: 1.4; }

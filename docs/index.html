@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>InboxHub — كل حساباتك في تطبيق واحد</title>
-<meta name="description" content="InboxHub تطبيق مجاني ومفتوح المصدر لويندوز وماك يشغّل عدة حسابات واتساب وتيليجرام وSlack وGmail وغيرها جنباً إلى جنب.">
+<meta name="description" content="InboxHub تطبيق مجاني ومفتوح المصدر لويندوز وماك يشغّل عدة حسابات واتساب وتيليجرام وSlack وGmail وغيرها جنباً إلى جنب، مع وكيل ذكاء اصطناعي يساعدك في الرد على عملائك.">
 <meta name="theme-color" content="#0b141a">
 <meta property="og:title" content="InboxHub">
-<meta property="og:description" content="كل حساباتك في تطبيق واحد. مجاني ومفتوح المصدر لويندوز وماك.">
+<meta property="og:description" content="كل حساباتك في تطبيق واحد، مع وكيل ذكاء اصطناعي يساعدك في الرد على عملائك. مجاني ومفتوح المصدر لويندوز وماك.">
 <meta property="og:image" content="https://elassoulidev.github.io/InboxHub/icon.png">
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,6 +21,7 @@
     <a class="brand" href="#"><img src="icon.png" alt="">InboxHub</a>
     <nav>
       <a href="#features"><span class="ar">المميزات</span><span class="en">Features</span></a>
+      <a href="#agent"><span class="ar">الوكيل الذكي</span><span class="en">AI agent</span></a>
       <a href="#services-section"><span class="ar">الخدمات</span><span class="en">Services</span></a>
       <a href="#install"><span class="ar">التثبيت</span><span class="en">Install</span></a>
       <a href="https://github.com/ElassouliDev/InboxHub">GitHub</a>
@@ -32,7 +33,7 @@
   <div class="wrap">
     <div class="hero">
       <h1><span class="ar">كل حساباتك في تطبيق واحد</span><span class="en">All your accounts in one app</span></h1>
-      <p><span class="ar">شغّل أكثر من واتساب وتيليجرام وSlack وGmail جنباً إلى جنب، لكل حساب جلسته المستقلة، وإشعاراتها كلها أمامك في مكان واحد.</span><span class="en">Run several WhatsApp, Telegram, Slack and Gmail accounts side by side, each in its own session, with every notification in one place.</span></p>
+      <p><span class="ar">شغّل أكثر من واتساب وتيليجرام وSlack وGmail جنباً إلى جنب، لكل حساب جلسته المستقلة، وإشعاراتها كلها في مكان واحد، مع وكيل ذكاء اصطناعي يساعدك في الرد على العملاء.</span><span class="en">Run several WhatsApp, Telegram, Slack and Gmail accounts side by side, each in its own session, with every notification in one place and an AI agent to help answer your clients.</span></p>
       <div class="buttons downloads">
   <a class="btn main" data-file="win" href="https://github.com/ElassouliDev/InboxHub/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3v-6Zm8.5-1.25L21 3v8.5h-9.5V4.25ZM3 12.5h7.5v7.1L3 18.5v-6Zm8.5 0H21V21l-9.5-1.3v-7.2Z"/></svg><span><span class="ar">تحميل لويندوز</span><span class="en">Download for Windows</span><small></small></span></a>
   <a class="btn " data-file="arm" href="https://github.com/ElassouliDev/InboxHub/releases/latest"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 5h14v10H5zM2.5 19h19"/></svg><span><span class="ar">ماك Apple Silicon</span><span class="en">Mac, Apple silicon</span><small></small></span></a>
@@ -130,6 +131,30 @@
     </div>
   </section>
 
+  <section class="agent" id="agent">
+    <div class="wrap">
+      <div class="story">
+        <div>
+          <h2><span class="ar">وكيل ذكاء اصطناعي يرد على عملائك</span><span class="en">An AI agent that answers your clients</span></h2>
+          <p class="lead"><span class="ar">يقرأ رسالة العميل ويكتب الرد بلغته ومن معلومات عملك. وفي واتساب يحوّل الرسائل الصوتية إلى نص ويرد عليها كتابةً، ويمكن أن يتم التحويل على جهازك دون أن يغادره التسجيل.</span><span class="en">It reads a client’s message and answers in their language, from what you told it about your business. In WhatsApp it also writes down voice messages and answers them, and your own computer can do that, so the recording never leaves it.</span></p>
+          <p class="since"><span class="ar">من الإصدار <bdi>1.17</bdi>، ولا يعمل حتى تفعّله.</span><span class="en">From version 1.17, and off until you turn it on.</span></p>
+        </div>
+        <div class="art" aria-hidden="true">
+          <div class="msg voice"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.5v13l10.5-6.5z"/></svg><span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><bdi>0:06</bdi></div>
+          <p class="heard"><span class="ar">رسالة صوتية: «بدي موقع لشركتي، شو بتحتاج مني؟»</span><span class="en">Voice message: “I need a website for my company. What do you need from me?”</span></p>
+          <div class="msg me"><span class="ar">أهلاً! احكيلي شو نشاط الشركة، وشو الصفحات اللي بدك إياها؟</span><span class="en">Hello! What does your company do, and which pages would you like?</span></div>
+          <p class="by"><span class="ar">كتبه وكيل الذكاء الاصطناعي</span><span class="en">Written by the AI agent</span></p>
+        </div>
+      </div>
+      <div class="more"><div><h3><span class="ar">مسودة أو تلقائي</span><span class="en">Draft or automatic</span></h3><p><span class="ar">اختر لكل حساب: يقترح الرد وترسله أنت، أو يرسله وحده. وحدّد المحادثات التي يرد عليها دائماً أو لا يرد عليها أبداً.</span><span class="en">For each account, it suggests an answer for you to send, or sends it by itself. Choose the chats it always or never answers.</span></p></div>
+<div><h3><span class="ar">يتعلّم منك</span><span class="en">Learns from you</span></h3><p><span class="ar">اكتب معلومات عملك، واستورد محادثات سابقة، وصحّح ردوده في محادثة تدريب.</span><span class="en">Write down what you offer, import past chats, and correct its answers in a teaching chat.</span></p></div>
+<div><h3><span class="ar">ما فاتك</span><span class="en">What you missed</span></h3><p><span class="ar">يبحث في واتساب عن محادثات لم يرد عليها أحد، ويكتب مسودات لما تختاره منها.</span><span class="en">It finds WhatsApp chats nobody answered, and drafts replies to the ones you pick.</span></p></div>
+<div><h3><span class="ar">تقرير عن العملاء</span><span class="en">A report on your clients</span></h3><p><span class="ar">ما يريده كل عميل، والبيانات التي أرسلها، وما ينقص، والخطوة التالية. عند الطلب أو كل يوم.</span><span class="en">What each client wants, what they sent, what is missing and your next step. On request or every day.</span></p></div>
+<div><h3><span class="ar">بمفتاحك أنت</span><span class="en">Your own key</span></h3><p><span class="ar"><bdi>Claude</bdi> و<bdi>OpenAI</bdi> و<bdi>Gemini</bdi> وغيرها بمفتاحك وعلى حسابك لديهم، أو <bdi>Ollama</bdi> على جهازك.</span><span class="en">Claude, OpenAI, Gemini and others with your key, billed by them, or Ollama on your computer.</span></p></div>
+<div><h3><span class="ar">يعرف متى يترك الأمر لك</span><span class="en">Knows when to leave it to you</span></h3><p><span class="ar">الشكاوى والدفع وما لا يعرف جوابه يتركه لك. وقد يخطئ كأي ذكاء اصطناعي، فابدأ بالمسودات.</span><span class="en">It is told to leave complaints, payments and what it doesn’t know to you. Like any AI it can be wrong, so start with drafts.</span></p></div></div>
+    </div>
+  </section>
+
   <section class="night" id="services-section">
     <div class="wrap">
       <h2><span class="ar">21 خدمة جاهزة، وأي موقع تضيفه</span><span class="en">21 services built in, plus any site you add</span></h2>
@@ -177,8 +202,9 @@
   <section style="padding-top:0">
     <div class="wrap">
       <h2><span class="ar">أسئلة شائعة</span><span class="en">Questions</span></h2>
-      <details><summary><span class="ar">هل التطبيق مجاني؟</span><span class="en">Is it free?</span></summary><p><span class="ar">نعم. مجاني ومفتوح المصدر برخصة MIT.</span><span class="en">Yes. Free and open source under the MIT license.</span></p></details>
+      <details><summary><span class="ar">هل التطبيق مجاني؟</span><span class="en">Is it free?</span></summary><p><span class="ar">نعم. مجاني ومفتوح المصدر برخصة MIT. وكيل الذكاء الاصطناعي اختياري، وتدفع ثمن استخدامه لخدمة الذكاء الاصطناعي التي تربطها إن كانت مدفوعة.</span><span class="en">Yes. Free and open source under the MIT license. The AI agent is optional: if the AI service you connect charges for use, you pay that service.</span></p></details>
 <details><summary><span class="ar">هل تُحفظ رسائلي في InboxHub؟</span><span class="en">Does InboxHub store my messages?</span></summary><p><span class="ar">صندوق الوارد يبقى في الذاكرة فقط ويُمسح عند الخروج. أما تسجيل دخول كل خدمة فيُحفظ في جلسته على جهازك، كما في المتصفح.</span><span class="en">The Inbox is kept in memory only and is gone when you quit. Each service’s sign-in stays in its own session on your computer, as in a browser.</span></p></details>
+<details><summary><span class="ar">إلى أين تذهب رسائلي إذا فعّلت الوكيل؟</span><span class="en">Where do my messages go if I turn on the AI agent?</span></summary><p><span class="ar">الرسائل التي يرد عليها الوكيل أو يكتب عنها تقريراً، وما علّمته إياه، تُرسل إلى خدمة الذكاء الاصطناعي التي ربطتها. وإذا استخدمت نموذجاً على جهازك تبقى عليه. والتقارير والمهام تُحفظ على جهازك. وللعلم، قد تقيّد واتساب وغيرها الحسابات التي ترسل رسائل تلقائية.</span><span class="en">The messages it answers or reports on, and what you taught it, go to the AI service you connected. With a model on your own computer they stay there. Reports and tasks are saved on your computer. Keep in mind that WhatsApp and other services may limit accounts that send automatic messages.</span></p></details>
 <details><summary><span class="ar">كيف أضيف حسابين من نفس الخدمة؟</span><span class="en">Can I add two accounts of one service?</span></summary><p><span class="ar">اضغط <bdi>+</bdi> واختر الخدمة مرة أخرى. لكل حساب جلسته المستقلة.</span><span class="en">Press + and choose the service again. Each account has its own session.</span></p></details>
 <details><summary><span class="ar">خدمتي ليست في القائمة، ماذا أفعل؟</span><span class="en">My service is not listed.</span></summary><p><span class="ar">اختر <b>موقع آخر</b> واكتب عنوانه (https). يستأذنك الموقع قبل الإشعارات أو الميكروفون أو الكاميرا.</span><span class="en">Choose <b>Other website</b> and type its https address. It asks before using notifications, microphone or camera.</span></p></details>
 <details><summary><span class="ar">لماذا يظهر تحذير عند التثبيت؟</span><span class="en">Why does my computer warn me?</span></summary><p><span class="ar">لأن ملفات التثبيت غير موقّعة بشهادة مدفوعة من Apple أو Microsoft بعد.</span><span class="en">The installers are not signed with a paid Apple or Microsoft certificate yet.</span></p></details>

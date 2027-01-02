@@ -165,11 +165,7 @@ window.api.on('settings', (view) => {
   Settings.refresh();
 });
 
-async function manageReplies() {
-  Settings.open();
-  document.getElementById('settings-replies').scrollIntoView();
-  document.querySelector('#settings-replies button:not([hidden]):not(:disabled)')?.focus({ preventScroll: true });
-}
+const manageReplies = () => Settings.open('replies');
 
 // ---------- the list to pick from ----------
 const repliesDlg = document.getElementById('replies');

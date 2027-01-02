@@ -35,7 +35,7 @@ async function until(what, check, ms = 15000) {
 const LATIN = new RegExp([
   '\\S+@\\S+', 'https?:?/*\\S*', '[a-z.]+\\.example\\.com', '#[0-9a-fA-F]{6}',
   '(?:Ctrl|Cmd|Shift|Alt|Enter|Tab|Esc|Del|F\\d+)(?:[+/]\\S+)*', '[\\u2318\\u21e7]\\S+',
-  'InboxHub', 'Yehia Elassouli', 'WhatsApp', 'Telegram', 'Teams', 'Microsoft', 'Slack', 'Messenger', 'Facebook', 'Instagram', 'LinkedIn', 'X \\(Twitter\\)',
+  'InboxHub', 'Yehia Elassouli', 'WhatsApp', 'Telegram(?: Desktop)?', 'JSON', '\\.zip', 'Teams', 'Microsoft', 'Slack', 'Messenger', 'Facebook', 'Instagram', 'LinkedIn', 'X \\(Twitter\\)',
   'Discord', 'Gmail', 'Google(?: Chat| Workspace)?', 'Outlook(?:\\.com)?', 'Pinterest', 'Upwork', 'Fiverr', 'Freelancer(?:\\.com)?', 'Mostaql', 'GitHub', 'GitLab', 'Behance',
   'Windows', 'Mac(?:OS)?', 'macOS', 'Dock', 'PIN', 'Touch ID', 'QR', 'English', 'Apple', 'Adobe', 'Bitbucket', 'Hotmail', 'Live',
 ].join('|'), 'g');

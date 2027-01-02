@@ -76,7 +76,12 @@
         return same;
       }
 
-      const entry = { key: ++lastKey, accountId, title, body, tag, icon: '', at, seen: false, muted: Boolean(muted), ...handle, reply: null };
+      const entry = { key: ++lastKey, accountId, title, body, tag, icon: '', at, seen: r.open === true, muted: Boolean(muted), ...handle, reply: null,
+        // For the AI agent: the chat's own name and kind (webview-preload.js), and what the agent did.
+        chat: cleanText(r.chat, MAX_TITLE) || title, kind: ['direct', 'group', 'channel'].includes(r.kind) ? r.kind : '', agent: null,
+        open: r.open === true, // it came in the chat on screen, so you have seen it
+        earlier: false, before: null, // found in the chat itself (agent-past.js)
+        heard: '' }; // the words of a voice message (agent.js)
       entries.push(entry);
       // Full: the account with the most entries gives up its oldest, so a noisy
       // one can't push out everybody else's messages.
@@ -110,7 +115,12 @@
     }
 
     const chatOf = (entry) => entries.filter((e) => chatKey(e) === chatKey(entry));
-    const markSeen = (list) => list.forEach((e) => { e.seen = true; });
+    // by: 'page' when the account's page says it was read. That may be because
+    // the AI agent opened the chat to listen (agentOpened), not you.
+    const markSeen = (list, by = 'you') => list.forEach((e) => {
+      if (by === 'you') e.agentOpened = false;
+      e.seen = true;
+    });
     const remove = (list) => {
       const gone = new Set(list);
       entries = entries.filter((e) => !gone.has(e));
@@ -128,7 +138,7 @@
         if (unseen && e.seen && !(keep && keep.has(e.key))) return false;
         if (accounts && !accounts.has(e.accountId)) return false;
         if (!words.length) return true;
-        const text = `${e.title}\n${e.body}\n${nameOf(e.accountId)}`.normalize('NFKC').toLowerCase();
+        const text = `${e.title}\n${e.body}\n${e.heard}\n${nameOf(e.accountId)}`.normalize('NFKC').toLowerCase();
         return words.every((w) => text.includes(w));
       });
     }
