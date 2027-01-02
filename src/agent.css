@@ -112,3 +112,17 @@
 .search-picker-item.at, .search-picker-item:hover { background: var(--hover); }
 .search-picker-item[aria-selected="true"] { font-weight: 600; }
 .search-picker-list .set-hint { margin: 8px 10px; }
+
+/* ---------- "How to enable AI" ---------- */
+#ai-guide { width: 520px; max-height: calc(100vh - var(--title-bar) - 32px); overflow-y: auto; }
+#ai-guide .guide-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+#ai-guide li { position: relative; padding-block: 10px; padding-inline-start: 40px; counter-increment: step; }
+#ai-guide li::before { content: counter(step); position: absolute; inset-inline-start: 0; inset-block-start: 9px; width: 26px; height: 26px; border-radius: 50%; background: var(--hover); font-size: 13px; font-weight: 600; line-height: 26px; text-align: center; }
+#ai-guide li.done::before { content: "\2713"; background: var(--accent); color: var(--on-accent); }
+#ai-guide h4 { margin: 0 0 3px; font-size: 15px; font-weight: 600; }
+#ai-guide li p { margin: 0; line-height: 1.45; }
+#ai-guide .guide-done { margin-inline-start: 8px; font-size: 12px; font-weight: 400; color: var(--muted); }
+#ai-guide .guide-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-block-start: 4px; }
+#ai-guide .link-btn { padding: 2px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+#ai-guide .link-btn:hover { text-decoration: underline; }
+#ai-guide button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }

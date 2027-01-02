@@ -86,6 +86,8 @@ Click the gear at the bottom of the sidebar or press Cmd/Ctrl+, (comma).
 
 ### AI agent
 
+The first time InboxHub opens after it is installed, **How to enable AI** shows the steps. Later it is in Settings → AI agent.
+
 Connect an AI service with **your own key**: Claude, OpenAI, Google Gemini, DeepSeek, Mistral, Groq, OpenRouter, xAI, Qwen and more, [Ollama](https://ollama.com) or LM Studio on this computer, or any other address that works like OpenAI's. The service charges you for what the agent uses.
 
 - **You choose where it answers.** Each account is **Off**, **Draft** (the answer waits in the Inbox for you to send, edit or dismiss) or **Automatic** (it is sent without asking). For each account you also choose direct chats, groups or channels, and can list chats by name to always or never answer. Telegram, Messenger and Teams don't say which chats are groups, so there it is all chats or the ones you list.

@@ -43,6 +43,10 @@ Settings.addSection({
 
     body.append(el('p', 'set-intro', tr('The agent writes answers to your clients in WhatsApp, Telegram, Messenger, Slack, Teams and Discord, and drafts for mail and LinkedIn. You choose the accounts and chats, and whether it sends the answers or leaves them in the Inbox for you to send.')));
 
+    const guideRow = el('div', 'set-actions');
+    guideRow.append(action(tr('How to enable AI'), openAgentGuide));
+    body.append(guideRow);
+
     // The way to what is saved, also when the button in the sidebar is gone.
     const toPage = action(tr('Open the agent\u2019s page'), openAgentPage);
     const toPageRow = el('div', 'set-actions');

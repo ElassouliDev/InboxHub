@@ -1735,4 +1735,5 @@ window.api.on('reload-current', () => activeId && views[activeId]?.reload());
   await persist().catch((err) => { console.error(err); toast(tr(NOT_SAVED)); });
   if (first) activate(first.id);
   else openAddPage();
+  offerAgentGuide(); // agent-guide.js
 })();

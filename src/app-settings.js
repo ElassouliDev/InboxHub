@@ -11,7 +11,7 @@ const oneOf = (...values) => (v) => (values.includes(v) ? v : undefined);
 
 // backup: goes into a backup file, so onto another computer too. Leave it out
 // for what belongs to this computer or this copy of the app. Things the app
-// notes for itself (skippedVersion, trayHintShown, micCheckedOnce) aren't
+// notes for itself (skippedVersion, trayHintShown, micCheckedOnce, agentGuideShown) aren't
 // settings and are never listed.
 const APP_SETTINGS = {
   language: { clean: oneOf('system', 'en', 'ar'), backup: true },

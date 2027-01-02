@@ -22,7 +22,14 @@ function tempFolder(t) {
   return dir;
 }
 
-function startElectron(t, args, { dir }) {
+// guide: leave "How to enable AI" to open by itself, as after installing. It would cover what a test looks at.
+function startElectron(t, args, { dir, guide = false }) {
+  if (!guide) {
+    const file = path.join(dir, 'data', 'settings.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+    fs.writeFileSync(file, JSON.stringify({ ...settings, agentGuideShown: true }));
+  }
   const env = {
     ...process.env,
     CHAT_MANAGER_DATA: path.join(dir, 'data'),

@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('api', {
   removePin: (current) => ipcRenderer.invoke('lock:remove', current),
   stopSound: (id) => ipcRenderer.invoke('sound:stop', id),
   sleepExplained: () => ipcRenderer.send('sleep:explained'),
+  agentGuideDue: () => ipcRenderer.invoke('agent-guide:due'),
   agent: () => ipcRenderer.invoke('agent:get'),
   connectAgent: (connection) => ipcRenderer.invoke('agent:connect', connection),
   connectAgentVoice: (connection) => ipcRenderer.invoke('agent:connect-voice', connection),

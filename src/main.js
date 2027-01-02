@@ -1959,6 +1959,13 @@ ipcMain.on('sleep:explained', () => {
   settings.sleepExplained = true;
   saveSettings();
 });
+// "How to enable AI" opens by itself only once. Asking counts as having seen it.
+ipcMain.handle('agent-guide:due', () => {
+  if (appLock.isLocked() || settings.agentGuideShown === true) return false;
+  settings.agentGuideShown = true;
+  saveSettings();
+  return true;
+});
 ipcMain.handle('account:busy-with', (_e, id) => (accountIds.includes(id) ? sleepCheck.busyWith(session.fromPartition(`persist:${id}`)) : ['unknown']));
 
 ipcMain.on('badge:set', (_e, next) => {
