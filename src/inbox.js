@@ -155,6 +155,7 @@ const REPLY_FAILED = {
   'no-box': trKey('Not sent. The chat\u2019s message box didn\u2019t show up.'),
   'no-type': trKey('Not sent. InboxHub couldn\u2019t type in the chat\u2019s message box.'),
   busy: trKey('Not sent. The account was being used at the same moment.'),
+  answered: trKey('Not sent. You had already answered in this chat.'),
   'not-sent': trKey('Not sent yet. Your reply is typed in the chat: open it and press Enter.'),
   mixed: trKey('Not sent yet. The chat\u2019s message box has something else in it besides your reply: open it and check before pressing Enter.'),
   'left-typed': trKey('Not sent. The page switched chats while your reply was being typed, so it may be in another chat\u2019s message box. Check there before pressing Enter.'),
@@ -181,7 +182,8 @@ function inboxReplyText({ state, reason }) {
   return tr('InboxHub can\u2019t tell whether this was sent. Look in the chat before sending it again.');
 }
 
-function inboxSend(entry, text = (inboxDrafts.get(entry.key) || '').trim()) {
+// byItself: the AI agent sends it without your asking.
+function inboxSend(entry, text = (inboxDrafts.get(entry.key) || '').trim(), byItself = false) {
   if (!text || (entry.reply && entry.reply.state === 'sending')) return;
   inboxDrafts.delete(entry.key);
   if (inboxReplyTo === entry.key) inboxReplyTo = null; // the agent may send while you write to somebody else
@@ -191,7 +193,7 @@ function inboxSend(entry, text = (inboxDrafts.get(entry.key) || '').trim()) {
   try {
     if (!entry.canReply) throw new Error('gone');
     lastUsed[entry.accountId] = Date.now(); // don't fall asleep while sending it
-    views[entry.accountId].send('chat-mgr:notify-reply', { id: entry.id, load: entry.load, text, ref });
+    views[entry.accountId].send('chat-mgr:notify-reply', { id: entry.id, load: entry.load, text, ref, byItself });
   } catch {
     inboxSetReply(entry, { state: 'failed', reason: 'gone' });
     return;
@@ -407,6 +409,7 @@ function inboxMessage(entry, chat, acc, now) {
   clear.setAttribute('aria-label', tr('Clear this message'));
   row.append(clear);
   li.append(row);
+  if (entry.heard) li.append(agentHeard(entry)); // agent.js
 
   if (entry.reply) {
     const { state: how, text: said, reason } = entry.reply;

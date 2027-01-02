@@ -87,13 +87,14 @@ function createAi({ fetch: doFetch = globalThis.fetch } = {}) {
 
   // ---------- OpenAI and services like it ----------
   async function ask({ address, key }, path, body) {
+    const form = body instanceof FormData;
     let response;
     let text = '';
     try {
       response = await doFetch(`${address}${path}`, {
         method: body ? 'POST' : 'GET',
-        headers: { accept: 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
-        body: body && JSON.stringify(body),
+        headers: { accept: 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body && !form ? { 'content-type': 'application/json' } : {}) },
+        body: form ? body : body && JSON.stringify(body),
         redirect: 'error', // the key goes to this address only
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
@@ -155,6 +156,18 @@ function createAi({ fetch: doFetch = globalThis.fetch } = {}) {
     return String(choice.message.content || '').replace(/^\s*<think>[^]*?<\/think>/, '');
   }
 
+  // What is said in a recording, at a service that has a model for it.
+  async function hear(connection, { sound, kind }) {
+    const type = /^audio\/[\w.+-]+/.exec(kind || '')?.[0] || 'audio/ogg';
+    const ending = { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'm4a', 'audio/wav': 'wav', 'audio/webm': 'webm' }[type] || 'ogg'; // they go by the name
+    const body = new FormData();
+    body.append('file', new Blob([sound], { type }), `voice.${ending}`);
+    body.append('model', AI_SERVICES[connection.service].voice);
+    const answer = await ask(openAiLike(connection), '/audio/transcriptions', body);
+    if (!answer || typeof answer.text !== 'string') throw new AiError('service');
+    return answer.text;
+  }
+
   // connection: { service: one of AI_SERVICES, address (only for 'other'), key }
   const run = async (connection, onClaude, onOther) => {
     if (connection.service !== 'claude') return onOther();
@@ -168,6 +181,7 @@ function createAi({ fetch: doFetch = globalThis.fetch } = {}) {
     // Also how a key is checked.
     models: (connection) => run(connection, () => claudeModels(connection), () => otherModels(connection)),
     write: (connection, request) => run(connection, () => claudeWrite(connection, request), () => otherWrite(connection, request)),
+    hear,
   };
 }
 

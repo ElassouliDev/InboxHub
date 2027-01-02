@@ -311,7 +311,9 @@ webFrame.executeJavaScript(`
         at: Date.now(), muted, canReply: canReply && id > 0, chat: chat.about(title, o.tag),
       };
       (iconReady || iconFor(o.icon || o.image)).then((icon) => post({ ...msg, icon, id: pending.has(id) ? id : 0 }));
+      notified = [...notified, { tag: msg.tag, title: msg.title, at: msg.at }].slice(-50);
     };
+    let notified = []; // for watchOpenChat: what the page itself told of
 
     // fromWorker: the page won't hear of a click, so it can only bring up the account.
     const showInApp = (title, opts, fromWorker = false) => {
@@ -355,6 +357,9 @@ webFrame.executeJavaScript(`
         sendIcon: 'ic-send-filled', // the icon's own title, the same in every language
         header: '#main header', name: 'span[dir="auto"]',
         row: '#pane-side [role="listitem"], #pane-side [role="row"]', rowName: 'span[title]',
+        // A message on screen. Its id starts with true_ for your own, false_ for the others'.
+        message: '#main [data-id]', text: '[data-pre-plain-text] .selectable-text',
+        playIcon: 'ic-play-arrow-filled',
       },
       'telegram.org': {
         box: ['#editable-message-text', '.input-message-input[contenteditable="true"]:not(.input-field-input-fake)'],
@@ -419,13 +424,13 @@ webFrame.executeJavaScript(`
       }
       return null;
     };
+    const withIcon = (el, icon) =>
+      (icon ? [...el.querySelectorAll('button svg title')].filter((t) => t.textContent === icon).map((t) => t.closest('button')) : []);
     // The Send button nearest to the box.
     const findSend = (box) => {
       if (!place.send.length) return null;
       for (let el = box.parentElement; el; el = el.parentElement) {
-        const byIcon = place.sendIcon
-          ? [...el.querySelectorAll('button svg title')].filter((t) => t.textContent === place.sendIcon).map((t) => t.closest('button'))
-          : [];
+        const byIcon = withIcon(el, place.sendIcon);
         const shown = [...el.querySelectorAll(place.send.join(', ')), ...byIcon].filter(onScreen);
         if (shown.length) return shown[shown.length - 1];
       }
@@ -451,7 +456,120 @@ webFrame.executeJavaScript(`
       return boxContent(box).empty === empty;
     };
 
-    async function reply(id, text) {
+    // ---------- messages on screen (for the AI agent) ----------
+    const messagesShown = () => {
+      const rows = new Map(); // a row may say its id twice: the outer one counts
+      if (place.message) {
+        document.querySelectorAll(place.message).forEach((el) => {
+          const id = el.getAttribute('data-id');
+          if (/^(true|false)_[^_]+@/.test(id) && !rows.has(id)) rows.set(id, el);
+        });
+      }
+      return [...rows].map(([id, el]) => ({ id, el, mine: id.startsWith('true_'), chat: id.split('_')[1] }));
+    };
+    const textIn = (el) => {
+      const parts = [...el.querySelectorAll(place.text)].filter((p) => !p.parentElement.closest('.selectable-text'));
+      return parts.length ? nameIn(parts[parts.length - 1]) : ''; // a quoted message comes first
+    };
+    const playButton = (el) => withIcon(el, place.playIcon)[0];
+    const lengthIn = (el) => [...el.querySelectorAll('div, span')].map((x) => (x.childElementCount ? '' : x.textContent.trim())).find((x) => /^\\d+(:\\d\\d)+$/.test(x)) || '';
+    let typed = []; // what InboxHub sent here lately
+    // Whether you answered by yourself: the newest message is yours, and not InboxHub's.
+    const answered = () => {
+      const last = messagesShown().pop();
+      return Boolean(last && last.mine && !typed.includes(chat.words(textIn(last.el))));
+    };
+
+    let touchedAt = 0;
+    ['pointerdown', 'keydown', 'wheel'].forEach((type) =>
+      window.addEventListener(type, (e) => { if (e.isTrusted) touchedAt = Date.now(); }, { capture: true, passive: true }));
+    window.__chatMgrIdle = () => Date.now() - touchedAt;
+
+    // A site shows no notification for a message in the chat you are looking
+    // at, so the agent would never hear of it. Watched only when you asked for that.
+    // While you scroll, the page draws old messages anew. So only what comes
+    // after the newest one counts, and only at the end of the chat.
+    const atEnd = (el) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) return p.scrollHeight - p.scrollTop - p.clientHeight < 300;
+      }
+      return true;
+    };
+    const MOST_AT_ONCE = 5; // more in a second is the page loading history
+    let watchTimer = 0;
+    let watched = { chat: '', last: '' };
+    const watchOpenChat = () => {
+      const rows = messagesShown();
+      const last = rows[rows.length - 1];
+      if (!last || !atEnd(last.el)) { watched = { chat: '', last: '' }; return; }
+      const from = rows.findIndex((r) => r.id === watched.last);
+      const fresh = last.chat === watched.chat && from >= 0 ? rows.slice(from + 1) : []; // another chat: start from here
+      watched = { chat: last.chat, last: last.id };
+      if (fresh.length > MOST_AT_ONCE || !document.hasFocus()) return; // without focus the site tells by itself
+      const names = openChatNames();
+      if (names.length !== 1 || !names[0]) return;
+      fresh.filter((r) => !r.mine).forEach(({ id: tag, el }) => {
+        if (notified.some((n) => n.tag === tag || (n.title === names[0] && Date.now() - n.at < 3000))) return;
+        const body = playButton(el) && lengthIn(el) ? '\\u{1F3A4} ' + lengthIn(el) : textIn(el);
+        if (!body) return; // a picture or a file: you see it yourself
+        const n = standIn(names[0], { body, tag });
+        n.onclick = () => {}; // it is open already; if not any more, the reply is refused
+        post({ type: 'inbox', open: true, title: names[0], body, tag, icon: '', at: Date.now(), muted, canReply, chat: chat.about(names[0], tag), id: hold(n) });
+      });
+    };
+    const setWatching = (on) => {
+      if (on === Boolean(watchTimer)) return;
+      clearInterval(watchTimer);
+      watched = { chat: '', last: '' };
+      watchTimer = on && place.message ? setInterval(watchOpenChat, 1000) : 0;
+    };
+
+    // ---------- the recording of a voice message ----------
+    // The page's own Play button fetches it. Just before it would sound, it is
+    // taken instead, so nothing plays and the sender isn't told that you listened.
+    let takeRecording = null;
+    const recordings = new Map(); // the page's blob: addresses of sounds -> the sound
+    const makeUrl = URL.createObjectURL;
+    if (place.message && makeUrl) {
+      URL.createObjectURL = function (thing) {
+        const url = makeUrl.call(URL, thing);
+        if (thing instanceof Blob && /^audio\\//.test(thing.type)) {
+          recordings.set(url, thing);
+          if (recordings.size > 40) recordings.delete(recordings.keys().next().value);
+        }
+        return url;
+      };
+    }
+    async function voice(id, touched) {
+      const tag = pending.has(id) ? String(pending.get(id).n.tag || '') : '';
+      const body = pending.has(id) ? String(pending.get(id).n.body || '') : '';
+      const { reason } = await openChat(id, touched);
+      if (reason) return { ok: false, reason };
+      const length = (body.match(/\\d+(:\\d\\d)+/) || [''])[0];
+      const find = () => {
+        const rows = messagesShown().filter((r) => !r.mine);
+        return rows.find((r) => r.id === tag) || rows.filter((r) => length && playButton(r.el) && lengthIn(r.el) === length).pop();
+      };
+      let button = null;
+      for (let i = 0; i < 60 && !button && !touched(); i++) { // it may still be loading
+        const row = find();
+        button = row && playButton(row.el);
+        if (!button) await sleep(200);
+      }
+      if (touched()) return { ok: false, reason: 'busy' };
+      if (!button) return { ok: false, reason: 'no-voice' };
+      const url = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(''), 10000);
+        takeRecording = (u) => { clearTimeout(timer); resolve(u); };
+        button.click();
+      });
+      takeRecording = null;
+      const sound = recordings.get(url) || (url && await fetch(url).then((r) => r.blob()).catch(() => null));
+      if (!sound || !sound.size || sound.size > 10 * 1024 * 1024) return { ok: false, reason: 'no-voice' };
+      return { ok: true, sound: await sound.arrayBuffer(), kind: sound.type };
+    }
+
+    async function untouched(run) {
       // A click or a key press in the page while the chat opens may have
       // switched to another chat: then nothing is typed.
       let touched = false;
@@ -459,17 +577,18 @@ webFrame.executeJavaScript(`
       window.addEventListener('pointerdown', onTouch, true);
       window.addEventListener('keydown', onTouch, true);
       try {
-        return await typeReply(id, text, () => touched);
+        return await run(() => touched);
       } finally {
         window.removeEventListener('pointerdown', onTouch, true);
         window.removeEventListener('keydown', onTouch, true);
       }
     }
 
-    async function typeReply(id, text, touched) {
+    // Opens the chat of a notification: { title, box }, or { reason } why it isn't certain.
+    async function openChat(id, touched) {
       const title = pending.has(id) ? String(pending.get(id).n.title || '') : '';
-      if (!clickNotification(id)) return { ok: false, reason: 'gone' };
-      const refuse = (reason) => ({ ok: false, reason });
+      if (!clickNotification(id)) return { reason: 'gone' };
+      const refuse = (reason) => ({ reason });
 
       // Wait until the page shows the right chat, with the same message box,
       // for a moment without a change. Time passing proves nothing by itself.
@@ -488,7 +607,16 @@ webFrame.executeJavaScript(`
       if (!named) return refuse('no-chat');
       if (!box || Date.now() - since < 600) return refuse('no-box');
       if (sharedName(title)) return refuse('same-name');
+      return { title, box };
+    }
+
+    // byItself: the AI agent sends it without your asking, so your own answer comes first.
+    async function typeReply(id, text, touched, byItself) {
+      const refuse = (reason) => ({ ok: false, reason });
+      const { title, box, reason } = await openChat(id, touched);
+      if (reason) return refuse(reason);
       if (!boxContent(box).empty) return refuse('draft');
+      if (byItself && answered()) return refuse('answered');
 
       // Such an editor also needs a moment to notice that it has the cursor:
       // text that comes sooner is dropped.
@@ -515,6 +643,7 @@ webFrame.executeJavaScript(`
       }
       if (!holdsOnly(box, text)) return refuse('mixed'); // a draft turned up after all
       if (touched()) return refuse('not-sent');
+      typed = [...typed, chat.words(text)].slice(-20);
       const sendBtn = findSend(box);
       if (sendBtn) {
         (sendBtn.closest('button, [role="button"]') || sendBtn).click();
@@ -545,12 +674,20 @@ webFrame.executeJavaScript(`
         );
       }
       if (m.notifyReply) {
-        const { id, text, ref } = m.notifyReply;
-        queue = queue.then(() => reply(id, String(text || ''))).then(
+        const { id, text, ref, byItself } = m.notifyReply;
+        queue = queue.then(() => untouched((touched) => typeReply(id, String(text || ''), touched, byItself))).then(
           (r) => post({ type: 'notify-reply-result', id, ref, ...r }),
           () => post({ type: 'notify-reply-result', id, ref, ok: false, reason: 'error' }),
         );
       }
+      if (m.notifyVoice) {
+        const { id, ref } = m.notifyVoice;
+        queue = queue.then(() => untouched((touched) => voice(id, touched))).then(
+          (r) => post({ type: 'notify-voice-result', id, ref, ...r }),
+          () => post({ type: 'notify-voice-result', id, ref, ok: false, reason: 'no-voice' }),
+        );
+      }
+      if (typeof m.watch === 'boolean') setWatching(m.watch);
     });
 
     // Closes the notifications the browser shows for this page, without the page
@@ -657,6 +794,13 @@ webFrame.executeJavaScript(`
     let players = []; // the last ones used, for media.js: a voice message often plays outside the page's own elements
     window.__chatMgrPlayed = () => players.map((ref) => ref.deref()).filter(Boolean);
     HTMLMediaElement.prototype.play = function (...args) {
+      const source = this.currentSrc || this.src;
+      if (takeRecording && /^blob:/.test(source) && !(window.HTMLVideoElement && this instanceof HTMLVideoElement)) {
+        const take = takeRecording;
+        takeRecording = null;
+        take(source);
+        return Promise.reject(new DOMException('Not played', 'AbortError'));
+      }
       const userStarted = navigator.userActivation && navigator.userActivation.isActive;
       if (muted && !this.srcObject && !userStarted && Date.now() > ringingUntil) return Promise.resolve();
       if (!this.isConnected) players = [...players.filter((ref) => ref.deref() && ref.deref() !== this), new WeakRef(this)].slice(-20);
@@ -908,7 +1052,7 @@ window.addEventListener('message', (e) => {
     const icon = /^(data:image\/png;base64,|https:)/.test(msg.icon || '') && msg.icon.length <= 200000 ? String(msg.icon) : '';
     ipcRenderer.sendToHost('inbox', {
       id: msg.id | 0, load: PAGE_LOAD, title: s(msg.title, 300), body: s(msg.body, 2000), tag: s(msg.tag, 200), icon,
-      at: Number(msg.at) || 0, muted: Boolean(msg.muted), canReply: Boolean(msg.canReply),
+      at: Number(msg.at) || 0, muted: Boolean(msg.muted), canReply: Boolean(msg.canReply), open: msg.open === true,
       chat: s(msg.chat && msg.chat.name, 300), kind: s(msg.chat && msg.chat.kind, 10),
     });
   }
@@ -916,6 +1060,10 @@ window.addEventListener('message', (e) => {
   if (msg.type === 'mic-silent') ipcRenderer.sendToHost('mic-silent');
   if (msg.type === 'notify-close') ipcRenderer.sendToHost('notify-close', { id: msg.id | 0, load: PAGE_LOAD });
   if (msg.type === 'notify-reply-result') ipcRenderer.sendToHost('notify-reply-result', { id: msg.id | 0, load: PAGE_LOAD, ref: msg.ref | 0, ok: Boolean(msg.ok), reason: s(msg.reason, 40) });
+  if (msg.type === 'notify-voice-result') {
+    const ok = Boolean(msg.ok) && msg.sound instanceof ArrayBuffer && msg.sound.byteLength <= 10 * 1024 * 1024;
+    ipcRenderer.sendToHost('notify-voice-result', { ref: msg.ref | 0, ok, reason: s(msg.reason, 40), ...(ok ? { sound: new Uint8Array(msg.sound), kind: s(msg.kind, 100) } : {}) });
+  }
   if (msg.type === 'share') {
     const s = (v) => String(v || '').slice(0, 4000);
     ipcRenderer.sendToHost('share', { title: s(msg.title), text: s(msg.text), url: s(msg.url) });
@@ -937,11 +1085,18 @@ ipcRenderer.on('chat-mgr:notify-click', (_e, { id, load } = {}) => {
   if (load !== PAGE_LOAD) return ipcRenderer.sendToHost('notify-gone', { id: id | 0, load: String(load || '') });
   window.postMessage({ __chatMgrHost: { notifyClick: id | 0 } }, '*');
 });
-ipcRenderer.on('chat-mgr:notify-reply', (_e, { id, load, text, ref } = {}) => {
+ipcRenderer.on('chat-mgr:notify-voice', (_e, { id, load, ref } = {}) => {
+  if (load !== PAGE_LOAD) return ipcRenderer.sendToHost('notify-voice-result', { ref: ref | 0, ok: false, reason: 'gone' });
+  window.postMessage({ __chatMgrHost: { notifyVoice: { id: id | 0, ref: ref | 0 } } }, '*');
+});
+ipcRenderer.on('chat-mgr:watch', (_e, on) => {
+  window.postMessage({ __chatMgrHost: { watch: Boolean(on) } }, '*');
+});
+ipcRenderer.on('chat-mgr:notify-reply', (_e, { id, load, text, ref, byItself } = {}) => {
   if (load !== PAGE_LOAD) {
     return ipcRenderer.sendToHost('notify-reply-result', { id: id | 0, load: String(load || ''), ref: ref | 0, ok: false, reason: 'gone' });
   }
-  window.postMessage({ __chatMgrHost: { notifyReply: { id: id | 0, ref: ref | 0, text: String(text || '').slice(0, 4000) } } }, '*');
+  window.postMessage({ __chatMgrHost: { notifyReply: { id: id | 0, ref: ref | 0, text: String(text || '').slice(0, 4000), byItself: byItself === true } } }, '*');
 });
 
 // Find in page (find.js) takes the caret out of the message box while it

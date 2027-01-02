@@ -797,7 +797,7 @@ function createView(acc, url = serviceOf(acc).url) {
   // The page that held the notifications is gone.
   wv.addEventListener('did-navigate', () => inboxPageGone(acc.id));
   wv.addEventListener('render-process-gone', () => inboxPageGone(acc.id));
-  wv.addEventListener('dom-ready', () => sendMuteState(acc));
+  wv.addEventListener('dom-ready', () => { sendMuteState(acc); agentWatch(acc); });
   watchLoading(acc, wv);
   if (svc.signIn) {
     wv.addEventListener('did-navigate', (e) => {
@@ -859,6 +859,8 @@ function createView(acc, url = serviceOf(acc).url) {
       const { id, load } = e.args[0] || {};
       window.api.closeNotification(acc.id, id, load);
       inboxNoteGone(acc, e.args[0], { closed: true });
+    } else if (e.channel === 'notify-voice-result') {
+      agentRecordingCame(acc.id, e.args[0] || {});
     } else if (e.channel === 'notify-reply-result') {
       const r = e.args[0] || {};
       if (inboxReplyResult(acc.id, r)) return; // the reply came from the Inbox, which shows how it went

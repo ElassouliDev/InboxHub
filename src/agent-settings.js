@@ -181,6 +181,65 @@ Settings.addSection({
       if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
     });
 
+    const tick = (id, text, what) => {
+      const check = el('input');
+      check.type = 'checkbox';
+      check.id = id;
+      check.onchange = () => change(what, check.checked);
+      const line = el('label');
+      line.append(check, el('span', '', text));
+      const row = el('div', 'agent-kinds');
+      row.append(line);
+      return { check, row };
+    };
+
+    // ---------- while you look at the chat ----------
+    const open = part(tr('While the chat is open'), tr('For WhatsApp accounts set to \u201cAutomatic\u201d. Without this the agent stays silent in an account while you use it.'));
+    const whileOpen = tick('agent-while-open', tr('Also answer in the chat that is open in front of me'), 'while-open');
+    open.append(whileOpen.row, el('p', 'set-hint', tr('It answers once you haven\u2019t touched the page for a few seconds, and not if you have answered or begun to write. For a new message in another chat of the account, it waits a minute and then opens that chat.')));
+    onRefresh(() => { whileOpen.check.checked = Boolean(agentView.whileOpen); });
+
+    // ---------- voice messages ----------
+    const voice = part(tr('Voice messages'), tr('For WhatsApp. A service writes down what the client says, and the agent answers in writing. The recording is sent to that service, which charges you for it.'));
+    const voiceOn = tick('agent-voice-on', tr('Answer voice messages too'), 'voice-on');
+    const voiceSetup = el('div');
+    const voiceWhich = picker(Object.entries(AI_SERVICES).filter(([, s]) => s.voice).map(([id, s]) => [id, s.label]));
+    voiceWhich.id = 'agent-voice-service';
+    const voiceKey = el('input');
+    voiceKey.type = 'password';
+    voiceKey.dir = 'ltr';
+    voiceKey.autocomplete = 'off';
+    voiceKey.id = 'agent-voice-key';
+    const voiceStatus = status();
+    const showVoiceKey = () => {
+      voiceKey.placeholder = agentView.voice.ready && voiceWhich.value === agentView.voice.service ? tr('Saved. Type a new key to change it.')
+        : agentView.hasKey && voiceWhich.value === agentView.service ? tr('Leave empty to use the key from above') : '';
+    };
+    voiceWhich.onchange = showVoiceKey;
+    const voiceConnect = action(tr('Connect'), async () => {
+      voiceConnect.disabled = true;
+      voiceStatus.textContent = tr('Connecting\u2026');
+      const r = await window.api.connectAgentVoice({ service: voiceWhich.value, key: voiceKey.value }).catch(() => ({ error: 'service' }));
+      voiceConnect.disabled = false;
+      if (r.error) { voiceStatus.textContent = agentFailed(r.error); return; }
+      voiceKey.value = '';
+      setAgentView(r);
+      voiceStatus.textContent = r.voice.keyForNow ? tr('Connected. This computer can\u2019t store the key safely, so you need to enter it again after a restart.') : tr('Connected.');
+    }, 'primary');
+    const voiceRow = el('div', 'set-actions');
+    voiceRow.append(voiceConnect, voiceStatus);
+    voiceSetup.append(field(tr('Service'), voiceWhich), field(tr('Key'), voiceKey), voiceRow,
+      el('p', 'set-hint', tr('To get the recording, InboxHub opens the chat, so the client sees your usual read marks, also when the agent only writes drafts.')));
+    voice.append(voiceOn.row, voiceSetup);
+    whenChanged(() => [agentView.voice, agentView.service, agentView.hasKey], () => {
+      voiceOn.check.checked = agentView.voice.on;
+      voiceSetup.hidden = !agentView.voice.on;
+      if (agentView.voice.service) voiceWhich.value = agentView.voice.service;
+      else if (AI_SERVICES[agentView.service]?.voice) voiceWhich.value = agentView.service;
+      showVoiceKey();
+      if (agentView.voice.on && !agentView.voice.ready) voiceStatus.textContent = tr('Not connected yet.');
+    });
+
     // ---------- what it knows ----------
     const about = part(tr('About your business'), tr('Services, prices, opening hours, delivery, rules. The agent uses only what it finds here and in what you teach it. Write nothing a client mustn\u2019t know.'));
     const info = el('textarea');

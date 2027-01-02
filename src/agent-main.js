@@ -19,6 +19,7 @@ const { MAX_INFO, MAX_LESSONS, MAX_AGENT_NAME, MAX_CLOSING, cleanText, cleanRule
 
 const MAX_EXAMPLES = 20;
 const HOUR = 60 * 60 * 1000;
+const MAX_SOUND = 10 * 1024 * 1024; // bytes, over an hour of a voice message
 const MAX_PER_HOUR = 120; // requests: a flood of messages can't run up a bill
 
 const newId = () => crypto.randomUUID();
@@ -28,6 +29,7 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
   const store = createStore(file, isObject);
   let data = clean(store.load(() => ({})));
   let sessionKey = ''; // when the system can't encrypt it, the key is kept until InboxHub quits
+  let sessionVoiceKey = '';
   let chosen = null; // a chat file that was read, until the person says who they are in it
   let asked = []; // when requests were made
 
@@ -46,6 +48,14 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
       showName: v.showName === true,
       closing: cleanText(v.closing, MAX_CLOSING),
       accounts: Object.fromEntries(Object.entries(isObject(v.accounts) ? v.accounts : {}).map(([id, rules]) => [id, cleanRules(rules)])),
+      // Which service writes voice messages down. Without a key of its own it uses
+      // the one above, if that is for the same service.
+      voice: {
+        on: isObject(v.voice) && v.voice.on === true,
+        service: isObject(v.voice) && isAiService(v.voice.service) && AI_SERVICES[v.voice.service].voice ? v.voice.service : '',
+        key: isObject(v.voice) && typeof v.voice.key === 'string' ? v.voice.key : '',
+      },
+      whileOpen: v.whileOpen === true,
       lessons: list(v.lessons, (l) => cleanLesson(l) && withId(cleanLesson(l), l.id), MAX_LESSONS),
       examples: list(v.examples, (e) => isObject(e) && Array.isArray(e.pairs)
         && withId({ name: cleanText(e.name, 200), pairs: e.pairs.filter(isPair), recent: list(e.recent, (l) => isLine(l) && l, 100) }, e.id), MAX_EXAMPLES),
@@ -55,6 +65,8 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     };
   }
 
+  const sharesKey = () => !data.voice.key && !sessionVoiceKey && data.voice.service === data.service;
+  const voiceReady = () => Boolean(data.voice.service && (data.voice.key || sessionVoiceKey || (sharesKey() && (data.key || sessionKey))));
   const view = () => ({
     service: data.service,
     address: data.address,
@@ -68,6 +80,8 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     showName: data.showName,
     closing: data.closing,
     accounts: data.accounts,
+    voice: { on: data.voice.on, service: data.voice.service, ready: voiceReady(), keyForNow: Boolean(sessionVoiceKey) },
+    whileOpen: data.whileOpen,
     lessons: data.lessons,
     examples: data.examples.map(({ id, name, pairs }) => ({ id, name, count: pairs.length })),
     tasks: data.tasks,
@@ -84,14 +98,23 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     return view();
   }
 
-  async function readKey() {
-    if (sessionKey || !data.key) return sessionKey;
+  async function decrypt(kept) {
     try {
-      return (await safeStorage.decryptStringAsync(Buffer.from(data.key, 'base64'))).result;
+      return (await safeStorage.decryptStringAsync(Buffer.from(kept, 'base64'))).result;
     } catch {
       return ''; // another computer's file, or the system forgot its key
     }
   }
+  // '' when it can't be: then it is kept until InboxHub quits.
+  async function encrypt(key) {
+    try {
+      if (key && await safeStorage.isAsyncEncryptionAvailable()) return (await safeStorage.encryptStringAsync(key)).toString('base64');
+    } catch (err) {
+      console.error('The key could not be encrypted:', err.name);
+    }
+    return '';
+  }
+  const readKey = async () => (sessionKey || !data.key ? sessionKey : decrypt(data.key));
 
   async function connect({ service, address, key }) {
     if (!isAiService(service)) return { error: 'service' };
@@ -110,22 +133,57 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
       return { error: err.code || 'service' };
     }
     if (!models.length) return { error: 'no-models' };
-    let kept = '';
-    try {
-      if (use && await safeStorage.isAsyncEncryptionAvailable()) kept = (await safeStorage.encryptStringAsync(use)).toString('base64');
-    } catch (err) {
-      console.error('The key could not be encrypted:', err.name);
-    }
+    const kept = await encrypt(use);
     sessionKey = kept ? '' : use;
     const model = same && models.includes(data.model) ? data.model : service === 'claude' && models.includes(CLAUDE_MODEL) ? CLAUDE_MODEL : models.length === 1 ? models[0] : '';
     return change({ service, address: where, key: kept, models, model });
   }
 
+  // ---------- voice messages ----------
+  async function connectVoice({ service, key }) {
+    if (!isAiService(service) || !AI_SERVICES[service].voice) return { error: 'service' };
+    const typed = typeof key === 'string' ? key.trim() : '';
+    if (/[^\x21-\x7e]/.test(typed)) return { error: 'key' };
+    const same = service === data.voice.service;
+    if (!typed && !(same && voiceReady()) && !(service === data.service && (data.key || sessionKey))) return { error: 'no-key' };
+    if (!typed) return change({ voice: { ...(same ? data.voice : { key: '' }), on: true, service } });
+    try {
+      await ai.models({ service, address: '', key: typed });
+    } catch (err) {
+      return { error: err.code || 'service' };
+    }
+    const kept = await encrypt(typed);
+    sessionVoiceKey = kept ? '' : typed;
+    return change({ voice: { on: true, service, key: kept } });
+  }
+
+  // The words of a client's voice message: { text } or { error }.
+  async function hear({ accountId, sound, kind }) {
+    if (!isAccount(accountId) || (data.accounts[accountId] || {}).mode === 'off' || !data.accounts[accountId]) return { error: 'off' };
+    if (!data.voice.on || !voiceReady()) return { error: 'voice-off' };
+    if (!(sound instanceof Uint8Array) || !sound.length || sound.length > MAX_SOUND) return { error: 'voice-get' };
+    if (!mayAsk()) return { error: 'limit' };
+    const key = sharesKey() ? await readKey() : sessionVoiceKey || await decrypt(data.voice.key);
+    if (!key) return { error: 'voice-key' };
+    asked.push(now());
+    try {
+      const text = cleanText(await ai.hear({ service: data.voice.service, address: '', key }, { sound, kind }), 1900).replace(/\s+/g, ' ');
+      return text ? { text } : { error: 'voice-words' };
+    } catch (err) {
+      if (!err.code) console.error('A voice message could not be read:', err.name);
+      return { error: ['busy', 'offline', 'credit'].includes(err.code) ? err.code : err.code === 'key' ? 'voice-key' : 'voice-words' };
+    }
+  }
+
+  function mayAsk() {
+    asked = asked.filter((at) => now() - at < HOUR);
+    return asked.length < MAX_PER_HOUR;
+  }
+
   // { text } or { error }.
   async function askService({ system, now: today, turns }) {
     if (!data.service || !data.model) return { error: 'not-set-up' };
-    asked = asked.filter((at) => now() - at < HOUR);
-    if (asked.length >= MAX_PER_HOUR) return { error: 'limit' };
+    if (!mayAsk()) return { error: 'limit' };
     const key = await readKey();
     if (!key && !AI_SERVICES[data.service].local) return { error: 'no-key' };
     asked.push(now());
@@ -256,6 +314,8 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     model: (v) => (data.models.includes(v) ? change({ model: v }) : view()),
     info: (v) => change({ info: v }),
     signature: ({ name, showName, closing }) => change({ name, showName, closing }),
+    'voice-on': (on) => change({ voice: { ...data.voice, on: on === true } }),
+    'while-open': (on) => change({ whileOpen: on === true }),
     account: ({ id, rules }) => (isAccount(id) ? change({ accounts: { ...data.accounts, [id]: rules } }) : view()),
     'add-lesson': (v) => {
       const lesson = cleanLesson(v);
@@ -281,8 +341,8 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     'remove-report': (day) => change({ reports: data.reports.filter((r) => r.day !== day) }),
     'clear-done': () => change({ tasks: data.tasks.filter((t) => !t.done) }),
     disconnect: () => {
-      sessionKey = '';
-      return change({ service: '', address: '', key: '', model: '', models: [] });
+      sessionKey = sessionVoiceKey = '';
+      return change({ service: '', address: '', key: '', model: '', models: [], voice: { on: false, service: '', key: '' } });
     },
   };
 
@@ -294,6 +354,8 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
   });
   handle('agent:get', view);
   handle('agent:connect', (v) => connect(v || {}));
+  handle('agent:connect-voice', (v) => connectVoice(v || {}));
+  handle('agent:hear', (v) => hear(v || {}));
   handle('agent:change', (what, value) => (Object.hasOwn(CHANGES, what) ? CHANGES[what](value) : view()));
   handle('agent:choose-chat', chooseChat);
   handle('agent:report', (v) => report(v || {}));
@@ -315,7 +377,7 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     },
     // With "Forgot the PIN": everything goes, also the key.
     forgetAll: () => {
-      sessionKey = '';
+      sessionKey = sessionVoiceKey = '';
       store.save({});
       data = clean({});
     },

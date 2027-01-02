@@ -51,6 +51,8 @@ contextBridge.exposeInMainWorld('api', {
   sleepExplained: () => ipcRenderer.send('sleep:explained'),
   agent: () => ipcRenderer.invoke('agent:get'),
   connectAgent: (connection) => ipcRenderer.invoke('agent:connect', connection),
+  connectAgentVoice: (connection) => ipcRenderer.invoke('agent:connect-voice', connection),
+  agentHear: (recording) => ipcRenderer.invoke('agent:hear', recording),
   changeAgent: (what, value) => ipcRenderer.invoke('agent:change', what, value),
   chooseAgentChat: () => ipcRenderer.invoke('agent:choose-chat'),
   tryAgent: (question) => ipcRenderer.invoke('agent:try', question),

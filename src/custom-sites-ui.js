@@ -59,7 +59,7 @@ window.api.on('site-notify', (ids) => { siteNotify = ids; });
 // 'notify': the app shows the notification, as it does for a site with a chat
 // service's address and, while locked, for every site.
 const ABOUT_NOTIFYING = new Set([
-  'notification-click', 'message', 'inbox', 'call', 'call-ended', 'call-action-result', 'notify', 'notify-close', 'notify-gone', 'notify-reply-result',
+  'notification-click', 'message', 'inbox', 'call', 'call-ended', 'call-action-result', 'notify', 'notify-close', 'notify-gone', 'notify-reply-result', 'notify-voice-result',
 ]);
 function siteMayNot(acc, channel) {
   if (channel === 'share') return acc.id !== activeId || isPageOpen();

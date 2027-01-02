@@ -22,7 +22,7 @@ function reportChats() {
     const chat = chats.get(key) || { accountId: e.accountId, chat: e.chat, lines: [] };
     chats.delete(key); // and back in, as the newest
     chats.set(key, chat);
-    chat.lines.push({ role: 'client', text: e.body });
+    chat.lines.push({ role: 'client', text: AGENT.said(e) });
     if (e.reply && e.reply.state === 'sent') chat.lines.push({ role: 'me', text: e.reply.text });
   });
   return [...chats.values()].reverse();

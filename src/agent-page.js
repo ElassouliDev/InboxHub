@@ -84,7 +84,7 @@ function agentWaitingItem(entry) {
   button(tr('Dismiss'), 'dismiss', () => setAgentState(entry, null));
   const from = make('p', 'set-hint', `${acc.name} \u00b7 `);
   from.append(inboxTime(entry.at, Date.now()));
-  li.append(name, from, text, make('p', 'agent-says', failed ? agentFailed(entry.agent.code) : tr('The AI agent left this one for you.')), actions);
+  li.append(name, from, text, ...(entry.heard ? [agentHeard(entry)] : []), make('p', 'agent-says', failed ? agentFailed(entry.agent.code) : tr('The AI agent left this one for you.')), actions);
   return li;
 }
 

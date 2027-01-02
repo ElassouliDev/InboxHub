@@ -7,9 +7,13 @@
 const AGENT_PAUSE_MS = 4000; // people write in several short messages: wait for the last one
 const AGENT_RETRY_MS = 5000;
 const AGENT_WAIT_MAX_MS = 10 * 60 * 1000;
+const AGENT_IDLE_MS = 5000; // you don't touch the page: the chat on screen may be answered
+const AGENT_AWAY_MS = 60 * 1000; // and after this long another chat may be opened
+const AGENT_VOICES = 5; // voice messages listened to for one answer
+const AGENT_VOICE_WAIT_MS = 60 * 1000;
 const AGENT_PER_CHAT = 10; // automatic answers in one chat an hour: two robots must not talk for ever
 
-let agentView = { ready: false, accounts: {}, lessons: [], examples: [], models: [], tasks: [], reports: [], daily: { on: false, at: '18:00', last: '' } };
+let agentView = { ready: false, accounts: {}, lessons: [], examples: [], models: [], tasks: [], reports: [], voice: { on: false, service: '', ready: false }, whileOpen: false, daily: { on: false, at: '18:00', last: '' } };
 const agentTimers = new Map(); // chat -> timer
 const agentSentAt = new Map(); // chat -> times of automatic answers
 
@@ -31,6 +35,11 @@ const AGENT_FAILED = {
   limit: trKey('The agent has answered very many messages this hour, so it is taking a break.'),
   'not-set-up': trKey('Connect an AI service and choose a model first.'),
   nothing: trKey('There is nothing to work with yet.'),
+  'voice-key': trKey('The service for voice messages didn\u2019t accept the key. Check it in Settings, under AI agent.'),
+  'voice-get': trKey('The agent couldn\u2019t get this voice message from the chat. Listen to it yourself.'),
+  'voice-words': trKey('The agent couldn\u2019t make out this voice message. Listen to it yourself.'),
+  'voice-off': trKey('Choose a service for voice messages in Settings, under AI agent.'),
+  'voice-busy': trKey('You were using this account, so the agent couldn\u2019t open the chat to get the voice message.'),
   address: trKey('This address can\u2019t be used. It must start with https://, or with http://localhost for a service on this computer.'),
   'no-models': trKey('The AI service offers no models.'),
   report: trKey('The AI service\u2019s report couldn\u2019t be read. Try again, or choose another model.'),
@@ -64,14 +73,16 @@ function agentMessage(entry) {
 
 async function agentWrite(entry, auto = false) {
   const state = setAgentState(entry, { state: 'writing' });
+  const gone = () => entry.agent !== state || inbox.get(entry.key) !== entry;
   let r;
   try {
-    r = await window.api.agentAnswer({ accountId: entry.accountId, kind: AGENT.MAIL.includes(agentService(entry.accountId)) ? 'mail' : entry.kind, turns: AGENT.turnsOf(agentChat(entry), entry) });
+    const error = await agentListen(entry, gone);
+    r = gone() ? {} : error ? { error } : await window.api.agentAnswer({ accountId: entry.accountId, kind: AGENT.MAIL.includes(agentService(entry.accountId)) ? 'mail' : entry.kind, turns: AGENT.turnsOf(agentChat(entry), entry) });
   } catch {
     r = { error: 'service' };
   }
   // Dismissed, cleared from the list, or overtaken by a newer message.
-  if (entry.agent !== state || inbox.get(entry.key) !== entry) return;
+  if (gone()) return;
   if (r.text) {
     const draft = setAgentState(entry, { state: 'draft', text: r.text });
     if (auto) agentSendWhenFree(entry, draft, Date.now() + AGENT_WAIT_MAX_MS);
@@ -80,32 +91,107 @@ async function agentWrite(entry, auto = false) {
   }
 }
 
+// ---------- voice messages ----------
+const agentRecordings = new Map(); // ref -> { accountId, done }
+let agentRecordingSeq = 0;
+
+// Writes down the voice messages that wait for an answer, each only once.
+// Returns what went wrong, or nothing.
+async function agentListen(entry, gone) {
+  const { on, ready } = agentView.voice;
+  if (!on || agentService(entry.accountId) !== 'whatsapp') return ''; // it is left to you (agent-prompt.js)
+  const before = agentChat(entry).filter((e) => e.at < entry.at || (e.at === entry.at && e.key <= entry.key));
+  const waiting = before.slice(before.findLastIndex((e) => e.reply && e.reply.state === 'sent') + 1);
+  const voices = waiting.filter((e) => AGENT.isVoice(e) && !e.heard && (e.live || e === entry)).slice(-AGENT_VOICES);
+  if (voices.length && !ready) return 'voice-off';
+  const until = Date.now() + AGENT_WAIT_MAX_MS;
+  for (const e of voices) {
+    while (!await agentMayOpen(entry)) {
+      if (Date.now() > until) return 'voice-busy';
+      await new Promise((ok) => setTimeout(ok, AGENT_RETRY_MS));
+      if (gone()) return '';
+    }
+    const recording = await agentRecording(e);
+    if (gone()) return '';
+    if (!recording.ok) return recording.reason === 'busy' ? 'voice-busy' : 'voice-get';
+    const r = await window.api.agentHear({ accountId: e.accountId, sound: recording.sound, kind: recording.kind });
+    if (r.error) return r.error;
+    e.heard = r.text;
+    renderInboxSoon();
+    if (gone()) return '';
+  }
+  return '';
+}
+
+// The page opens the chat and hands over the sound, without playing it (webview-preload.js).
+function agentRecording(entry) {
+  return new Promise((resolve) => {
+    const ref = ++agentRecordingSeq;
+    const done = (r) => { clearTimeout(timer); agentRecordings.delete(ref); resolve(r); };
+    const timer = setTimeout(() => done({ ok: false }), AGENT_VOICE_WAIT_MS);
+    agentRecordings.set(ref, { accountId: entry.accountId, done });
+    try {
+      if (!entry.live) throw new Error('gone');
+      lastUsed[entry.accountId] = Date.now(); // don't fall asleep meanwhile
+      views[entry.accountId].send('chat-mgr:notify-voice', { id: entry.id, load: entry.load, ref });
+    } catch {
+      done({ ok: false, reason: 'gone' });
+    }
+  });
+}
+function agentRecordingCame(accountId, r) {
+  const waiting = agentRecordings.get(r.ref);
+  if (waiting && waiting.accountId === accountId) waiting.done(r);
+}
+
+function agentHeard(entry) {
+  const words = make('p', 'agent-heard', tr('Voice message: \u201c{text}\u201d', { text: entry.heard }));
+  words.dir = 'auto';
+  return words;
+}
+
+// ---------- the chat on screen ----------
+// WhatsApp shows no notification for a message in the chat you are looking at,
+// so its page has to watch for one. Only for accounts answered by themselves.
+function agentWatch(acc) {
+  const on = Boolean(agentView.ready && agentView.whileOpen && acc.service === 'whatsapp' && agentRules(acc.id).mode === 'auto');
+  try { views[acc.id]?.send('chat-mgr:watch', on); } catch {} // not loaded yet: it is told when it is
+}
+
 // ---------- sending by itself ----------
 // Somebody is dealing with this chat already: the answer stays a draft.
 function agentTaken(entry) {
   const writing = inboxReplyTo && inbox.get(inboxReplyTo);
-  return entry.seen || Boolean(entry.reply) || !entry.canReply || Boolean(writing && agentChatKey(writing) === agentChatKey(entry));
+  return (entry.seen && !entry.open) || Boolean(entry.reply) || !entry.canReply || Boolean(writing && agentChatKey(writing) === agentChatKey(entry));
 }
 // Sending opens the chat in its account, which would pull the page away from under you.
 const agentInUse = (accountId) => activeId === accountId && !isPageOpen() && document.hasFocus();
+// With "answer while open" it may once you leave the page alone for a moment.
+async function agentMayOpen(entry) {
+  if (!agentInUse(entry.accountId)) return true;
+  if (!agentView.whileOpen) return false;
+  const idle = await views[entry.accountId].executeJavaScript('window.__chatMgrIdle ? window.__chatMgrIdle() : 0').catch(() => 0);
+  return idle >= (entry.open ? AGENT_IDLE_MS : AGENT_AWAY_MS);
+}
 
-function agentSendWhenFree(entry, draft, until) {
+async function agentSendWhenFree(entry, draft, until) {
   const key = agentChatKey(entry);
+  const free = await agentMayOpen(entry);
   const recent = (agentSentAt.get(key) || []).filter((at) => Date.now() - at < 60 * 60 * 1000);
   const still = entry.agent === draft && inbox.get(entry.key) === entry;
   if (!still || agentTaken(entry) || AGENT.decide(agentView.accounts[entry.accountId], entry).mode !== 'auto') return;
   if (recent.length >= AGENT_PER_CHAT || Date.now() > until) return;
-  if (agentInUse(entry.accountId)) {
+  if (!free) {
     setTimeout(() => agentSendWhenFree(entry, draft, until), AGENT_RETRY_MS);
     return;
   }
   agentSentAt.set(key, [...recent, Date.now()]);
-  agentSend(entry, draft.text);
+  agentSend(entry, draft.text, true);
 }
 
-function agentSend(entry, text) {
+function agentSend(entry, text, byItself = false) {
   entry.agent = { state: 'sent' };
-  inboxSend(entry, text);
+  inboxSend(entry, text, byItself);
 }
 
 // ---------- in the Inbox ----------
@@ -171,6 +257,7 @@ async function agentAlways(entry) {
 
 function setAgentView(next) {
   agentView = next;
+  accounts.forEach(agentWatch);
   Settings.refresh();
   renderInboxSoon();
   renderAgentPage(); // agent-page.js

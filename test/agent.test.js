@@ -168,6 +168,7 @@ function agentIn(t, { encrypts = true } = {}) {
       now: () => world.at,
       ai: {
         models: async (c) => { world.asked.push(c); return ['claude-opus-5-6', 'm2']; },
+        hear: async (c, r) => { world.asked.push({ ...c, ...r }); return world.words; },
         write: async (c, r) => { world.asked.push({ ...c, ...r }); return world.answer; },
       },
     });
@@ -332,6 +333,45 @@ test('the name and closing are added once, and only for clients', async (t) => {
   await w.call('change', 'signature', { closing: 'Bye' });
   w.answer = HAND_OVER;
   assert.deepEqual(await w.call('answer', { accountId: 'a', turns }), { handOver: true });
+});
+
+test('voice messages are written down only when that is on, with a key of its own or the same service\u2019s', async (t) => {
+  const w = agentIn(t);
+  w.words = ' What is\nthe price? ';
+  const sound = { accountId: 'a', sound: new Uint8Array([1, 2]), kind: 'audio/ogg; codecs=opus' };
+  await w.call('connect', { service: 'claude', key: 'main-key' });
+  assert.deepEqual(await w.call('hear', sound), { error: 'off' });
+  await w.call('change', 'account', { id: 'a', rules: { mode: 'draft' } });
+  assert.deepEqual(await w.call('hear', sound), { error: 'voice-off' });
+  assert.deepEqual(await w.call('connect-voice', { service: 'claude', key: 'k' }), { error: 'service' }); // takes no sound
+  assert.deepEqual(await w.call('connect-voice', { service: 'groq', key: '' }), { error: 'no-key' });
+  const view = await w.call('connect-voice', { service: 'groq', key: 'voice-key' });
+  assert.deepEqual(view.voice, { on: true, service: 'groq', ready: true, keyForNow: false });
+  for (const name of fs.readdirSync(w.dir)) assert.ok(!fs.readFileSync(path.join(w.dir, name), 'utf8').includes('voice-key'));
+  w.start(); // as after a restart
+  assert.deepEqual(await w.call('hear', sound), { text: 'What is the price?' });
+  assert.deepEqual([w.asked.at(-1).service, w.asked.at(-1).key], ['groq', 'voice-key']);
+  assert.deepEqual(await w.call('hear', { ...sound, sound: 'x' }), { error: 'voice-get' });
+  w.words = ' ';
+  assert.deepEqual(await w.call('hear', sound), { error: 'voice-words' });
+  await w.call('change', 'voice-on', false);
+  assert.deepEqual(await w.call('hear', sound), { error: 'voice-off' });
+  // The same service for both needs one key, and never sends it elsewhere.
+  await w.call('connect', { service: 'openai', key: 'open-key' });
+  w.words = 'Hi';
+  assert.equal((await w.call('connect-voice', { service: 'openai', key: '' })).voice.ready, true);
+  await w.call('hear', sound);
+  assert.deepEqual([w.asked.at(-1).service, w.asked.at(-1).key], ['openai', 'open-key']);
+  await w.call('connect', { service: 'claude', key: 'main-key' });
+  assert.equal((await w.call('get')).voice.ready, false);
+  assert.deepEqual(await w.call('hear', sound), { error: 'voice-off' });
+});
+
+test('only WhatsApp\u2019s own words for a voice message count as one', () => {
+  const { isVoice, said } = require('../src/agent-rules');
+  for (const body of ['\u{1F3A4} Voice message (0:05)', '\u{1F3A4} \u0631\u0633\u0627\u0644\u0629 \u0635\u0648\u062a\u064a\u0629 (1:02:03)', 'Ann: \u{1F3A4} Voice message (0:05)', '\u{1F3A4} 0:05']) assert.equal(isVoice({ body }), true, body);
+  for (const body of ['', 'Voice message (0:05)', 'I sing \u{1F3A4} at 8:30', '\u{1F3A4}', '\u{1F3B5} Audio (0:05)']) assert.equal(isVoice({ body }), false, body);
+  assert.equal(said({ body: 'x', heard: 'Hi' }), '(voice message) Hi');
 });
 
 test('one report is kept for each day', async (t) => {
