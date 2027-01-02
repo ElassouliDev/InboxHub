@@ -142,8 +142,8 @@ test('only what was asked for comes out of a report', () => {
   ];
   const { text, used } = reportInput(chats, 10000);
   assert.deepEqual(JSON.parse(text).map((c) => c.name), ['Ann', 'Bob']);
-  const report = readReport('Here: {"chats":[{"chat":1,"summary":"S","finished":[2,9,"1"],"tasks":["Pay",5,""]},{"chat":1,"summary":"again"},{"chat":7},{"chat":2,"summary":"B"}]} ok', used);
-  assert.deepEqual(report, [{ accountId: 'a', chat: 'Ann', summary: 'S', finished: ['t2'], tasks: ['Pay'] }, { accountId: 'b', chat: 'Bob', summary: 'B', finished: [], tasks: [] }]);
+  const report = readReport('Here: {"chats":[{"chat":1,"summary":"S","details":[{"name":"Phone","value":5990},{"name":"","value":"x"},7],"missing":["The size",3],"next":"Call Ann","finished":[2,9,"1"],"tasks":["Pay",5,""]},{"chat":1,"summary":"again"},{"chat":7},{"chat":2,"summary":"B"}]} ok', used);
+  assert.deepEqual(report, [{ accountId: 'a', chat: 'Ann', summary: 'S', details: [{ name: 'Phone', value: '5990' }], missing: ['The size'], next: 'Call Ann', finished: ['t2'], tasks: ['Pay'] }, { accountId: 'b', chat: 'Bob', summary: 'B', details: [], missing: [], next: '', finished: [], tasks: [] }]);
   for (const bad of ['', 'no', '{}', '{"chats":{}}']) assert.equal(readReport(bad, used), null);
   assert.equal(reportInput(chats, JSON.stringify(JSON.parse(text)[0]).length + 10).used.length, 1);
 });
@@ -165,6 +165,7 @@ function agentIn(t, { encrypts = true } = {}) {
       send: () => {},
       isAccount: (id) => world.accounts.includes(id),
       savedReplies: () => [],
+      localVoice: world.localVoice,
       now: () => world.at,
       ai: {
         models: async (c) => { world.asked.push(c); return ['claude-opus-5-6', 'm2']; },
@@ -269,7 +270,7 @@ test('the owner can ask about chosen chats and tasks only', async (t) => {
   assert.deepEqual(await w.call('ask', { chats, turns }), { error: 'not-set-up' });
   await w.call('connect', { service: 'claude', key: 'k' });
   await w.call('change', 'account', { id: 'a', rules: { mode: 'draft' } });
-  w.answer = '{"chats":[{"chat":1,"summary":"S","finished":[],"tasks":["Write it","Hidden one"]}]}';
+  w.answer = '{"chats":[{"chat":1,"summary":"S","details":[{"name":"Phone","value":5990},{"name":"","value":"x"},7],"missing":["The size",3],"next":"Call Ann","finished":[],"tasks":["Write it","Hidden one"]}]}';
   await w.call('report', { chats });
   const [shown] = (await w.call('get')).tasks;
   w.answer = 'Two lines:\n1. Ann';
@@ -346,7 +347,7 @@ test('voice messages are written down only when that is on, with a key of its ow
   assert.deepEqual(await w.call('connect-voice', { service: 'claude', key: 'k' }), { error: 'service' }); // takes no sound
   assert.deepEqual(await w.call('connect-voice', { service: 'groq', key: '' }), { error: 'no-key' });
   const view = await w.call('connect-voice', { service: 'groq', key: 'voice-key' });
-  assert.deepEqual(view.voice, { on: true, service: 'groq', ready: true, keyForNow: false });
+  assert.deepEqual(view.voice, { on: true, service: 'groq', ready: true, hasKey: true, keyForNow: false, local: false, model: '', models: [] });
   for (const name of fs.readdirSync(w.dir)) assert.ok(!fs.readFileSync(path.join(w.dir, name), 'utf8').includes('voice-key'));
   w.start(); // as after a restart
   assert.deepEqual(await w.call('hear', sound), { text: 'What is the price?' });
@@ -365,6 +366,36 @@ test('voice messages are written down only when that is on, with a key of its ow
   await w.call('connect', { service: 'claude', key: 'main-key' });
   assert.equal((await w.call('get')).voice.ready, false);
   assert.deepEqual(await w.call('hear', sound), { error: 'voice-off' });
+});
+
+test('voice messages can be written down on this computer, without a key or a service', async (t) => {
+  const w = agentIn(t);
+  const ready = new Set();
+  w.localVoice = {
+    view: () => ['small', 'turbo'].map((id) => ({ id, state: ready.has(id) ? 'ready' : '' })), isReady: (id) => ready.has(id),
+    download: async (id) => Boolean(ready.add(id)), stop: () => {}, remove: (id) => ready.delete(id), hear: async (id, sound) => `${id} heard ${sound.length}`,
+  };
+  w.start();
+  const sound = { accountId: 'a', sound: new Uint8Array([1, 2]), kind: '' };
+  await w.call('connect', { service: 'claude', key: 'main-key' });
+  await w.call('connect-voice', { service: 'groq', key: 'voice-key' });
+  await w.call('change', 'account', { id: 'a', rules: { mode: 'draft' } });
+  let { voice } = await w.call('change', 'voice-local', true);
+  assert.deepEqual([voice.local, voice.ready, voice.hasKey], [true, false, true]); // the key stays for later
+  assert.deepEqual(await w.call('hear', sound), { error: 'voice-off' });
+  ({ voice } = await w.call('change', 'voice-download', 'small'));
+  assert.deepEqual([voice.model, voice.ready], ['small', true]);
+  const { length } = w.asked;
+  assert.deepEqual(await w.call('hear', sound), { text: 'small heard 2' });
+  assert.equal(w.asked.length, length); // no service was asked
+  assert.equal((await w.call('change', 'voice-model', 'turbo')).voice.model, 'small'); // not downloaded
+  await w.call('change', 'voice-download', 'turbo');
+  assert.equal((await w.call('change', 'voice-remove', 'turbo')).voice.model, 'small');
+  w.localVoice.hear = async () => { throw new Error('broken'); };
+  t.mock.method(console, 'error', () => {});
+  assert.deepEqual(await w.call('hear', sound), { error: 'voice-words' });
+  ({ voice } = await w.call('change', 'voice-local', false));
+  assert.deepEqual([voice.service, voice.ready], ['groq', true]);
 });
 
 test('only WhatsApp\u2019s own words for a voice message count as one', () => {

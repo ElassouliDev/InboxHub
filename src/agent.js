@@ -10,10 +10,10 @@ const AGENT_WAIT_MAX_MS = 10 * 60 * 1000;
 const AGENT_IDLE_MS = 5000; // you don't touch the page: the chat on screen may be answered
 const AGENT_AWAY_MS = 60 * 1000; // and after this long another chat may be opened
 const AGENT_VOICES = 5; // voice messages listened to for one answer
-const AGENT_VOICE_WAIT_MS = 60 * 1000;
+const AGENT_PAGE_WAIT_MS = 60 * 1000;
 const AGENT_PER_CHAT = 10; // automatic answers in one chat an hour: two robots must not talk for ever
 
-let agentView = { ready: false, accounts: {}, lessons: [], examples: [], models: [], tasks: [], reports: [], voice: { on: false, service: '', ready: false }, whileOpen: false, daily: { on: false, at: '18:00', last: '' } };
+let agentView = { ready: false, accounts: {}, lessons: [], examples: [], models: [], tasks: [], reports: [], voice: { on: false, service: '', ready: false, local: false, model: '', models: [] }, whileOpen: false, missed: true, daily: { on: false, at: '18:00', last: '' } };
 const agentTimers = new Map(); // chat -> timer
 const agentSentAt = new Map(); // chat -> times of automatic answers
 
@@ -38,7 +38,7 @@ const AGENT_FAILED = {
   'voice-key': trKey('The service for voice messages didn\u2019t accept the key. Check it in Settings, under AI agent.'),
   'voice-get': trKey('The agent couldn\u2019t get this voice message from the chat. Listen to it yourself.'),
   'voice-words': trKey('The agent couldn\u2019t make out this voice message. Listen to it yourself.'),
-  'voice-off': trKey('Choose a service for voice messages in Settings, under AI agent.'),
+  'voice-off': trKey('Set up voice messages in Settings, under AI agent.'),
   'voice-busy': trKey('You were using this account, so the agent couldn\u2019t open the chat to get the voice message.'),
   address: trKey('This address can\u2019t be used. It must start with https://, or with http://localhost for a service on this computer.'),
   'no-models': trKey('The AI service offers no models.'),
@@ -67,7 +67,7 @@ function agentMessage(entry) {
   const state = setAgentState(entry, { state: 'writing' });
   agentTimers.set(key, setTimeout(() => {
     agentTimers.delete(key);
-    if (entry.agent === state) agentWrite(entry, mode === 'auto');
+    if (entry.agent === state) agentWrite(entry, mode === 'auto' && !entry.earlier);
   }, AGENT_PAUSE_MS));
 }
 
@@ -92,8 +92,8 @@ async function agentWrite(entry, auto = false) {
 }
 
 // ---------- voice messages ----------
-const agentRecordings = new Map(); // ref -> { accountId, done }
-let agentRecordingSeq = 0;
+const agentAsked = new Map(); // ref -> { accountId, done }
+let agentAskedSeq = 0;
 
 // Writes down the voice messages that wait for an answer, each only once.
 // Returns what went wrong, or nothing.
@@ -123,24 +123,26 @@ async function agentListen(entry, gone) {
   return '';
 }
 
-// The page opens the chat and hands over the sound, without playing it (webview-preload.js).
-function agentRecording(entry) {
+// The page opens the chat and hands over the sound, without playing it.
+const agentRecording = (entry) => (entry.live ? agentAskPage(entry.accountId, 'chat-mgr:notify-voice', { id: entry.id, load: entry.load }) : Promise.resolve({ ok: false, reason: 'gone' }));
+
+// Asks an account's page for something (webview-preload.js): { ok, reason, ... }.
+function agentAskPage(accountId, channel, what) {
   return new Promise((resolve) => {
-    const ref = ++agentRecordingSeq;
-    const done = (r) => { clearTimeout(timer); agentRecordings.delete(ref); resolve(r); };
-    const timer = setTimeout(() => done({ ok: false }), AGENT_VOICE_WAIT_MS);
-    agentRecordings.set(ref, { accountId: entry.accountId, done });
+    const ref = ++agentAskedSeq;
+    const done = (r) => { clearTimeout(timer); agentAsked.delete(ref); resolve(r); };
+    const timer = setTimeout(() => done({ ok: false }), AGENT_PAGE_WAIT_MS);
+    agentAsked.set(ref, { accountId, done });
     try {
-      if (!entry.live) throw new Error('gone');
-      lastUsed[entry.accountId] = Date.now(); // don't fall asleep meanwhile
-      views[entry.accountId].send('chat-mgr:notify-voice', { id: entry.id, load: entry.load, ref });
+      lastUsed[accountId] = Date.now(); // don't fall asleep meanwhile
+      views[accountId].send(channel, { ...what, ref });
     } catch {
       done({ ok: false, reason: 'gone' });
     }
   });
 }
-function agentRecordingCame(accountId, r) {
-  const waiting = agentRecordings.get(r.ref);
+function agentPageAnswered(accountId, r) {
+  const waiting = agentAsked.get(r.ref);
   if (waiting && waiting.accountId === accountId) waiting.done(r);
 }
 
@@ -263,4 +265,9 @@ function setAgentView(next) {
   renderAgentPage(); // agent-page.js
 }
 window.api.on('agent', setAgentView);
+// How far the download of a speech model is.
+window.api.on('agent-voice', (models) => {
+  agentView.voice.models = models;
+  Settings.refresh();
+});
 window.addEventListener('load', () => window.api.agent().then(setAgentView).catch((err) => console.error('The AI agent is off:', err.message)));

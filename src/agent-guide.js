@@ -39,7 +39,7 @@ function openAgentGuide() {
   step(Boolean(agentView.info), tr('Describe your business'), tr('Write what you offer, your prices and your opening hours. The agent answers only from what you tell it.'));
   step(agentView.examples.length > 0, tr('Let it learn from past chats (optional)'), tr('Export a chat with a client from WhatsApp or Telegram and choose the file under \u201cLearn from past chats\u201d. The agent learns your style from your answers.'));
   step(agentIsOn(), tr('Turn it on for an account'), tr('Under \u201cAccounts\u201d, choose \u201cDraft\u201d to check each answer before you send it, or \u201cAutomatic\u201d to have it sent by itself.'));
-  step(agentView.voice.on && agentView.voice.ready, tr('Voice messages (optional)'), tr('For WhatsApp. Turn them on under \u201cVoice messages\u201d, with a key from OpenAI, Groq, Mistral, DeepInfra or Together. Claude can\u2019t listen to recordings.'));
+  step(agentView.voice.on && agentView.voice.ready, tr('Voice messages (optional)'), tr('For WhatsApp. Turn them on under \u201cVoice messages\u201d. Your computer can write them down after one download, or a service such as OpenAI or Groq with its key. Claude can\u2019t listen to recordings.'));
 
   const actions = el('div', 'dlg-actions');
   const later = el('button', '', tr('Close'));

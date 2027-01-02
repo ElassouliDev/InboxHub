@@ -394,7 +394,7 @@ function inboxMessage(entry, chat, acc, now) {
   if (!entry.seen) open.append(make('span', 'inbox-sr', tr('Unseen: ')));
   const text = make('span', 'inbox-text', entry.body || tr('New notification'));
   text.dir = 'auto';
-  open.append(text, inboxTime(entry.at, now));
+  open.append(text, entry.earlier ? make('span', 'inbox-time', tr('Earlier')) : inboxTime(entry.at, now));
   row.append(open);
 
   const state = entry.reply && entry.reply.state;

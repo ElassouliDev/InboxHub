@@ -6,6 +6,10 @@
 //     body.append(Settings.toggle({ key: 'someSetting', label: tr('…'), hint: tr('…') }));
 //   } });
 //
+// The menu beside them opens one section at a time. A long one can have pages of
+// its own: pages: [['hours', trKey('…')], …], and each of its parts says
+// where it belongs with data-page="hours".
+//
 // build runs the first time the page opens, and again when the language changes.
 // `key` is a setting listed in app-settings.js; a control tied to it changes it
 // straight away and follows changes made in the menus, the tray or the sidebar.
@@ -22,6 +26,10 @@ const Settings = (() => {
   let building = ''; // the section being built
   let view = {};
   let count = 0; // of the controls, for their ids
+  let shown = ''; // what the menu has open: 'general', or 'agent/voice'
+  const menu = document.getElementById('settings-menu');
+  const inOrder = () => [...sections].sort((a, b) => a.order - b.order);
+  const place = (id, page) => (page ? `${id}/${page}` : id);
 
   const isOpen = () => !page.hidden;
 
@@ -56,12 +64,54 @@ const Settings = (() => {
   const inUse = (section, keepAnswers) => [...section.querySelectorAll('textarea, input[type="text"], input[type="password"]')].some((f) => f.value && f.value !== f.dataset.saved)
     || (keepAnswers && [...section.querySelectorAll('[data-answer]')].some((s) => s.textContent));
   function build({ keepAnswers = false } = {}) {
-    [...sections].sort((a, b) => a.order - b.order).forEach((s) => {
+    inOrder().forEach((s) => {
       const old = built.get(s.id);
       if (old && (old.language === I18N.language || inUse(old.section, keepAnswers))) return;
       refreshers = refreshers.filter((r) => r.id !== s.id);
       buildSection(s);
     });
+    show(shown);
+  }
+
+  // Shows one section, or one page of it ('agent/voice'), and marks it in the menu.
+  function show(where = '') {
+    const [id, wanted] = where.split('/');
+    const section = sections.find((s) => s.id === id) || inOrder()[0];
+    const pages = (section.pages || []).map(([page]) => page);
+    const page = pages.includes(wanted) ? wanted : pages[0];
+    shown = place(section.id, page);
+    built.forEach((b, key) => {
+      b.section.hidden = key !== section.id;
+      if (key === section.id && page) b.section.querySelectorAll('[data-page]').forEach((part) => { part.classList.toggle('off-page', part.dataset.page !== page); });
+    });
+    drawMenu(section.id);
+  }
+
+  function drawMenu(open) {
+    const focused = menu.contains(document.activeElement) && document.activeElement.id;
+    const item = (where, title, cls = '') => {
+      const b = el('button', cls, tr(title));
+      b.type = 'button';
+      b.id = `settings-menu-${where.replace('/', '-')}`;
+      if (where === shown) b.setAttribute('aria-current', 'page');
+      b.onclick = () => { show(where); page.scrollTop = 0; };
+      return b;
+    };
+    menu.replaceChildren(...inOrder().map((s) => {
+      const li = el('li');
+      const first = item(s.pages ? place(s.id, s.pages[0][0]) : s.id, s.title, s.id === open ? 'on' : '');
+      li.append(first);
+      if (!s.pages) return li;
+      first.id = `settings-menu-${s.id}`;
+      first.setAttribute('aria-expanded', String(s.id === open));
+      if (s.id !== open) return li;
+      first.removeAttribute('aria-current'); // its page below is the one
+      const list = el('ul');
+      list.append(...s.pages.map(([p, title]) => { const line = el('li'); line.append(item(place(s.id, p), title)); return line; }));
+      li.append(list);
+      return li;
+    }));
+    if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   }
 
   // Another language, chosen here: the page keeps its place and the keyboard.
@@ -85,13 +135,14 @@ const Settings = (() => {
     refresh();
   }
 
-  // section: the id of a section to go to.
+  // section: where to go (goTo).
   async function open(section) {
     if (isOpen()) return goTo(section);
     MenuUI.close();
     closeAddPage();
     closeInbox();
     closeAgentPage();
+    if (typeof section === 'string') shown = section;
     build();
     page.hidden = false;
     button.classList.add('on');
@@ -104,11 +155,13 @@ const Settings = (() => {
     goTo(section);
   }
 
-  function goTo(section) {
-    const el = typeof section === 'string' && document.getElementById(`settings-${section}`);
-    if (!el) return;
-    el.scrollIntoView();
-    el.querySelector('button, input')?.focus({ preventScroll: true });
+  // where: 'privacy', or a page of a section: 'agent/voice'.
+  function goTo(where) {
+    if (typeof where !== 'string' || !sections.some((s) => s.id === where.split('/')[0])) return;
+    show(where);
+    page.scrollTop = 0;
+    const parts = [...built.get(where.split('/')[0]).section.querySelectorAll('button, input')];
+    parts.find((c) => c.getClientRects().length && !c.disabled)?.focus({ preventScroll: true });
   }
 
   // Hides the page; whoever calls this shows something else.

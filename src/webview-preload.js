@@ -360,6 +360,7 @@ webFrame.executeJavaScript(`
         // A message on screen. Its id starts with true_ for your own, false_ for the others'.
         message: '#main [data-id]', text: '[data-pre-plain-text] .selectable-text',
         playIcon: 'ic-play-arrow-filled',
+        list: '#pane-side', sentIcon: /^(wds-)?ic-(sent|delivered|read|schedule|check|done|done-all)\\b/,
       },
       'telegram.org': {
         box: ['#editable-message-text', '.input-message-input[contenteditable="true"]:not(.input-field-input-fake)'],
@@ -569,6 +570,114 @@ webFrame.executeJavaScript(`
       return { ok: true, sound: await sound.arrayBuffer(), kind: sound.type };
     }
 
+    // ---------- earlier messages (for the AI agent) ----------
+    const spanWith = (el, text) => [...el.querySelectorAll('span')].some((x) => !x.childElementCount && x.textContent === text);
+    // The chats in the list that are drawn now, from the top.
+    const chatsShown = () => {
+      if (!place.list) return [];
+      const rows = [...document.querySelectorAll(place.row)];
+      return rows.filter((row) => !rows.some((other) => other !== row && other.contains(row))).map((row) => {
+        const titled = [...row.querySelectorAll(place.rowName)];
+        const last = titled.length > 1 ? titled[titled.length - 1] : null; // the newest message
+        const count = [...row.querySelectorAll('[data-testid*="unread-count"], [aria-label]')].map((x) => x.textContent.trim()).find((x) => /^\\p{Nd}+\\+?$/u.test(x));
+        return {
+          row, name: titled.length ? nameIn(titled[0]) : '', preview: last ? chat.clean(last.getAttribute('title') || nameIn(last)) : '', unread: count || '',
+          mine: [...row.querySelectorAll('svg title')].some((x) => place.sentIcon.test(x.textContent)),
+          group: spanWith(row, ':\\u00a0'), // who wrote it, before the message
+        };
+      }).filter((c) => c.name);
+    };
+    const MOST_CHATS = 60;
+    const listedAt = new Map(); // name -> how far down the list its row was
+    // A page out of sight may hear of it late, so it is told, and waited for
+    // until it has drawn the chats that are there.
+    async function scrollList(list, top) {
+      list.scrollTop = top;
+      list.dispatchEvent(new Event('scroll'));
+      const view = list.getBoundingClientRect();
+      const filled = () => {
+        const rows = chatsShown().map((c) => c.row.getBoundingClientRect());
+        return rows.some((r) => r.top <= view.top + 90 && r.bottom > view.top) && rows.some((r) => r.bottom >= view.bottom - 90 && r.top < view.bottom);
+      };
+      await sleep(120);
+      for (let i = 0; i < 10 && !filled(); i++) await sleep(100);
+    }
+    // The list draws only what you see of it, so all: scroll through it, and back.
+    async function chatsListed(all) {
+      const list = document.querySelector(place.list || 'x-none');
+      if (!list) return [];
+      const found = new Map();
+      const before = list.scrollTop;
+      if (all) await scrollList(list, 0);
+      for (let i = 0; i < 30; i++) {
+        const seen = new Set();
+        chatsShown().forEach(({ row, ...c }) => {
+          const key = chat.words(c.name);
+          const known = found.get(key);
+          const top = Math.round(row.getBoundingClientRect().top + list.scrollTop);
+          // Two rows of one name at once, or far apart: two chats, and no telling which one would open.
+          if (known && (seen.has(key) || Math.abs(known.top - top) > 200)) known.twice = true;
+          seen.add(key);
+          if (!known) { found.set(key, { ...c, top, twice: false }); listedAt.set(key, list.scrollTop); }
+        });
+        if (!all || found.size >= MOST_CHATS || list.scrollTop + list.clientHeight >= list.scrollHeight - 2) break;
+        await scrollList(list, list.scrollTop + Math.max(100, list.clientHeight * 0.7));
+      }
+      if (all) await scrollList(list, before);
+      return [...found.values()].slice(0, MOST_CHATS).map(({ top, ...c }) => c);
+    }
+
+    // Opens a chat from the list, as a click on it would.
+    async function openRow(name) {
+      const find = () => chatsShown().find((c) => chat.same(c.name, name));
+      const list = document.querySelector(place.list);
+      if (!find() && list) await scrollList(list, listedAt.get(chat.words(name)) || 0);
+      const found = find();
+      if (!found) return;
+      const at = found.row.querySelector(place.rowName);
+      ['mouseover', 'mousedown', 'mouseup', 'click'].forEach((type) => at.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, button: 0 })));
+    }
+
+    // The newest messages of a chat in the list. What the client wrote since
+    // your last one can be answered from the Inbox, as if it had just come.
+    async function readChat(name, touched) {
+      const refuse = (reason) => ({ ok: false, reason });
+      const opener = (body, tag) => {
+        const n = standIn(name, { body, tag });
+        n.onclick = () => { if (!rightChat(name)) openRow(name); };
+        return hold(n);
+      };
+      const first = opener('', '');
+      const { reason } = await openChat(first, touched);
+      pending.delete(first);
+      if (reason) return refuse(reason);
+      // It may open at the first unread message: go to the end, and wait until nothing more comes.
+      let last = '';
+      let since = Date.now();
+      for (const start = Date.now(); Date.now() - start < 8000 && (!last || Date.now() - since < 900);) {
+        const end = messagesShown().pop();
+        if (end) {
+          for (let p = end.el.parentElement; p; p = p.parentElement) {
+            if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) { p.scrollTop = p.scrollHeight; break; }
+          }
+        }
+        const now = end ? end.id : '';
+        if (now !== last) { last = now; since = Date.now(); }
+        await sleep(150);
+        if (touched()) return refuse('busy');
+      }
+      const rows = messagesShown().slice(-12);
+      if (!rows.length || !rightChat(name)) return refuse('no-chat');
+      if (rows.some((r) => r.chat !== rows[0].chat)) return refuse('no-chat'); // still changing over
+      const unanswered = rows.length - rows.findLastIndex((r) => r.mine) - 1;
+      if (!unanswered) return refuse('answered');
+      const messages = rows.map(({ id: tag, el, mine }, i) => {
+        const text = playButton(el) && lengthIn(el) ? '\\u{1F3A4} ' + lengthIn(el) : textIn(el);
+        return { mine, text, tag, id: i >= rows.length - Math.min(unanswered, 5) ? opener(text, tag) : 0 };
+      });
+      return { ok: true, chat: chat.about(name, rows[0].id), messages };
+    }
+
     async function untouched(run) {
       // A click or a key press in the page while the chat opens may have
       // switched to another chat: then nothing is typed.
@@ -688,6 +797,20 @@ webFrame.executeJavaScript(`
         );
       }
       if (typeof m.watch === 'boolean') setWatching(m.watch);
+      if (m.chats) {
+        const { ref, all } = m.chats;
+        queue = queue.then(() => chatsListed(all)).then(
+          (chats) => post({ type: 'page-answer', ref, ok: true, chats }),
+          () => post({ type: 'page-answer', ref, ok: false, reason: 'error' }),
+        );
+      }
+      if (m.readChat) {
+        const { ref, name } = m.readChat;
+        queue = queue.then(() => untouched((touched) => readChat(String(name), touched))).then(
+          (r) => post({ type: 'page-answer', ref, ...r }),
+          () => post({ type: 'page-answer', ref, ok: false, reason: 'error' }),
+        );
+      }
     });
 
     // Closes the notifications the browser shows for this page, without the page
@@ -1060,6 +1183,15 @@ window.addEventListener('message', (e) => {
   if (msg.type === 'mic-silent') ipcRenderer.sendToHost('mic-silent');
   if (msg.type === 'notify-close') ipcRenderer.sendToHost('notify-close', { id: msg.id | 0, load: PAGE_LOAD });
   if (msg.type === 'notify-reply-result') ipcRenderer.sendToHost('notify-reply-result', { id: msg.id | 0, load: PAGE_LOAD, ref: msg.ref | 0, ok: Boolean(msg.ok), reason: s(msg.reason, 40) });
+  if (msg.type === 'page-answer') {
+    const list = (v, max) => (Array.isArray(v) ? v.slice(0, max).filter((x) => x && typeof x === 'object') : []);
+    ipcRenderer.sendToHost('page-answer', {
+      ref: msg.ref | 0, load: PAGE_LOAD, ok: Boolean(msg.ok), reason: s(msg.reason, 40),
+      chats: list(msg.chats, 60).map((c) => ({ name: s(c.name, 300), preview: s(c.preview, 300), unread: s(c.unread, 10), mine: Boolean(c.mine), group: Boolean(c.group), twice: Boolean(c.twice) })),
+      chat: s(msg.chat && msg.chat.name, 300), kind: s(msg.chat && msg.chat.kind, 10),
+      messages: list(msg.messages, 12).map((m) => ({ id: m.id | 0, mine: Boolean(m.mine), text: s(m.text, 2000), tag: s(m.tag, 200) })),
+    });
+  }
   if (msg.type === 'notify-voice-result') {
     const ok = Boolean(msg.ok) && msg.sound instanceof ArrayBuffer && msg.sound.byteLength <= 10 * 1024 * 1024;
     ipcRenderer.sendToHost('notify-voice-result', { ref: msg.ref | 0, ok, reason: s(msg.reason, 40), ...(ok ? { sound: new Uint8Array(msg.sound), kind: s(msg.kind, 100) } : {}) });
@@ -1088,6 +1220,12 @@ ipcRenderer.on('chat-mgr:notify-click', (_e, { id, load } = {}) => {
 ipcRenderer.on('chat-mgr:notify-voice', (_e, { id, load, ref } = {}) => {
   if (load !== PAGE_LOAD) return ipcRenderer.sendToHost('notify-voice-result', { ref: ref | 0, ok: false, reason: 'gone' });
   window.postMessage({ __chatMgrHost: { notifyVoice: { id: id | 0, ref: ref | 0 } } }, '*');
+});
+ipcRenderer.on('chat-mgr:chats', (_e, { ref, all } = {}) => {
+  window.postMessage({ __chatMgrHost: { chats: { ref: ref | 0, all: Boolean(all) } } }, '*');
+});
+ipcRenderer.on('chat-mgr:read-chat', (_e, { ref, name } = {}) => {
+  window.postMessage({ __chatMgrHost: { readChat: { ref: ref | 0, name: String(name || '').slice(0, 300) } } }, '*');
 });
 ipcRenderer.on('chat-mgr:watch', (_e, on) => {
   window.postMessage({ __chatMgrHost: { watch: Boolean(on) } }, '*');

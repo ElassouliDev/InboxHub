@@ -4,6 +4,14 @@ Settings.addSection({
   id: 'agent',
   title: trKey('AI agent'),
   order: 45,
+  pages: [
+    ['service', trKey('AI service')],
+    ['accounts', trKey('Accounts')],
+    ['when', trKey('When it answers')],
+    ['voice', trKey('Voice messages')],
+    ['business', trKey('Your business')],
+    ['learn', trKey('Teach the agent')],
+  ],
   build(body) {
     const { el, action, onRefresh } = Settings;
     const change = (what, value) => window.api.changeAgent(what, value);
@@ -22,8 +30,9 @@ Settings.addSection({
       select.append(...options.map(([value, text]) => new Option(text, value)));
       return select;
     };
-    const part = (title, hint) => {
+    const part = (page, title, hint) => {
       const box = el('div', 'agent-part');
+      box.dataset.page = page;
       box.append(el('h3', '', title));
       if (hint) box.append(el('p', 'set-hint', hint));
       body.append(box);
@@ -41,21 +50,24 @@ Settings.addSection({
       });
     };
 
-    body.append(el('p', 'set-intro', tr('The agent writes answers to your clients in WhatsApp, Telegram, Messenger, Slack, Teams and Discord, and drafts for mail and LinkedIn. You choose the accounts and chats, and whether it sends the answers or leaves them in the Inbox for you to send.')));
+    const intro = el('div');
+    intro.dataset.page = 'service';
+    body.append(intro);
+    intro.append(el('p', 'set-intro', tr('The agent writes answers to your clients in WhatsApp, Telegram, Messenger, Slack, Teams and Discord, and drafts for mail and LinkedIn. You choose the accounts and chats, and whether it sends the answers or leaves them in the Inbox for you to send.')));
 
     const guideRow = el('div', 'set-actions');
     guideRow.append(action(tr('How to enable AI'), openAgentGuide));
-    body.append(guideRow);
+    intro.append(guideRow);
 
     // The way to what is saved, also when the button in the sidebar is gone.
     const toPage = action(tr('Open the agent\u2019s page'), openAgentPage);
     const toPageRow = el('div', 'set-actions');
     toPageRow.append(toPage);
-    body.append(toPageRow);
+    intro.append(toPageRow);
     onRefresh(() => { toPageRow.hidden = !agentIsOn() && !agentHasSaved(); });
 
     // ---------- the AI service ----------
-    const service = part(tr('AI service'), tr('You need your own key from the service, which charges you for what the agent uses. The messages it answers, and what you teach it, are sent to that service.'));
+    const service = part('service', tr('AI service'), tr('You need your own key from the service, which charges you for what the agent uses. The messages it answers, and what you teach it, are sent to that service.'));
     const which = searchPicker({ label: tr('Service'), none: tr('Nothing found. Choose \u201cAnother service\u201d to enter its address.') });
     which.id = 'agent-service';
     which.setOptions(Object.entries(AI_SERVICES).map(([id, s]) => [id, id === 'other' ? tr('Another service (enter its address)') : s.local ? tr('{name} (on this computer)', { name: s.label }) : s.label]));
@@ -113,7 +125,7 @@ Settings.addSection({
     });
 
     // ---------- accounts and chats ----------
-    const where = part(tr('Accounts'), tr('\u201cDraft\u201d puts an answer in the Inbox for you to check and send. \u201cAutomatic\u201d sends it without asking.'));
+    const where = part('accounts', tr('Accounts'), tr('\u201cDraft\u201d puts an answer in the Inbox for you to check and send. \u201cAutomatic\u201d sends it without asking.'));
     const accountList = el('div');
     where.append(accountList);
     const KIND_LABELS = { direct: tr('Direct chats'), group: tr('Groups'), channel: tr('Channels'), unknown: tr('Chats that InboxHub can\u2019t tell apart') };
@@ -198,15 +210,42 @@ Settings.addSection({
     };
 
     // ---------- while you look at the chat ----------
-    const open = part(tr('While the chat is open'), tr('For WhatsApp accounts set to \u201cAutomatic\u201d. Without this the agent stays silent in an account while you use it.'));
+    const open = part('when', tr('While the chat is open'), tr('For WhatsApp accounts set to \u201cAutomatic\u201d. Without this the agent stays silent in an account while you use it.'));
     const whileOpen = tick('agent-while-open', tr('Also answer in the chat that is open in front of me'), 'while-open');
     open.append(whileOpen.row, el('p', 'set-hint', tr('It answers once you haven\u2019t touched the page for a few seconds, and not if you have answered or begun to write. For a new message in another chat of the account, it waits a minute and then opens that chat.')));
     onRefresh(() => { whileOpen.check.checked = Boolean(agentView.whileOpen); });
 
+    // ---------- after the internet was away ----------
+    const away = part('when', tr('When the internet was away'), tr('For WhatsApp, which doesn\u2019t tell InboxHub about messages that came in the meantime.'));
+    const missed = tick('agent-missed', tr('Look for missed messages when it is back'), 'missed');
+    away.append(missed.row, el('p', 'set-hint', tr('InboxHub compares the chat list with how it was before, opens the chats with something new, so they count as read, and the agent answers as you chose for the account. After more than two hours away it only writes drafts.')));
+    onRefresh(() => { missed.check.checked = Boolean(agentView.missed); });
+
     // ---------- voice messages ----------
-    const voice = part(tr('Voice messages'), tr('For WhatsApp. A service writes down what the client says, and the agent answers in writing. The recording is sent to that service, which charges you for it.'));
+    const voice = part('voice', tr('Voice messages'), tr('For WhatsApp. What the client says is written down, and the agent answers in writing.'));
     const voiceOn = tick('agent-voice-on', tr('Answer voice messages too'), 'voice-on');
     const voiceSetup = el('div');
+    // On this computer, or by a service.
+    const voiceWho = el('fieldset', 'agent-where');
+    voiceWho.append(el('legend', '', tr('Who writes them down')));
+    const ways = [
+      [true, tr('This computer'), tr('Free, and the recording stays here. You download a speech model once. A dialect may be understood less well, and it takes a while on a slow computer.')],
+      [false, tr('A service, such as Groq or OpenAI'), tr('Fast and accurate. The recording is sent to that service, which charges you for it.')],
+    ].map(([local, label, hint]) => {
+      const line = el('label');
+      const radio = el('input');
+      radio.type = 'radio';
+      radio.name = 'agent-voice-where';
+      radio.id = `agent-voice-${local ? 'here' : 'service-way'}`;
+      radio.onchange = () => change('voice-local', local);
+      const words = el('span');
+      words.append(el('b', '', label), el('span', 'set-hint', hint));
+      line.append(radio, words);
+      voiceWho.append(line);
+      return { local, radio };
+    });
+    const voiceModels = el('ul', 'agent-list voice-models');
+    const voiceCloud = el('div');
     const voiceWhich = picker(Object.entries(AI_SERVICES).filter(([, s]) => s.voice).map(([id, s]) => [id, s.label]));
     voiceWhich.id = 'agent-voice-service';
     const voiceKey = el('input');
@@ -216,7 +255,7 @@ Settings.addSection({
     voiceKey.id = 'agent-voice-key';
     const voiceStatus = status();
     const showVoiceKey = () => {
-      voiceKey.placeholder = agentView.voice.ready && voiceWhich.value === agentView.voice.service ? tr('Saved. Type a new key to change it.')
+      voiceKey.placeholder = agentView.voice.hasKey && voiceWhich.value === agentView.voice.service ? tr('Saved. Type a new key to change it.')
         : agentView.hasKey && voiceWhich.value === agentView.service ? tr('Leave empty to use the key from above') : '';
     };
     voiceWhich.onchange = showVoiceKey;
@@ -232,20 +271,71 @@ Settings.addSection({
     }, 'primary');
     const voiceRow = el('div', 'set-actions');
     voiceRow.append(voiceConnect, voiceStatus);
-    voiceSetup.append(field(tr('Service'), voiceWhich), field(tr('Key'), voiceKey), voiceRow,
-      el('p', 'set-hint', tr('To get the recording, InboxHub opens the chat, so the client sees your usual read marks, also when the agent only writes drafts.')));
+    voiceCloud.append(field(tr('Service'), voiceWhich), field(tr('Key'), voiceKey), voiceRow);
+    voiceSetup.append(voiceWho, voiceModels, voiceCloud, el('p', 'set-hint', tr('To get the recording, InboxHub opens the chat, so the client sees your usual read marks, also when the agent only writes drafts.')));
     voice.append(voiceOn.row, voiceSetup);
-    whenChanged(() => [agentView.voice, agentView.service, agentView.hasKey], () => {
+    const VOICE_NAMES = { small: tr('Smaller and faster'), turbo: tr('More accurate, but much slower') };
+    const DOWNLOAD_FAILED = {
+      offline: tr('The download stopped. Check your internet and press \u201cResume\u201d: it goes on from there.'),
+      damaged: tr('The file arrived damaged. Try again.'),
+      space: tr('There isn\u2019t enough room on the disk.'),
+      save: tr('It couldn\u2019t be saved.'),
+    };
+    const megabytes = (n) => Math.round(n / 1e6).toLocaleString(I18N.locale);
+    function voiceModel({ id, size, got, state, error }) {
+      const li = el('li');
+      const words = el('div', 'set-text');
+      const name = el('label', 'set-label', VOICE_NAMES[id]);
+      const buttons = el('div', 'voice-buttons');
+      const button = (what, label, run, cls = '') => { const b = action(label, run, cls); b.id = `agent-voice-${what}-${id}`; buttons.append(b); };
+      const note = el('p', 'set-hint', state === 'ready' ? tr('Downloaded, {n} MB', { n: megabytes(size) })
+        : state === 'downloading' ? tr('{n} of {of} MB', { n: megabytes(got), of: megabytes(size) })
+          : got ? tr('{n} of {of} MB downloaded', { n: megabytes(got), of: megabytes(size) }) : tr('{n} MB to download', { n: megabytes(size) }));
+      words.append(name, note);
+      if (state === 'ready') {
+        const radio = el('input');
+        radio.type = 'radio';
+        radio.name = 'agent-voice-model';
+        radio.id = name.htmlFor = `agent-voice-model-${id}`;
+        radio.checked = agentView.voice.model === id;
+        radio.onchange = () => change('voice-model', id);
+        li.append(radio);
+        button('remove', tr('Delete'), () => change('voice-remove', id));
+      } else if (state === 'downloading') {
+        const bar = el('progress');
+        bar.max = size;
+        bar.value = got;
+        bar.setAttribute('aria-label', VOICE_NAMES[id]);
+        words.append(bar);
+        button('stop', tr('Pause'), () => change('voice-stop', id));
+      } else {
+        button('download', got ? tr('Resume') : tr('Download'), () => change('voice-download', id), 'primary');
+        if (got) button('remove', tr('Delete'), () => change('voice-remove', id));
+      }
+      if (error) words.append(el('p', 'voice-error', DOWNLOAD_FAILED[error]));
+      li.append(words, buttons);
+      return li;
+    }
+    whenChanged(() => [agentView.voice.models, agentView.voice.model], () => {
+      const focused = voiceModels.contains(document.activeElement) && document.activeElement.id;
+      voiceModels.replaceChildren(...agentView.voice.models.map(voiceModel));
+      // The button pressed is gone: on to the one in its place.
+      if (focused) (document.getElementById(focused) || [...voiceModels.querySelectorAll('button')].find((b) => b.id.endsWith(focused.split('-').at(-1))))?.focus({ preventScroll: true });
+    });
+    whenChanged(() => [{ ...agentView.voice, models: 0 }, agentView.service, agentView.hasKey], () => {
+      ways.forEach(({ local, radio }) => { radio.checked = agentView.voice.local === local; });
+      voiceModels.hidden = !agentView.voice.local;
+      voiceCloud.hidden = agentView.voice.local;
       voiceOn.check.checked = agentView.voice.on;
       voiceSetup.hidden = !agentView.voice.on;
       if (agentView.voice.service) voiceWhich.value = agentView.voice.service;
       else if (AI_SERVICES[agentView.service]?.voice) voiceWhich.value = agentView.service;
       showVoiceKey();
-      if (agentView.voice.on && !agentView.voice.ready) voiceStatus.textContent = tr('Not connected yet.');
+      if (agentView.voice.on && !agentView.voice.hasKey) voiceStatus.textContent = tr('Not connected yet.');
     });
 
     // ---------- what it knows ----------
-    const about = part(tr('About your business'), tr('Services, prices, opening hours, delivery, rules. The agent uses only what it finds here and in what you teach it. Write nothing a client mustn\u2019t know.'));
+    const about = part('business', tr('About your business'), tr('Services, prices, opening hours, delivery, rules. The agent uses only what it finds here and in what you teach it. Write nothing a client mustn\u2019t know.'));
     const info = el('textarea');
     info.rows = 7;
     info.dir = 'auto';
@@ -265,7 +355,7 @@ Settings.addSection({
     whenChanged(() => agentView.info, () => { info.value = info.dataset.saved = agentView.info || ''; });
 
     // ---------- its name and closing ----------
-    const sign = part(tr('Name and closing'), tr('Added to every answer the agent writes for a client. In chats it all goes on one line.'));
+    const sign = part('business', tr('Name and closing'), tr('Added to every answer the agent writes for a client. In chats it all goes on one line.'));
     const name = el('input');
     name.type = 'text';
     name.dir = 'auto';
@@ -299,7 +389,7 @@ Settings.addSection({
     });
 
     // ---------- past chats ----------
-    const past = part(tr('Learn from past chats'), tr('Export a chat from WhatsApp (in the chat: More \u2192 Export chat, without media; unpack a .zip first) or from Telegram Desktop (as JSON), then choose the file here. The agent learns your tone from your answers. Phone numbers and mail addresses are left out; the rest is saved on this computer, so choose no chat with secrets in it.'));
+    const past = part('learn', tr('Learn from past chats'), tr('Export a chat from WhatsApp (in the chat: More \u2192 Export chat, without media; unpack a .zip first) or from Telegram Desktop (as JSON), then choose the file here. The agent learns your tone from your answers. Phone numbers and mail addresses are left out; the rest is saved on this computer, so choose no chat with secrets in it.'));
     const chats = el('ul', 'agent-list');
     const pastStatus = status();
     const who = el('div', 'agent-who');
@@ -345,7 +435,7 @@ Settings.addSection({
       removable(e.name, trn(e.count, '{n} answer', '{n} answers'), () => change('remove-chat', e.id)))));
 
     // ---------- the teaching chat ----------
-    const teach = part(tr('Teach the agent in a chat'), tr('Write as a client would and see what the agent answers. Correct an answer, and it remembers yours. You can also give it a rule, such as \u201cNever promise a delivery date\u201d. Nothing here is sent to a client.'));
+    const teach = part('learn', tr('Teach the agent in a chat'), tr('Write as a client would and see what the agent answers. Correct an answer, and it remembers yours. You can also give it a rule, such as \u201cNever promise a delivery date\u201d. Nothing here is sent to a client.'));
     const talk = el('div', 'agent-talk');
     talk.setAttribute('role', 'log');
     const say = el('textarea');

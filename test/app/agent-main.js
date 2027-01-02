@@ -51,7 +51,7 @@ const service = http.createServer((req, res) => {
     requests.push(asked);
     const last = asked.messages.at(-1).content;
     const content = asked.messages[0].content.startsWith('You write a short report')
-      ? JSON.stringify({ chats: JSON.parse(last).map((c) => ({ chat: c.chat, summary: `About ${c.name}`, finished: [], tasks: c.name === 'Ann' ? ['Send <b>Ann</b> the offer'] : [] })) })
+      ? JSON.stringify({ chats: JSON.parse(last).map((c) => ({ chat: c.chat, summary: `About ${c.name}`, ...(c.name === 'Ann' ? { details: [{ name: 'Budget', value: '<i>500</i>' }], missing: ['The logo'], next: 'Send the offer' } : {}), finished: [], tasks: c.name === 'Ann' ? ['Send <b>Ann</b> the offer'] : [] })) })
       : last.endsWith('Who waits?') ? 'Ann waits.\nBob too.'
       : last.includes('angry') ? '[[HAND_OVER]]' : `Re: ${last.split('\n').join(' + ')}`;
     return reply({ choices: [{ message: { content }, finish_reason: 'stop' }] });

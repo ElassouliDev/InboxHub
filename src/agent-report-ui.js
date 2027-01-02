@@ -22,7 +22,7 @@ function reportChats() {
     const chat = chats.get(key) || { accountId: e.accountId, chat: e.chat, lines: [] };
     chats.delete(key); // and back in, as the newest
     chats.set(key, chat);
-    chat.lines.push({ role: 'client', text: AGENT.said(e) });
+    chat.lines.push(...(e.before || []), { role: 'client', text: AGENT.said(e) });
     if (e.reply && e.reply.state === 'sent') chat.lines.push({ role: 'me', text: e.reply.text });
   });
   return [...chats.values()].reverse();
@@ -66,7 +66,7 @@ function renderReport() {
       button(tr('Delete this day\u2019s report'), 'remove', () => window.api.changeAgent('remove-report', report.day)),
     );
     reportBody.replaceChildren(make('h2', '', reportDayName(report.day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })), tools, ...report.chats.map((group, i) => {
-      const { accountId, chat, summary, tasks } = group;
+      const { accountId, chat, summary, details, missing, next, tasks } = group;
       const box = make('section', 'report-chat');
       const name = make('h3', '', chat);
       const text = make('p', '', summary);
@@ -77,7 +77,23 @@ function renderReport() {
         li.dir = 'auto';
         return li;
       }));
-      box.append(name, make('p', 'set-hint', reportAccount(accountId)), text, tasks.length ? list : make('p', 'set-hint', tr('Nothing left to do.')),
+      const more = [];
+      if (details.length) {
+        const facts = make('dl', 'report-details');
+        facts.append(...details.flatMap((d) => [make('dt', '', d.name), make('dd', '', d.value)]));
+        facts.querySelectorAll('dt, dd').forEach((x) => { x.dir = 'auto'; });
+        more.push(make('h4', '', tr('What the client sent')), facts);
+      }
+      const line = (cls, label, words) => {
+        const p = make('p', cls);
+        const said = make('span', '', words);
+        said.dir = 'auto';
+        p.append(make('b', '', label), ' ', said);
+        more.push(p);
+      };
+      if (missing.length) line('report-missing', tr('Still missing:'), missing.join(tr(', ')));
+      if (next) line('report-next', tr('Next step:'), next);
+      box.append(name, make('p', 'set-hint', reportAccount(accountId)), text, ...more, tasks.length ? list : make('p', 'set-hint', tr('Nothing left to do.')),
         // One client's part, without the others: for when it goes to that client.
         button(tr('Copy this chat\u2019s part'), `copy-${i}`, () => copyReport([group])));
       return box;
@@ -127,8 +143,9 @@ async function makeReport() {
   renderReport();
 }
 
-const reportText = (groups) => groups.map(({ accountId, chat, summary, tasks }) => [
-    `${chat} (${reportAccount(accountId)})`, summary, ...tasks.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.text}`),
+const reportText = (groups) => groups.map(({ accountId, chat, summary, details, missing, next, tasks }) => [
+    `${chat} (${reportAccount(accountId)})`, summary, ...details.map((d) => tr('{name}: {note}', { name: d.name, note: d.value })),
+    missing.length ? `${tr('Still missing:')} ${missing.join(tr(', '))}` : '', next ? `${tr('Next step:')} ${next}` : '', ...tasks.map((t) => `${t.done ? '[x]' : '[ ]'} ${t.text}`),
   ].filter(Boolean).join('\n')).join('\n\n');
 
 function copyReport(groups) {

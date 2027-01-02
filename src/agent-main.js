@@ -14,7 +14,7 @@ const { systemText, nowText } = require('./agent-prompt');
 const { readChat, namesIn, exchangesOf, recentOf, MAX_FILE } = require('./agent-learn');
 const REPORT = require('./agent-report');
 const { askSystem, askMaterial } = require('./agent-ask');
-const { AI_SERVICES, isAiService } = require('./agent-services');
+const { AI_SERVICES, isAiService, VOICE_MODELS } = require('./agent-services');
 const { MAX_INFO, MAX_LESSONS, MAX_AGENT_NAME, MAX_CLOSING, cleanText, cleanRules, cleanTurns, cleanAnswer, cleanMail, cleanLesson, signed, unsigned } = require('./agent-rules');
 
 const MAX_EXAMPLES = 20;
@@ -25,7 +25,7 @@ const MAX_PER_HOUR = 120; // requests: a flood of messages can't run up a bill
 const newId = () => crypto.randomUUID();
 const list = (v, clean, max) => (Array.isArray(v) ? v.map(clean).filter(Boolean).slice(0, max) : []);
 
-function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAccount, savedReplies, ai = createAi(), now = Date.now }) {
+function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAccount, savedReplies, localVoice = null, ai = createAi(), now = Date.now }) {
   const store = createStore(file, isObject);
   let data = clean(store.load(() => ({})));
   let sessionKey = ''; // when the system can't encrypt it, the key is kept until InboxHub quits
@@ -49,13 +49,17 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
       closing: cleanText(v.closing, MAX_CLOSING),
       accounts: Object.fromEntries(Object.entries(isObject(v.accounts) ? v.accounts : {}).map(([id, rules]) => [id, cleanRules(rules)])),
       // Which service writes voice messages down. Without a key of its own it uses
-      // the one above, if that is for the same service.
+      // the one above, if that is for the same service. local: this computer does
+      // it (local-voice.js), with the speech model `model`.
       voice: {
         on: isObject(v.voice) && v.voice.on === true,
         service: isObject(v.voice) && isAiService(v.voice.service) && AI_SERVICES[v.voice.service].voice ? v.voice.service : '',
         key: isObject(v.voice) && typeof v.voice.key === 'string' ? v.voice.key : '',
+        local: isObject(v.voice) && v.voice.local === true,
+        model: isObject(v.voice) && typeof v.voice.model === 'string' && Object.hasOwn(VOICE_MODELS, v.voice.model) ? v.voice.model : '',
       },
       whileOpen: v.whileOpen === true,
+      missed: v.missed !== false, // answers what came while the internet was away
       lessons: list(v.lessons, (l) => cleanLesson(l) && withId(cleanLesson(l), l.id), MAX_LESSONS),
       examples: list(v.examples, (e) => isObject(e) && Array.isArray(e.pairs)
         && withId({ name: cleanText(e.name, 200), pairs: e.pairs.filter(isPair), recent: list(e.recent, (l) => isLine(l) && l, 100) }, e.id), MAX_EXAMPLES),
@@ -66,7 +70,9 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
   }
 
   const sharesKey = () => !data.voice.key && !sessionVoiceKey && data.voice.service === data.service;
-  const voiceReady = () => Boolean(data.voice.service && (data.voice.key || sessionVoiceKey || (sharesKey() && (data.key || sessionKey))));
+  const serviceReady = () => Boolean(data.voice.service && (data.voice.key || sessionVoiceKey || (sharesKey() && (data.key || sessionKey))));
+  const modelReady = () => Boolean(localVoice && data.voice.model && localVoice.isReady(data.voice.model));
+  const voiceReady = () => (data.voice.local ? modelReady() : serviceReady());
   const view = () => ({
     service: data.service,
     address: data.address,
@@ -80,8 +86,9 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     showName: data.showName,
     closing: data.closing,
     accounts: data.accounts,
-    voice: { on: data.voice.on, service: data.voice.service, ready: voiceReady(), keyForNow: Boolean(sessionVoiceKey) },
+    voice: { on: data.voice.on, service: data.voice.service, ready: voiceReady(), hasKey: serviceReady(), keyForNow: Boolean(sessionVoiceKey), local: data.voice.local, model: data.voice.model, models: localVoice ? localVoice.view() : [] },
     whileOpen: data.whileOpen,
+    missed: data.missed,
     lessons: data.lessons,
     examples: data.examples.map(({ id, name, pairs }) => ({ id, name, count: pairs.length })),
     tasks: data.tasks,
@@ -145,8 +152,8 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     const typed = typeof key === 'string' ? key.trim() : '';
     if (/[^\x21-\x7e]/.test(typed)) return { error: 'key' };
     const same = service === data.voice.service;
-    if (!typed && !(same && voiceReady()) && !(service === data.service && (data.key || sessionKey))) return { error: 'no-key' };
-    if (!typed) return change({ voice: { ...(same ? data.voice : { key: '' }), on: true, service } });
+    if (!typed && !(same && serviceReady()) && !(service === data.service && (data.key || sessionKey))) return { error: 'no-key' };
+    if (!typed) return change({ voice: { ...data.voice, ...(same ? {} : { key: '' }), on: true, local: false, service } });
     try {
       await ai.models({ service, address: '', key: typed });
     } catch (err) {
@@ -154,7 +161,13 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     }
     const kept = await encrypt(typed);
     sessionVoiceKey = kept ? '' : typed;
-    return change({ voice: { on: true, service, key: kept } });
+    return change({ voice: { ...data.voice, on: true, local: false, service, key: kept } });
+  }
+
+  // A model you downloaded is the one to use. Settings hears how far it is by itself.
+  async function downloadVoice(id) {
+    if (!localVoice || !await localVoice.download(id)) return view();
+    return change({ voice: { ...data.voice, model: id } });
   }
 
   // The words of a client's voice message: { text } or { error }.
@@ -162,6 +175,15 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     if (!isAccount(accountId) || (data.accounts[accountId] || {}).mode === 'off' || !data.accounts[accountId]) return { error: 'off' };
     if (!data.voice.on || !voiceReady()) return { error: 'voice-off' };
     if (!(sound instanceof Uint8Array) || !sound.length || sound.length > MAX_SOUND) return { error: 'voice-get' };
+    if (data.voice.local) {
+      try {
+        const text = cleanText(await localVoice.hear(data.voice.model, sound), 1900).replace(/\s+/g, ' ');
+        return text ? { text } : { error: 'voice-words' };
+      } catch (err) {
+        console.error('A voice message could not be read on this computer:', err.message);
+        return { error: 'voice-words' };
+      }
+    }
     if (!mayAsk()) return { error: 'limit' };
     const key = sharesKey() ? await readKey() : sessionVoiceKey || await decrypt(data.voice.key);
     if (!key) return { error: 'voice-key' };
@@ -246,8 +268,8 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
       .map((t) => ({ id: newId(), accountId: c.accountId, chat: c.chat, text: t, at: now(), done: false })))
       .filter((t) => !t.accountId || isAccount(t.accountId)); // removed meanwhile
     const tasks = REPORT.keepTasks([...data.tasks.map((t) => (finished.has(t.id) ? { ...t, done: true } : t)), ...added]);
-    const today = found.filter((c) => !c.accountId || isAccount(c.accountId)).map(({ accountId, chat, summary }) => ({
-      accountId, chat, summary, tasks: tasks.filter((t) => t.accountId === accountId && t.chat === chat && (!t.done || finished.has(t.id))),
+    const today = found.filter((c) => !c.accountId || isAccount(c.accountId)).map(({ finished: _finished, tasks: _tasks, ...c }) => ({
+      ...c, tasks: tasks.filter((t) => t.accountId === c.accountId && t.chat === c.chat && (!t.done || finished.has(t.id))),
     }));
     change({ tasks, reports: REPORT.keepReport(data.reports, { at: now(), chats: today }), ...(daily === true ? { daily: { ...data.daily, last: REPORT.dayOf(now()) } } : {}) });
     return { at: now(), chats: found.map(({ accountId, chat, summary }) => ({ accountId, chat, summary })), left: wanted.length - used.length };
@@ -315,6 +337,16 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     info: (v) => change({ info: v }),
     signature: ({ name, showName, closing }) => change({ name, showName, closing }),
     'voice-on': (on) => change({ voice: { ...data.voice, on: on === true } }),
+    'voice-local': (on) => change({ voice: { ...data.voice, local: on === true } }),
+    'voice-model': (id) => (localVoice && localVoice.isReady(id) ? change({ voice: { ...data.voice, model: id } }) : view()),
+    'voice-download': downloadVoice,
+    'voice-stop': (id) => { localVoice?.stop(id); return view(); },
+    'voice-remove': (id) => {
+      localVoice?.remove(id);
+      const other = localVoice?.view().find((m) => m.state === 'ready');
+      return change(data.voice.model === id ? { voice: { ...data.voice, model: other ? other.id : '' } } : {});
+    },
+    missed: (on) => change({ missed: on === true }),
     'while-open': (on) => change({ whileOpen: on === true }),
     account: ({ id, rules }) => (isAccount(id) ? change({ accounts: { ...data.accounts, [id]: rules } }) : view()),
     'add-lesson': (v) => {
@@ -342,7 +374,7 @@ function setUpAgent({ file, ipcMain, dialog, safeStorage, getWindow, send, isAcc
     'clear-done': () => change({ tasks: data.tasks.filter((t) => !t.done) }),
     disconnect: () => {
       sessionKey = sessionVoiceKey = '';
-      return change({ service: '', address: '', key: '', model: '', models: [], voice: { on: false, service: '', key: '' } });
+      return change({ service: '', address: '', key: '', model: '', models: [], voice: { ...data.voice, on: data.voice.on && data.voice.local, service: '', key: '' } });
     },
   };
 

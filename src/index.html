@@ -107,7 +107,10 @@
         <h1 id="settings-title" tabindex="-1">Settings</h1>
         <button type="button" id="settings-close" class="add-close" title="Close (Esc)" aria-label="Close">×</button>
       </header>
-      <div id="settings-sections"></div>
+      <div class="settings-body">
+        <nav aria-labelledby="settings-title"><ul id="settings-menu"></ul></nav>
+        <div id="settings-sections"></div>
+      </div>
     </section>
     <!-- Inbox: recent message notifications from every account (inbox.js) -->
     <section id="inbox-page" aria-labelledby="inbox-title" hidden>
@@ -394,6 +397,7 @@
   <script src="agent-settings.js"></script>
   <script src="agent-report-ui.js"></script>
   <script src="agent-ask-ui.js"></script>
+  <script src="agent-past.js"></script>
   <script src="agent-page.js"></script>
   <script src="agent-guide.js"></script>
   <script src="custom-sites-ui.js"></script>

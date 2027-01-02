@@ -25,7 +25,13 @@ test('settings, work hours and backup', { timeout: 90000 }, async (t) => {
 
   await t.test('one page at a time', () => {
     assert.deepEqual(r.opened, { settings: true, add: false, view: 0 });
-    assert.deepEqual(r.sections, ['General', 'Notifications', 'Privacy', 'Saved replies', 'AI agent', 'Updates', 'Backup']);
+    const { first, agent, when, voice } = r.menu;
+  assert.deepEqual([first.shown, first.current, first.menu], [['General'], 'General', ['General', 'Notifications', 'Privacy', 'Saved replies', 'AI agent', 'Updates', 'Backup']]);
+  assert.deepEqual([agent.shown, agent.parts, agent.current], [['AI agent'], ['AI service'], 'AI service']);
+  assert.deepEqual(agent.menu.slice(5, 11), ['AI service', 'Accounts', 'When it answers', 'Voice messages', 'Your business', 'Teach the agent']);
+  assert.deepEqual([when.parts, when.current], [['While the chat is open', 'When the internet was away'], 'When it answers']);
+  assert.deepEqual([voice.parts, voice.current], [['Voice messages'], 'Voice messages']);
+  assert.deepEqual(r.sections, ['General', 'Notifications', 'Privacy', 'Saved replies', 'AI agent', 'Updates', 'Backup']);
     assert.deepEqual(r.addOpened, { settings: false, add: true, view: 0 });
     assert.deepEqual(r.settingsAgain, { settings: true, add: false, view: 0 });
     assert.deepEqual(r.closed, { settings: false, add: false, view: 1 });

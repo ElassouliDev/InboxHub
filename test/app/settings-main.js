@@ -39,6 +39,18 @@ async function run() {
   // One page at a time, and back to the account.
   await press('Settings');
   r.opened = await page();
+  // The menu shows one section at a time, and the pages of the AI agent's.
+  const look = () => js(`({ shown: [...document.querySelectorAll('#settings-page h2')].filter((h) => h.getClientRects().length).map((h) => h.textContent),
+    parts: [...document.querySelectorAll('#settings-agent h3')].filter((h) => h.getClientRects().length).map((h) => h.textContent),
+    menu: [...document.querySelectorAll('#settings-menu button')].map((b) => b.textContent), current: document.querySelector('#settings-menu [aria-current]').textContent })`);
+  r.menu = { first: await look() };
+  await js(`document.getElementById('settings-menu-agent').click()`);
+  r.menu.agent = await look();
+  await js(`document.getElementById('settings-menu-agent-when').click()`);
+  r.menu.when = await look();
+  await js(`Settings.open('agent/voice')`);
+  r.menu.voice = await look();
+  await js(`document.getElementById('settings-menu-general').click()`);
   r.sections = await js(`[...document.querySelectorAll('#settings-page h2')].map((h) => h.textContent)`);
   await press('Add Account');
   r.addOpened = await page();

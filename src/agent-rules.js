@@ -94,10 +94,11 @@
   const said = (e) => (e.heard ? `(voice message) ${e.heard}` : e.body);
 
   // entries: the Inbox's messages of this chat; only those up to `entry` count.
+  // before: what was said earlier, for one found in the chat itself (agent-past.js).
   const turnsOf = (entries, entry) => cleanTurns(entries
     .filter((e) => e.at < entry.at || (e.at === entry.at && e.key <= entry.key))
     .sort((a, b) => a.at - b.at || a.key - b.key)
-    .flatMap((e) => [{ role: 'client', text: said(e) }, ...(e.reply && e.reply.state === 'sent' ? [{ role: 'me', text: e.reply.text }] : [])]));
+    .flatMap((e) => [...(e.before || []), { role: 'client', text: said(e) }, ...(e.reply && e.reply.state === 'sent' ? [{ role: 'me', text: e.reply.text }] : [])]));
 
   // On one line: a line break could send half an answer in some chats.
   const cleanAnswer = (v) => cleanText(cleanText(v, MAX_ANSWER * 2).replace(/\s*\n\s*/g, ' ').replace(/^"([^"]*)"$/, '$1'), MAX_ANSWER);

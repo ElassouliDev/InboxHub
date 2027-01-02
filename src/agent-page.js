@@ -83,7 +83,7 @@ function agentWaitingItem(entry) {
   if (failed && agentView.ready) button(tr('Try again'), 'again', () => agentWrite(entry));
   button(tr('Dismiss'), 'dismiss', () => setAgentState(entry, null));
   const from = make('p', 'set-hint', `${acc.name} \u00b7 `);
-  from.append(inboxTime(entry.at, Date.now()));
+  from.append(entry.earlier ? tr('Earlier') : inboxTime(entry.at, Date.now()));
   li.append(name, from, text, ...(entry.heard ? [agentHeard(entry)] : []), make('p', 'agent-says', failed ? agentFailed(entry.agent.code) : tr('The AI agent left this one for you.')), actions);
   return li;
 }
@@ -150,6 +150,8 @@ function renderToday() {
     nodes[0].append(make('p', 'agent-drafts', trn(drafts, '{n} suggested reply is in the Inbox.', '{n} suggested replies are in the Inbox.')),
       inboxButton('link-btn', tr('Open the Inbox'), 'today:inbox', openInbox));
   }
+  const earlier = pastCard(card); // agent-past.js
+  if (earlier) nodes.push(earlier);
   const tasks = card(open ? trn(open, '{n} open task', '{n} open tasks') : tr('Tasks'), ...groups.map(agentTaskGroup));
   if (!groups.length) tasks.append(make('p', 'set-hint', tr('Tasks are found when a report is made.')), inboxButton('link-btn', tr('Go to the reports'), 'today:reports', () => showAgentTab('reports')));
   if (groups.some((g) => g.tasks.some((t) => t.done))) tasks.append(inboxButton('link-btn', tr('Remove finished tasks'), 'today:clear', () => window.api.changeAgent('clear-done')));

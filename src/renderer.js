@@ -859,8 +859,8 @@ function createView(acc, url = serviceOf(acc).url) {
       const { id, load } = e.args[0] || {};
       window.api.closeNotification(acc.id, id, load);
       inboxNoteGone(acc, e.args[0], { closed: true });
-    } else if (e.channel === 'notify-voice-result') {
-      agentRecordingCame(acc.id, e.args[0] || {});
+    } else if (e.channel === 'notify-voice-result' || e.channel === 'page-answer') {
+      agentPageAnswered(acc.id, e.args[0] || {});
     } else if (e.channel === 'notify-reply-result') {
       const r = e.args[0] || {};
       if (inboxReplyResult(acc.id, r)) return; // the reply came from the Inbox, which shows how it went

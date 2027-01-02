@@ -49,8 +49,8 @@ test('the AI agent drafts, sends and reports as it was told to', { timeout: 1200
   assert.equal(r.leftToMe, 1); // seen meanwhile: it stays a draft
 
   assert.ok(r.report.indexOf('About Ann') < r.report.indexOf('About Bob')); // something to do: first
-  assert.match(r.report, /Ann\s+Shop\s+About Ann\s+\u2022 Send <b>Ann<\/b> the offer/);
-  assert.equal(r.reportMarkup, 0);
+  assert.match(r.report, /Ann\s+Shop\s+About Ann\s+What the client sent\s+Budget\s+<i>500<\/i>\s+Still missing: The logo\s+Next step: Send the offer\s+\u2022 Send <b>Ann<\/b> the offer/);
+  assert.equal(r.reportMarkup, 2); // only the two labels
   assert.deepEqual(r.reportReads, { ann: true, group: false });
   assert.deepEqual(r.ask, ['Who waits?', 'Ann waits.\nBob too.']);
   assert.deepEqual(r.askReads, { ann: true, group: false });

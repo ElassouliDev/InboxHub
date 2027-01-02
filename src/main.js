@@ -28,6 +28,7 @@ const { named, withRoleWords } = require('./menu-words');
 const { createCaptureGuard } = require('./capture-guard');
 const { createMedia } = require('./media');
 const { setUpAgent } = require('./agent-main');
+const { createLocalVoice } = require('./local-voice');
 const { isSafePicture, readAtMost } = require('./picture-check');
 const { spawn, execFile } = require('child_process');
 
@@ -2021,7 +2022,9 @@ setUpBackup({
 });
 
 // The AI agent: its settings, what it learned and the AI service it asks.
+const localVoice = createLocalVoice({ folder: path.join(DATA, 'voice-models'), changed: () => send('agent-voice', localVoice.view()) });
 const agent = setUpAgent({
+  localVoice,
   file: path.join(DATA, 'agent.json'),
   ipcMain,
   dialog,

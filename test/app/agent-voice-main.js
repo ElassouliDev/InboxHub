@@ -58,6 +58,7 @@ const PAGE = `<!doctype html><title>Chat</title><div id="main"><header><span dir
   </script>`;
 
 let step = 'starting';
+let state = async () => 'no window yet'; // what the Inbox shows, for a failure
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(what, check) {
   step = what;
@@ -66,7 +67,7 @@ async function until(what, check) {
     if (v) return v;
     await sleep(100);
   }
-  throw new Error(`Timed out waiting for ${what}`);
+  throw new Error(`Timed out waiting for ${what}: ${await state().catch((err) => err.message)}`);
 }
 
 const requests = [];
@@ -111,8 +112,9 @@ async function run() {
   await new Promise((ok) => service.listen(0, '127.0.0.1', ok));
   const win = await until('the window', () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html')));
   const logged = [];
-  win.webContents.on('console-message', (e) => logged.push(e.message));
+  win.webContents.on('console-message', (e) => { if (!e.message.startsWith('Electron Security Warning')) logged.push(e.message); });
   const ui = (code) => win.webContents.executeJavaScript(code, true);
+  state = async () => JSON.stringify({ inbox: await ui(`inbox.all().slice(-6).map((e) => [e.title, e.body, e.seen, e.open, e.agent, e.reply])`), page: await inPage('({ opened, looking, sent })'), logged });
   const inPage = (code) => page.executeJavaScript(code, true);
   const say = (...args) => inPage(`say(...${JSON.stringify(args)}); 0`);
   const sent = () => inPage('sent');

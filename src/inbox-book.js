@@ -80,6 +80,7 @@
         // For the AI agent: the chat's own name and kind (webview-preload.js), and what the agent did.
         chat: cleanText(r.chat, MAX_TITLE) || title, kind: ['direct', 'group', 'channel'].includes(r.kind) ? r.kind : '', agent: null,
         open: r.open === true, // it came in the chat on screen, so you have seen it
+        earlier: false, before: null, // found in the chat itself (agent-past.js)
         heard: '' }; // the words of a voice message (agent.js)
       entries.push(entry);
       // Full: the account with the most entries gives up its oldest, so a noisy
